@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alecthomas/chroma/v2/styles"
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/config"
 	gitservice "dodo/internal/git"
 	"dodo/internal/terminal"
+	"github.com/alecthomas/chroma/v2/styles"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func TestThemePickerFiltersAppliesAndPersists(t *testing.T) {

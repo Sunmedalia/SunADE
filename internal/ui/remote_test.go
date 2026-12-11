@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/config"
 	"dodo/internal/remote/askpass"
 	"dodo/internal/remote/server"
 	"dodo/internal/remote/sshcfg"
 	"dodo/internal/remote/sshclient"
 	"dodo/internal/workspace"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func newRemoteTestScreen(t *testing.T, w, h int) tcell.Screen {

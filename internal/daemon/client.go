@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/clipboard"
+	"github.com/gdamore/tcell/v3"
 )
 
 // AttachOptions configures optional per-attach overrides forwarded to the daemon.

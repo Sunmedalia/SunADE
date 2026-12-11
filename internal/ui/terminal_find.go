@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 const maxTerminalFindMatches = 5000

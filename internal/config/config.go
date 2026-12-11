@@ -2,15 +2,15 @@ package config
 
 import (
 	"crypto/sha256"
+	"dodo/internal/terminal"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"dodo/internal/terminal"
-	"dodo/internal/toolmgr"
-	"dodo/internal/toolpath"
 )
 
 func ValidFileIconMode(mode string) bool {

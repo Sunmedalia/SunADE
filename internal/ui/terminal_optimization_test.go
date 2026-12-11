@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/lsp"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"dodo/internal/lsp"
 )
 
 func TestTerminalFullSGRHyperlinksAndCursorStyle(t *testing.T) {

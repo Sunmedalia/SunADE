@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/acp"
 	"dodo/internal/agent/llm"
 	"dodo/internal/agent/tools"
 	"dodo/internal/config"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func configureMockNativeProvider(t *testing.T, a *App, factory func(id string) llm.Provider) {

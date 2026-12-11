@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/remote/protocol"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 const defaultRemoteWatchSyncDebounce = 50 * time.Millisecond

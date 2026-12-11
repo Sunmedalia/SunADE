@@ -22,12 +22,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/remote/mux"
 	"dodo/internal/remote/protocol"
 	"dodo/internal/sysmetrics"
 	"dodo/internal/toolpath"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 // Options configures a headless remote server instance.

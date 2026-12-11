@@ -5,11 +5,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/config"
 	"dodo/internal/editor"
 	"dodo/internal/syntax"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 const stickyScrollMinBodyHeight = 8

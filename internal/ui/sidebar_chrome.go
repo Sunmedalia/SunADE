@@ -3,8 +3,8 @@ package ui
 import (
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 // Shared surfaces keep the three sidebars visually aligned without consuming

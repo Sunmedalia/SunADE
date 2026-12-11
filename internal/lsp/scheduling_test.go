@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func helperClient(t *testing.T, message func(string)) *Client {

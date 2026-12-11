@@ -1,12 +1,12 @@
 package config
 
 import (
+	"dodo/internal/toolmgr"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"dodo/internal/toolmgr"
 )
 
 func SaveIcons(path, files, activity string) error {

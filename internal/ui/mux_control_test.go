@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/daemon"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func startMuxControlTestApp(t *testing.T) *App {

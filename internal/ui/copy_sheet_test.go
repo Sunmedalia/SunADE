@@ -10,12 +10,12 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
-	"github.com/rivo/uniseg"
 	"dodo/internal/config"
 	gitservice "dodo/internal/git"
 	"dodo/internal/terminal"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
+	"github.com/rivo/uniseg"
 )
 
 func altC() *tcell.EventKey { return tcell.NewEventKey(tcell.KeyRune, "c", tcell.ModAlt) }

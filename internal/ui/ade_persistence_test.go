@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/config"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func TestADESessionPersistenceV2RoundTripAndBackwardCompat(t *testing.T) {

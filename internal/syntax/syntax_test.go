@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/chroma/v2"
 	"dodo/internal/text"
+	"github.com/alecthomas/chroma/v2"
 )
 
 func TestAllRegisteredGrammarsAndQueriesCompile(t *testing.T) {

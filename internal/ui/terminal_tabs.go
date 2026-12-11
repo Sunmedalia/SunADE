@@ -9,10 +9,10 @@ import (
 	"sync"
 	"unsafe"
 
-	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/terminal"
 	"dodo/internal/text"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/gdamore/tcell/v3"
 )
 
 const (

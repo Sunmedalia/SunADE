@@ -12,13 +12,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/editor"
 	"dodo/internal/lsp"
 	"dodo/internal/terminal"
 	"dodo/internal/workspace"
+	"github.com/gdamore/tcell/v3"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 type stubRemotePathOp struct {

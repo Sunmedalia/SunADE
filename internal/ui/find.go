@@ -11,10 +11,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/editor"
 	"dodo/internal/search"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 const (

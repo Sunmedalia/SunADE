@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/config"
 	"dodo/internal/terminal"
 	"dodo/internal/updater"
+	"github.com/gdamore/tcell/v3"
 )
 
 func makeUIReleaseArchive(t *testing.T, goos string, payload []byte) ([]byte, string) {

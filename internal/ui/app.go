@@ -15,8 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/odvcencio/gotreesitter"
 	"dodo/internal/agent/llm"
 	"dodo/internal/clipboard"
 	"dodo/internal/config"
@@ -28,6 +26,8 @@ import (
 	"dodo/internal/text"
 	"dodo/internal/toolpath"
 	"dodo/internal/workspace"
+	"github.com/gdamore/tcell/v3"
+	"github.com/odvcencio/gotreesitter"
 )
 
 type rect struct{ X, Y, W, H int }

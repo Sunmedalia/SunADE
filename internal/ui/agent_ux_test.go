@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/acp"
 	"dodo/internal/agent/harness"
 	"dodo/internal/agent/llm"
 	"dodo/internal/config"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func agentPanelRowText(a *App, y, x0, x1 int) string {

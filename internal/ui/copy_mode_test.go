@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/config"
 	gitservice "dodo/internal/git"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func dragMouse(a *App, x1, y1, x2, y2 int) {

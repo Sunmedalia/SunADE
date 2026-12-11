@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/config"
 	"dodo/internal/syntax"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func makeLargeGoSource(lines int) string {

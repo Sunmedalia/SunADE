@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/tty"
 	"github.com/gdamore/tcell/v3/vt"
-	"dodo/internal/terminal"
-	"dodo/internal/text"
 )
 
 func TestTerminalShortcutToggleDisablesAndRestoresDodoShortcuts(t *testing.T) {

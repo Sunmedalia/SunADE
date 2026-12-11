@@ -8,11 +8,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/editor"
 	"dodo/internal/lsp"
 	"dodo/internal/syntax"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 const (

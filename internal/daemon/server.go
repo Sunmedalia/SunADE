@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/tty"
 	"dodo/internal/clipboard"
 	"dodo/internal/terminal"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/tty"
 )
 
 // AttachConnection carries an initialized remote screen ready to be installed

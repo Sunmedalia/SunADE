@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/lsp"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func selectExplorerEntry(t *testing.T, a *App, path string) {

@@ -3,10 +3,10 @@ package ui
 import (
 	"sort"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/editor"
 	"dodo/internal/lsp"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 const diagnosticMarkNamespace = "lsp.diag"

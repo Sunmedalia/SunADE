@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/remote/mux"
 	"dodo/internal/remote/protocol"
 	"dodo/internal/remote/server"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func TestRemoteWatcherEndToEndReconnectAndConnIsolation(t *testing.T) {

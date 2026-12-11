@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/config"
 	gitservice "dodo/internal/git"
 	"dodo/internal/lsp"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func testAppAt(t *testing.T, root, cfgPath string) (*App, vt.MockTerm) {

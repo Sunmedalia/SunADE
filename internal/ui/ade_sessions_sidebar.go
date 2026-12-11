@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/acp"
 	"dodo/internal/agent/harness"
 	"dodo/internal/config"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 type adeSessionRowKind uint8

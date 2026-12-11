@@ -6,8 +6,8 @@ import (
 	"sync"
 	"weak"
 
-	"github.com/rivo/uniseg"
 	"dodo/internal/text"
+	"github.com/rivo/uniseg"
 )
 
 const (

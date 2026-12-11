@@ -15,7 +15,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/acp"
 	"dodo/internal/config"
 	"dodo/internal/editor"
@@ -30,6 +29,7 @@ import (
 	"dodo/internal/toolmgr"
 	"dodo/internal/toolpath"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 var ErrRemoteDisconnected = errors.New("remote SSH connection lost")

@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/acp"
 	"dodo/internal/config"
 	"dodo/internal/remote/askpass"
 	"dodo/internal/remote/sshcfg"
 	"dodo/internal/remote/sshclient"
 	"dodo/internal/workspace"
+	"github.com/gdamore/tcell/v3"
 )
 
 // BuildInfo carries version and server compatibility identifiers injected from main.

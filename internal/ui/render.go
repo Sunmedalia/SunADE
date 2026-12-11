@@ -6,14 +6,14 @@ import (
 	"strconv"
 	"strings"
 
-	uv "github.com/charmbracelet/ultraviolet"
-	xvt "github.com/charmbracelet/x/vt"
-	"github.com/gdamore/tcell/v3"
-	"github.com/rivo/uniseg"
 	"dodo/internal/editor"
 	"dodo/internal/lsp"
 	"dodo/internal/terminal"
 	"dodo/internal/text"
+	uv "github.com/charmbracelet/ultraviolet"
+	xvt "github.com/charmbracelet/x/vt"
+	"github.com/gdamore/tcell/v3"
+	"github.com/rivo/uniseg"
 )
 
 func (a *App) put(x, y, width int, s string, style tcell.Style) {

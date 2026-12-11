@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/editor"
 	"dodo/internal/lsp"
 	"dodo/internal/syntax"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 type uiFakeCompletionLSP struct {

@@ -413,8 +413,8 @@ func (a *App) handleWatchBatch(batch workspace.WatchBatch) {
 	}
 
 	var (
-		wsRootMCP         string
-		wsRootMCPCanon    string
+		wsRootMCP      string
+		wsRootMCPCanon string
 		wsDodoDir      string
 		wsDodoDirCanon string
 		wsDodoMCP      string

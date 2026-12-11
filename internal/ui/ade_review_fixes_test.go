@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/agent/harness"
 	"dodo/internal/agent/llm"
 	"dodo/internal/config"
 	gitservice "dodo/internal/git"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func TestADEReviewFix1_ForceRemoveDirtyWorktreePreservesUnmergedBranch(t *testing.T) {

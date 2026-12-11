@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/acp"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 type acpHistoryModal struct {

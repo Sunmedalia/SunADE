@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
 	gitservice "dodo/internal/git"
+	"github.com/gdamore/tcell/v3"
 )
 
 func TestComparisonAlignsInsertionsAndPreservesEditor(t *testing.T) {

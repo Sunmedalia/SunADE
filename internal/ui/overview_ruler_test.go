@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/config"
 	gitservice "dodo/internal/git"
 	"dodo/internal/lsp"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 func TestOverviewRulerPriorityAndBucketMapping(t *testing.T) {

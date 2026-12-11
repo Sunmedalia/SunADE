@@ -19,7 +19,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/remote/mux"
 	"dodo/internal/remote/protocol"
@@ -29,6 +28,7 @@ import (
 	"dodo/internal/toolmgr"
 	"dodo/internal/toolpath"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func unmarshalParams(req *jsonrpc2.Request, dst any) error {

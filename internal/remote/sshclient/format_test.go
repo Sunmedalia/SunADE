@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/remote/protocol"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 type formatRPCTestHandler func(ctx context.Context, method string, params json.RawMessage) (any, *jsonrpc2.Error)

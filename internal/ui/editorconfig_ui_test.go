@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/lsp"
 	"dodo/internal/workspace"
+	"github.com/gdamore/tcell/v3"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func TestEditorConfigPerDocumentIndentStatusSaveNormalizeAndWatchRefresh(t *testing.T) {

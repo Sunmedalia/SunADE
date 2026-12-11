@@ -2,12 +2,12 @@ package ui
 
 import (
 	"context"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"dodo/internal/lsp"
-	"dodo/internal/text"
 	"testing"
 	"time"
 )

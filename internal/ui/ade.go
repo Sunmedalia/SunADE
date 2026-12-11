@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/acp"
 	"dodo/internal/config"
 	"dodo/internal/lsp"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 type adeStageTab string

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/editor"
 	gitservice "dodo/internal/git"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 const (

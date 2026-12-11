@@ -3,8 +3,8 @@ package ui
 import (
 	"sync"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/terminal"
+	"github.com/gdamore/tcell/v3"
 )
 
 // terminalState owns integrated terminal sessions, tabs, scrollback mirrors,

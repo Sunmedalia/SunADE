@@ -4,8 +4,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/terminal"
+	"github.com/gdamore/tcell/v3"
 )
 
 // screenInitMu serializes terminal capability environment updates and tScreen.Init

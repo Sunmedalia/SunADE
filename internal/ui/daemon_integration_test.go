@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/tty"
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/config"
 	"dodo/internal/daemon"
 	"dodo/internal/ui"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/tty"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 type slowTeardownScreen struct {

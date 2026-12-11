@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
 	"github.com/rivo/uniseg"
-	"dodo/internal/lsp"
-	"dodo/internal/text"
 )
 
 func TestSegmentLineGraphemesMatchesUniseg(t *testing.T) {

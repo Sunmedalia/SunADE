@@ -5,10 +5,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/config"
 	"dodo/internal/editor"
 	gitservice "dodo/internal/git"
+	"github.com/gdamore/tcell/v3"
 )
 
 // overviewKind orders scrollbar overview annotations by ascending visual priority.

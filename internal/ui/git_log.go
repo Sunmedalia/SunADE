@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	gitservice "dodo/internal/git"
+	"github.com/gdamore/tcell/v3"
 )
 
 func (a *App) refreshGitLog() {

@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/text"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 type stdio struct {

@@ -14,9 +14,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/config"
 	"dodo/internal/daemon"
+	"github.com/gdamore/tcell/v3"
 )
 
 const muxExitTimeout = 124
@@ -809,11 +809,11 @@ func muxCmdSend(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	bindCommonMuxFlags(fs, &g)
 	bindTargetMuxFlag(fs, &g)
 	var (
-		literal, paste, enter, readStdin     bool
-		delayStr, waitMatch, stableStr       string
-		waitIdle, waitExit, captureAfter     bool
-		timeoutStr                           string
-		scrollback, lastLines                int
+		literal, paste, enter, readStdin bool
+		delayStr, waitMatch, stableStr   string
+		waitIdle, waitExit, captureAfter bool
+		timeoutStr                       string
+		scrollback, lastLines            int
 	)
 	fs.BoolVar(&literal, "l", false, "send text literally without key-name parsing")
 	fs.BoolVar(&literal, "literal", false, "send text literally without key-name parsing")

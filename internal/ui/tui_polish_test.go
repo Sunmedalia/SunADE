@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/config"
 	"dodo/internal/lsp"
 	"dodo/internal/syntax"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func screenRowText(a *App, y int) string {

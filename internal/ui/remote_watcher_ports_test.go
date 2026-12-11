@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/remote/mux"
 	"dodo/internal/remote/protocol"
@@ -23,6 +22,7 @@ import (
 	"dodo/internal/remote/sshcfg"
 	"dodo/internal/remote/sshclient"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func TestParsePortForwardInput(t *testing.T) {

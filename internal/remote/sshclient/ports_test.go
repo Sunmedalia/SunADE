@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/remote/mux"
 	"dodo/internal/remote/protocol"
 	"dodo/internal/remote/server"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func shortSockTempDir(t *testing.T, prefix string) string {

@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 func (a *App) drawSettingsTab(p *pane) {

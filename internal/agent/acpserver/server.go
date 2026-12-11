@@ -13,12 +13,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/acp"
 	"dodo/internal/agent"
 	"dodo/internal/agent/harness"
 	"dodo/internal/agent/llm"
 	"dodo/internal/config"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 // Options configures an ACP server backed by Dodo's Native Agent Harness.

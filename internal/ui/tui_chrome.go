@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/config"
 	"dodo/internal/text"
 	"dodo/internal/workspace"
+	"github.com/gdamore/tcell/v3"
 )
 
 // drawTopWorkspaceBar renders Dodo's single-row minimalist top bar:

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
-	"dodo/internal/text"
 )
 
 type searchGroupHit struct {

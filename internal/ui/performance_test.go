@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/lsp"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 func BenchmarkDiagnosticRendering(b *testing.B) {

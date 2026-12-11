@@ -6,10 +6,10 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/rivo/uniseg"
 	"dodo/internal/editor"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
+	"github.com/rivo/uniseg"
 )
 
 type copyBoxKind uint8

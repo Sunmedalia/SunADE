@@ -5,9 +5,9 @@ import (
 	"strings"
 	"sync"
 
+	"dodo/internal/text"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/odvcencio/gotreesitter"
-	"dodo/internal/text"
 )
 
 // MaxFileBytes bounds incremental Tree-sitter parsing (higher than Chroma's 2 MiB limit).

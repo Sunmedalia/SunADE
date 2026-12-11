@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/search"
 	"dodo/internal/text"
 	"dodo/internal/workspace"
+	"github.com/gdamore/tcell/v3"
 )
 
 // File indexing is lazy and independent of expanded directories. Filtering must

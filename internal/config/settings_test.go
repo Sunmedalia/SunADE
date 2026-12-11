@@ -1,12 +1,12 @@
 package config
 
 import (
+	"dodo/internal/terminal"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"dodo/internal/terminal"
 	"testing"
 )
 

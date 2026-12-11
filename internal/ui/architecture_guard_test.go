@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
 	"dodo/internal/editor"
 	"dodo/internal/lsp"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func TestArchitectureGuardMouseZOrderAndModalBarrier(t *testing.T) {

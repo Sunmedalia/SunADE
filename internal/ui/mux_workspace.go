@@ -106,23 +106,23 @@ type muxManager struct {
 	NextPaneID int
 
 	// Per-frame layout & hitboxes.
-	CanvasRect     rect
-	TopBarRect     rect
-	BottomBarRect  rect
-	Dividers       []muxDivider
-	DragDivider    *muxNode
-	DragAxis       splitAxis
-	DragBounds     rect
-	DivClickTime   time.Time
-	DivClickNode   *muxNode
-	NewTabBtnR     rect
-	PermBadgeR     rect
-	ReviewBadgeR   rect
-	PaletteBtnR    rect
-	DrawerBtnR     rect
-	RemoteBadgeR   rect
-	PortsBadgeR    rect
-	DrawerTabHits  []muxDrawerTabHit
+	CanvasRect    rect
+	TopBarRect    rect
+	BottomBarRect rect
+	Dividers      []muxDivider
+	DragDivider   *muxNode
+	DragAxis      splitAxis
+	DragBounds    rect
+	DivClickTime  time.Time
+	DivClickNode  *muxNode
+	NewTabBtnR    rect
+	PermBadgeR    rect
+	ReviewBadgeR  rect
+	PaletteBtnR   rect
+	DrawerBtnR    rect
+	RemoteBadgeR  rect
+	PortsBadgeR   rect
+	DrawerTabHits []muxDrawerTabHit
 }
 
 type muxDrawerTabHit struct {

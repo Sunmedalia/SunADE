@@ -21,10 +21,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/text"
 	"dodo/internal/toolpath"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 type Position struct {

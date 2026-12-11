@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/tty"
 	"dodo/internal/clipboard"
 	"dodo/internal/config"
 	"dodo/internal/lsp"
 	"dodo/internal/terminal"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/tty"
 )
 
 type osc52Screen struct {

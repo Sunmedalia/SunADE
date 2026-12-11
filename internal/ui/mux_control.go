@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	uv "github.com/charmbracelet/ultraviolet"
 	"dodo/internal/daemon"
 	"dodo/internal/terminal"
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 const (

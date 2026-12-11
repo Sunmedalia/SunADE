@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	gitservice "dodo/internal/git"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	gitservice "dodo/internal/git"
 )
 
 func gitTestWorkspace(t *testing.T) *App {

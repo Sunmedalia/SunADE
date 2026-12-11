@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/acp"
 	"dodo/internal/agent/llm"
 	"dodo/internal/agent/tools"
 	"dodo/internal/config"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 type pipeConn struct {

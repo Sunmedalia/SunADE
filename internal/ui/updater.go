@@ -7,10 +7,10 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/config"
 	"dodo/internal/text"
 	"dodo/internal/updater"
+	"github.com/gdamore/tcell/v3"
 )
 
 const appUpdateSplitMinWidth = 86

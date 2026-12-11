@@ -5,11 +5,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/rivo/uniseg"
 	"dodo/internal/config"
 	"dodo/internal/editor"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
+	"github.com/rivo/uniseg"
 )
 
 const (

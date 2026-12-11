@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/vt"
 	gitservice "dodo/internal/git"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 )
 
 func TestGitGroupsFoldWithMouseKeyboardAndKeepCounts(t *testing.T) {

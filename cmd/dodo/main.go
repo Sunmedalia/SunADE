@@ -16,7 +16,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/config"
 	"dodo/internal/daemon"
 	"dodo/internal/remote/askpass"
@@ -25,6 +24,7 @@ import (
 	"dodo/internal/terminal"
 	"dodo/internal/ui"
 	"dodo/internal/updater"
+	"github.com/gdamore/tcell/v3"
 )
 
 var (

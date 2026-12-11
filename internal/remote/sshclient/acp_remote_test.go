@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/acp"
 	"dodo/internal/remote/protocol"
 	"dodo/internal/remote/server"
 	"dodo/internal/terminal"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 type pipeAddr string

@@ -4,13 +4,13 @@ import (
 	"path/filepath"
 	"sync"
 
+	"dodo/internal/config"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/gdamore/tcell/v3"
-	"dodo/internal/config"
-	"dodo/internal/syntax"
-	"dodo/internal/text"
 )
 
 func applyFontAttr(attr config.FontAttr, base bool) bool {

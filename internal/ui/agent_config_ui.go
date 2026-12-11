@@ -9,13 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/agent"
 	"dodo/internal/agent/llm"
 	"dodo/internal/agent/skills"
 	"dodo/internal/agent/tools"
 	"dodo/internal/config"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 const (

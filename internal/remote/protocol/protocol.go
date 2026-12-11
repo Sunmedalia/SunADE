@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/editor"
 	gitservice "dodo/internal/git"
@@ -16,6 +15,7 @@ import (
 	"dodo/internal/toolmgr"
 	"dodo/internal/toolpath"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 const ProtocolVersion = 1

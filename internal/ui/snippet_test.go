@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/config"
 	"dodo/internal/editor"
 	"dodo/internal/lsp"
+	"github.com/gdamore/tcell/v3"
 )
 
 func typeSnippetChars(a *App, s string) {

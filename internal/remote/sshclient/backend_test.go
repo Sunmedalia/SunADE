@@ -24,7 +24,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/editor"
 	"dodo/internal/lsp"
@@ -38,6 +37,7 @@ import (
 	"dodo/internal/toolmgr"
 	"dodo/internal/toolpath"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func TestRemoteBackendEndToEndWithRealServer(t *testing.T) {

@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/lsp"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func lspScreenRowText(a *App, y, x0, x1 int) string {

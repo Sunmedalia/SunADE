@@ -6,10 +6,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/editor"
 	"dodo/internal/text"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/gdamore/tcell/v3"
 )
 
 var zeroTime time.Time
@@ -1344,9 +1344,9 @@ func (a *App) mouse(e *tcell.EventMouse) {
 	if a.drag == "terminalMenu" || a.drag == "pluginPopover" || a.drag == "acpDropdown" {
 		if !press {
 			a.drag = ""
-		if a.mux != nil {
-			a.mux.DragDivider = nil
-		}
+			if a.mux != nil {
+				a.mux.DragDivider = nil
+			}
 		}
 		return
 	}
@@ -1383,9 +1383,9 @@ func (a *App) mouse(e *tcell.EventMouse) {
 				a.hoverHint = hb.Hint
 				if fresh {
 					a.drag = ""
-		if a.mux != nil {
-			a.mux.DragDivider = nil
-		}
+					if a.mux != nil {
+						a.mux.DragDivider = nil
+					}
 					a.executePaneAction(hb.PaneID, hb.ID)
 					return
 				}
@@ -1394,9 +1394,9 @@ func (a *App) mouse(e *tcell.EventMouse) {
 				a.hoverHint = hb.Hint
 				if fresh {
 					a.drag = ""
-		if a.mux != nil {
-			a.mux.DragDivider = nil
-		}
+					if a.mux != nil {
+						a.mux.DragDivider = nil
+					}
 					if !hb.Disabled && a.buttonEnabled(hb.ID) {
 						if hb.PaneID != 0 {
 							if p := a.findPane(hb.PaneID); p != nil {

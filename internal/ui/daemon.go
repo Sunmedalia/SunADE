@@ -9,11 +9,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/gdamore/tcell/v3/color"
 	"dodo/internal/clipboard"
 	"dodo/internal/config"
 	"dodo/internal/terminal"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
 )
 
 // DaemonShutdownTimeoutError indicates a shutdown check timed out before the

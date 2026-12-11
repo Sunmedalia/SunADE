@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/editor"
 	"dodo/internal/lsp"
 	"dodo/internal/text"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func TestInlayHintsRenderClickShiftAndToggle(t *testing.T) {

@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/remote/mux"
 	"dodo/internal/remote/protocol"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 type pipeRWC struct {

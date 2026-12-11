@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 type pipeRWC struct {

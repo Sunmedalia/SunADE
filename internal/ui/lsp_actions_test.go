@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/config"
 	"dodo/internal/lsp"
+	"github.com/gdamore/tcell/v3"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 type testStdio struct {

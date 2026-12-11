@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/acp"
 	"dodo/internal/config"
 	"dodo/internal/editor"
@@ -21,6 +20,7 @@ import (
 	"dodo/internal/review"
 	"dodo/internal/text"
 	"dodo/internal/workspace"
+	"github.com/gdamore/tcell/v3"
 )
 
 func TestAgentReviewMultiFileAcceptRejectAndUndo(t *testing.T) {

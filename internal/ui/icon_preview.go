@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
 	"dodo/internal/text"
+	"github.com/gdamore/tcell/v3"
 )
 
 const (

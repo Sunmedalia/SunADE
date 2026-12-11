@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sourcegraph/jsonrpc2"
 	"dodo/internal/remote/mux"
 	"dodo/internal/remote/protocol"
 	"dodo/internal/workspace"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 func startWatchTestServer(t *testing.T, wopts watchOptions) (*Server, *jsonrpc2.Conn, chan protocol.WatchEventsNotification, func()) {

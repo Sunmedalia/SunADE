@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"dodo/internal/config"
 )
 
 type stubClientHandle struct {
