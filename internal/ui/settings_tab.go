@@ -721,7 +721,8 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 	themeModified := a.cfg.Theme != themeDefault.Theme
 
 	themeQuickOpts := []settingsEnumOption{
-		{Value: "dodo", Label: "Dodo", Description: "Balanced slate dark default"},
+		{Value: "dodo", Label: "dodo", Description: "Warm obsidian & terracotta default"},
+		{Value: "dodo-paper", Label: "dodo Paper", Description: "Warm archival linen light theme"},
 		{Value: "auto", Label: "Auto", Description: "Matches host terminal palette"},
 		{Value: "terminal-default", Label: "Terminal Default", Description: "Native ANSI terminal colors"},
 		{Value: "catppuccin-mocha", Label: "Catppuccin Mocha", Description: "Warm pastel dark theme"},

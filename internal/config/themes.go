@@ -38,7 +38,7 @@ func ThemePresets() []ThemePreset {
 		{"GitHub Dark", "Dark · ink & sky blue", Theme{Name: "github-dark", Background: "#0d1117", Foreground: "#e6edf3", Accent: "#58a6ff", Syntax: "github-dark"}},
 		{"Evergarden", "Dark · forest moss & sage", Theme{Name: "evergarden", Background: "#252b2e", Foreground: "#d6cbb4", Accent: "#b2c98f", Syntax: "evergarden"}},
 		// Light themes
-		{"dodo Paper", "Light · warm linen & terracotta", Theme{Name: "dodo-paper", Background: "#F7F3EC", Foreground: "#241F1C", Accent: "#C85A2B", Syntax: "gruvbox-light"}},
+		{"dodo Paper", "Light · warm linen & terracotta", Theme{Name: "dodo-paper", Background: "#F7F3EC", Foreground: "#241F1C", Accent: "#A84318", Syntax: "gruvbox-light"}},
 		{"GitHub Light", "Light · white & blue", Theme{Name: "github-light", Background: "#ffffff", Foreground: "#24292e", Accent: "#0969da", Syntax: "github"}},
 		{"Catppuccin Latte", "Light · soft pastel", Theme{Name: "catppuccin-latte", Background: "#eff1f5", Foreground: "#4c4f69", Accent: "#8839ef", Syntax: "catppuccin-latte"}},
 		{"Tokyo Night Day", "Light · cool mist & cobalt", Theme{Name: "tokyo-night-day", Background: "#e1e2e7", Foreground: "#3760bf", Accent: "#1f5ec4", Syntax: "tokyonight-day"}},

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -159,6 +160,9 @@ func TestMuxControlListSplitZoomResizeLayoutAndWorkspaces(t *testing.T) {
 }
 
 func TestMuxControlTerminalSendCaptureWaitExecAndEnvInjection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX /bin/sh PTY test runs on Unix platforms")
+	}
 	a := startMuxControlTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

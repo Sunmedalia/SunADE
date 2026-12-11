@@ -179,6 +179,23 @@ func (a *App) drawTopWorkspaceBar(w int) {
 		}
 	}
 
+	// 6b. Forwarded Remote-SSH Ports badge (clickable -> remote.ports)
+	if ports := a.activeForwardedPortCount(); ports > 0 {
+		pLbl := fmt.Sprintf(" ⇄ %d ", ports)
+		if ascii {
+			pLbl = fmt.Sprintf(" P:%d ", ports)
+		}
+		pw := text.Width(pLbl, 4)
+		if rx-pw > 24 {
+			rx -= pw
+			pSt := a.chrome.Background(a.colors.raised).Foreground(a.colors.success).Bold(true)
+			a.drawPill(rx, 0, pLbl, pSt)
+			mm.PortsBadgeR = rect{rx, 0, pw, 1}
+			a.registerButton(button{rect: mm.PortsBadgeR, Command: "remote.ports", Hint: "Manage forwarded Remote-SSH ports"})
+			rx--
+		}
+	}
+
 	// --- Left-aligned Brand + Workspace Capsule Tabs + [+] ---
 	x := 1
 	brand := "◆ dodo"

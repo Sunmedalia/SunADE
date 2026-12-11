@@ -82,7 +82,7 @@ func TestSettingsThemeEntryShowsCurrentThemeAndPersistsSelection(t *testing.T) {
 	a.typeInput("keep my draft")
 	doc := a.view().Doc
 	clickCommand(t, a, "app.settings")
-	if !a.settingsTabActive() || a.settingsTab.Visible[0].Label != "Theme…" || a.settingsTab.Visible[0].Detail != "Dodo" {
+	if !a.settingsTabActive() || a.settingsTab.Visible[0].Label != "Theme…" || a.settingsTab.Visible[0].Detail != "dodo" {
 		t.Fatal("Settings must expose the current theme as its first entry", a.settingsTab)
 	}
 	a.key(tcell.NewEventKey(tcell.KeyEnter, "", 0))

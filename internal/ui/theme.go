@@ -44,7 +44,7 @@ func resolveThemeStyle(theme config.Theme, termColors terminal.DefaultColors) re
 			bg = termColors.Background
 		}
 		if lightBackground(bg) {
-			fg, accent, syntax = tcell.GetColor("#241F1C"), tcell.GetColor("#C85A2B"), "gruvbox-light"
+			fg, accent, syntax = tcell.GetColor("#241F1C"), tcell.GetColor("#A84318"), "gruvbox-light"
 		}
 		if termColors.Foreground.Valid() {
 			fg = termColors.Foreground
@@ -53,7 +53,7 @@ func resolveThemeStyle(theme config.Theme, termColors terminal.DefaultColors) re
 	base := tcell.StyleDefault.Background(bg).Foreground(fg)
 	colors := palette{
 		border: mix(bg, fg, 14), borderFocus: accent, raised: mix(bg, fg, 8), hover: mix(bg, fg, 15),
-		inset: mix(bg, tcell.ColorBlack, 22), line: mix(bg, fg, 4),
+		inset: mix(bg, tcell.ColorBlack, 18), line: mix(bg, fg, 4),
 		selection: mix(bg, accent, 22), muted: mix(bg, fg, 58), disabled: mix(bg, fg, 34),
 		folder: tcell.GetColor("#D9A760"), success: tcell.GetColor("#84BA96"), warning: tcell.GetColor("#E5B567"), info: tcell.GetColor("#7BA8C7"), danger: tcell.GetColor("#E06C65"),
 		shadow: mix(bg, tcell.ColorBlack, 42), onAccent: tcell.GetColor("#121110"),
@@ -65,7 +65,7 @@ func resolveThemeStyle(theme config.Theme, termColors terminal.DefaultColors) re
 		switch theme.Name {
 		case "dodo-paper":
 			colors.border = tcell.GetColor("#D8CFC2")
-			colors.borderFocus = tcell.GetColor("#C85A2B")
+			colors.borderFocus = tcell.GetColor("#A84318")
 			colors.raised = tcell.GetColor("#E9E2D6")
 			colors.hover = tcell.GetColor("#DFD6C7")
 			colors.inset = tcell.GetColor("#F1ECE3")

@@ -57,7 +57,7 @@ func TestAutoThemeFollowsTerminalLightAndDarkColors(t *testing.T) {
 	a, _ := testApp(t)
 	auto, _ := config.FindTheme("auto")
 	a.applyTheme(auto.Theme)
-	if a.base.GetBackground() != tcell.ColorWhite.TrueColor() || a.base.GetForeground() != tcell.ColorBlack.TrueColor() || a.themeSyntax != "github" {
+	if a.base.GetBackground() != tcell.ColorWhite.TrueColor() || a.base.GetForeground() != tcell.ColorBlack.TrueColor() || a.themeSyntax != "gruvbox-light" {
 		t.Fatal("Auto did not adopt light terminal colors")
 	}
 	doc := a.view().Doc
@@ -68,7 +68,7 @@ func TestAutoThemeFollowsTerminalLightAndDarkColors(t *testing.T) {
 	t.Setenv("COLORFGBG", "15;0")
 	a.refreshTerminalTheme()
 	oldHighlight()
-	if a.base.GetBackground() != tcell.ColorBlack.TrueColor() || a.base.GetForeground() != tcell.ColorWhite.TrueColor() || a.themeSyntax != "github-dark" || len(a.highlight) != 0 {
+	if a.base.GetBackground() != tcell.ColorBlack.TrueColor() || a.base.GetForeground() != tcell.ColorWhite.TrueColor() || a.themeSyntax != "gruvbox" || len(a.highlight) != 0 {
 		t.Fatal("Auto did not follow a changed terminal palette or kept stale highlights")
 	}
 	t.Setenv("COLORFGBG", "")
@@ -575,13 +575,13 @@ func TestAutoThemePreviewQueriesAndRefreshesHostColorsWithoutMutatingActiveTheme
 	if lightPreview.GetBackground() != tcell.NewRGBColor(0xf8, 0xf8, 0xf8) {
 		t.Fatalf("Auto preview did not refresh to updated light host color, got bg %v", lightPreview.GetBackground())
 	}
-	if a.cfg.Theme.Name != "dodo" || a.base.GetBackground() != tcell.GetColor("#161e2b") {
+	if a.cfg.Theme.Name != "dodo" || a.base.GetBackground() != tcell.GetColor("#121110") {
 		t.Fatal("Auto preview refresh mutated active Dodo theme")
 	}
 
 	// Esc cancels without mutating active theme or persisted config.
 	a.key(tcell.NewEventKey(tcell.KeyEsc, "", 0))
-	if a.modal != nil || a.cfg.Theme.Name != "dodo" || a.base.GetBackground() != tcell.GetColor("#161e2b") {
+	if a.modal != nil || a.cfg.Theme.Name != "dodo" || a.base.GetBackground() != tcell.GetColor("#121110") {
 		t.Fatal("Esc after Auto preview altered active theme")
 	}
 	raw, err := os.ReadFile(cfgPath)
