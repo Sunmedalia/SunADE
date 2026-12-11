@@ -120,8 +120,6 @@ type muxManager struct {
 	ReviewBadgeR  rect
 	PaletteBtnR   rect
 	DrawerBtnR    rect
-	RemoteBadgeR  rect
-	PortsBadgeR   rect
 	DrawerTabHits []muxDrawerTabHit
 }
 
@@ -145,8 +143,6 @@ func (m *muxManager) clearFrameRects() {
 	m.ReviewBadgeR = rect{}
 	m.PaletteBtnR = rect{}
 	m.DrawerBtnR = rect{}
-	m.RemoteBadgeR = rect{}
-	m.PortsBadgeR = rect{}
 	m.DrawerTabHits = m.DrawerTabHits[:0]
 	for _, ws := range m.Workspaces {
 		if ws == nil {
@@ -307,10 +303,8 @@ func (a *App) newMuxPane(kind muxPaneKind, lane *adeLane) *muxPane {
 		}
 		tp.Hidden = false
 		p.TermPane = tp
-	case muxPaneReview:
+	case muxPaneReview, muxPaneOverview:
 		// Uses active workspace's Review state (or shared a.agentReview).
-	case muxPaneOverview:
-		// Renders live multi-workspace dashboard.
 	}
 	return p
 }

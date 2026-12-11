@@ -452,7 +452,8 @@ func isHiddenFromADEPalette(id string) bool {
 		return true
 	}
 	switch id {
-	case "activity.remote", "activity.search", "activity.git", "view.git",
+	case "activity.remote", "activity.search", "activity.git", "activity.explorer", "activity.acp",
+		"view.git",
 		"view.overviewRuler", "view.stickyScroll", "view.inlineDiagnostics",
 		"view.fold", "view.unfoldAll", "view.zen", "view.problems",
 		"view.panel", "view.panelDock", "view.panelMaximize", "view.hidePanel",
@@ -462,6 +463,8 @@ func isHiddenFromADEPalette(id string) bool {
 		"view.equalizeSplits", "view.paneMaximize", "view.moveTabNextPane",
 		"view.resizePaneWider", "view.resizePaneNarrower",
 		"terminal.splitRight", "terminal.splitDown",
+		"acp.toggle", "acp.maximize", "acp.close",
+		"ade.toggleLaneZoom", "ade.newWorktreeLane", "ade.broadcast",
 		"app.checkUpdate":
 		return true
 	}

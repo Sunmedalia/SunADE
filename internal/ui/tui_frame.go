@@ -132,7 +132,7 @@ func (a *App) muxPaneFrameHeader(ws *muxWorkspace, p *muxPane, ascii bool) (icon
 		} else {
 			title = "code"
 		}
-	case muxPaneReview:
+	case muxPaneReview, muxPaneOverview:
 		icon = "Δ"
 		if ascii {
 			icon = "D"
@@ -152,20 +152,6 @@ func (a *App) muxPaneFrameHeader(ws *muxWorkspace, p *muxPane, ascii bool) (icon
 		if st != nil && st.Editing {
 			status = "editing"
 			statusColor = a.colors.warning
-		}
-	case muxPaneOverview:
-		icon = "◎"
-		if ascii {
-			icon = "@"
-		}
-		iconColor = a.colors.folder
-		title = "Overview"
-		if n := a.acpRunningLaneCount(); n > 0 {
-			status = fmt.Sprintf("%d active", n)
-			statusColor = a.accent.GetForeground()
-		} else {
-			status = fmt.Sprintf("%d lanes", a.acpLaneCount())
-			statusColor = a.colors.muted
 		}
 	}
 	return icon, iconColor, title, status, statusColor

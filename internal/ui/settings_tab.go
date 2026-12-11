@@ -16,7 +16,6 @@ const (
 	settingsCatAppearance    = "appearance"
 	settingsCatEditor        = "editor"
 	settingsCatCodeAI        = "codeAI"
-	settingsCatToolsRemote   = "toolsRemote"
 	settingsCatPluginsSystem = "pluginsSystem"
 
 	settingsSplitMinWidth = 78

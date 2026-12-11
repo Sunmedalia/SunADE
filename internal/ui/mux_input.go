@@ -191,7 +191,7 @@ func isMuxGlobalCommand(id string) bool {
 		"mux.splitRight", "mux.splitDown", "mux.closePane", "mux.toggleZoom",
 		"mux.swapPane", "mux.cyclePreset", "mux.newWorkspace", "mux.newWorktreeWorkspace",
 		"mux.nextWorkspace", "mux.prevWorkspace",
-		"mux.openAgent", "mux.openTerminal", "mux.openReview", "mux.openCode", "mux.openOverview",
+		"mux.openAgent", "mux.openTerminal", "mux.openReview", "mux.openCode",
 		"mux.toggleDrawer", "mux.broadcast",
 		"ade.cycleLayout", "ade.toggleLaneZoom",
 		"ade.switchLane1", "ade.switchLane2", "ade.switchLane3",

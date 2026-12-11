@@ -60,7 +60,7 @@ type MuxPaneInfo struct {
 	PaneID             int            `json:"paneId"`
 	WorkspaceID        int            `json:"workspaceId"`
 	WorkspaceTitle     string         `json:"workspaceTitle"`
-	Kind               string         `json:"kind"` // "agent" | "terminal" | "code" | "review" | "overview"
+	Kind               string         `json:"kind"` // "agent" | "terminal" | "code" | "review"
 	Title              string         `json:"title"`
 	Focused            bool           `json:"focused"`
 	Zoomed             bool           `json:"zoomed,omitempty"`
@@ -216,7 +216,7 @@ type MuxExecResponse struct {
 type MuxSplitRequest struct {
 	Target string `json:"target,omitempty"`
 	Axis   string `json:"axis,omitempty"` // "horizontal" | "vertical"
-	Kind   string `json:"kind,omitempty"` // "terminal" | "agent" | "code" | "review" | "overview"
+	Kind   string `json:"kind,omitempty"` // "terminal" | "agent" | "code" | "review"
 	Dir    string `json:"dir,omitempty"`
 	Cmd    string `json:"cmd,omitempty"`
 	Title  string `json:"title,omitempty"`

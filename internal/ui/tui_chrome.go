@@ -22,8 +22,6 @@ func (a *App) drawTopWorkspaceBar(w int) {
 	mm.ReviewBadgeR = rect{}
 	mm.PaletteBtnR = rect{}
 	mm.DrawerBtnR = rect{}
-	mm.RemoteBadgeR = rect{}
-	mm.PortsBadgeR = rect{}
 
 	a.fill(r, a.chrome)
 	if w < 16 {
@@ -445,8 +443,6 @@ func (a *App) bottomModeBadge(ws *muxWorkspace) (string, tcell.Style) {
 		return " REVIEW ", a.base.Background(a.colors.warning).Foreground(a.colors.onAccent).Bold(true)
 	case "agentReviewEdit":
 		return " REV·EDIT ", a.base.Background(a.colors.warning).Foreground(a.colors.onAccent).Bold(true)
-	case "adeOverview":
-		return " CONTROL ", a.base.Background(a.colors.folder).Foreground(a.colors.onAccent).Bold(true)
 	case "settings", "settingsSearch":
 		return " SETTINGS ", a.base.Background(a.colors.raised).Foreground(a.accent.GetForeground()).Bold(true)
 	default:
@@ -489,8 +485,6 @@ func (a *App) bottomContextualHint(w int) string {
 			pos += " · "
 		}
 		return pos + "Ctrl+S Save · Ctrl+P Files · Alt+hjkl Nav · Alt+z Zoom · F1 Cmds"
-	case "adeOverview":
-		return "↑↓ Select · Enter Jump · Alt+hjkl Nav · Alt+t New Tab · Alt+Shift+W Worktree · F1 Cmds"
 	default:
 		if sidebarFocus(a.focus) {
 			return "↑↓ Select · Enter Open · [ / ] Switch View · Alt+b Close Drawer · Esc Canvas"

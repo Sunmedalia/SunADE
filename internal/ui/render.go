@@ -108,12 +108,8 @@ func (a *App) layout() {
 			if !hasKind(muxPaneCode) {
 				a.focus = "acpInput"
 			}
-		case "adeOverview":
-			if !hasKind(muxPaneOverview) {
-				a.focus = "acpInput"
-			}
 		case "agentReview", "agentReviewEdit":
-			if !hasKind(muxPaneReview) {
+			if !hasKind(muxPaneReview) && !hasKind(muxPaneOverview) {
 				a.focus = "acpInput"
 			}
 		}

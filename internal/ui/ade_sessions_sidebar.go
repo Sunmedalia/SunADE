@@ -416,7 +416,7 @@ func (a *App) drawADESessionsSidebar() {
 
 	ascii := a.effectiveActivityIcons() == "ascii"
 
-	// Row 0: Compact action band (+ Lane, + Wt, Cast on left; History & Refresh on right).
+	// Row 0: Compact action band (+ Lane, + Wt, Cast on left; Refresh on right).
 	// The Drawer switcher directly above already identifies the Lanes view, so no
 	// redundant "SESSIONS" title row is needed.
 	a.sidebarBand(r.Y)

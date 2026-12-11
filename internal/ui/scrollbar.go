@@ -160,8 +160,6 @@ func (a *App) scrollbarMouse(x, y int, pressed, fresh bool) bool {
 			maxTop := max(0, st.totalLines-max(1, st.bodyRect.H))
 			st.autoFollow = *bar.Top >= maxTop
 		}
-	case "adeOverview":
-		a.focus = "adeOverview"
 	case "settingsList", "settingsDetail":
 		if bar.PaneID != 0 {
 			if p := a.findPane(bar.PaneID); p != nil {

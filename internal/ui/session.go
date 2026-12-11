@@ -455,10 +455,8 @@ func muxKindToString(k muxPaneKind) string {
 		return "terminal"
 	case muxPaneCode:
 		return "code"
-	case muxPaneReview:
+	case muxPaneReview, muxPaneOverview:
 		return "review"
-	case muxPaneOverview:
-		return "overview"
 	default:
 		return "agent"
 	}
@@ -567,6 +565,7 @@ func (a *App) restoreMuxWorkspacesFromSession(sess workspaceSession, openRegular
 			a.sidebar = *sess.ADESidebar
 		}
 		if view := strings.TrimSpace(sess.ADESidebarView); view != "" {
+			view = normalizeADESidebarView(view)
 			ade.adeSidebarView = view
 			a.sidebarView = view
 		}

@@ -210,7 +210,7 @@ func (a *App) setReadOnly(ro bool) {
 		if a.acp != nil {
 			a.acp.mentionOpen = false
 		}
-		if a.focus == "acp" || a.focus == "acpInput" || a.focus == "agentReview" || a.focus == "agentReviewEdit" || a.focus == "adeOverview" || a.focus == "adeSessions" {
+		if a.focus == "acp" || a.focus == "acpInput" || a.focus == "agentReview" || a.focus == "agentReviewEdit" || a.focus == "adeSessions" {
 			a.focus = "editor"
 		}
 	}

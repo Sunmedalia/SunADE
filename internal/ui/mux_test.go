@@ -262,14 +262,19 @@ func TestADEMinimalistPruningAndLayoutOptimization(t *testing.T) {
 		t.Fatalf("expected compact 2-row Lanes header (listY=%d), got %d", a.sideRect.Y+2, ss.sessionListR.Y)
 	}
 
-	// 5. Command Palette hides Remote-SSH, LSP, ToolMgr, Overview, Updater while keeping ADE/Mux commands.
+	// 5. Command Palette hides Remote-SSH, LSP, ToolMgr, Overview, Updater, and legacy duplicate aliases.
 	a.palette()
+	seenLabels := map[string]bool{}
 	for _, it := range a.modal.Items {
-		for _, forbidden := range []string{"Remote-SSH:", "Language:", "Tools:", "Mission Control", "Check for Updates"} {
+		for _, forbidden := range []string{"Remote-SSH:", "Language:", "Tools:", "Mission Control", "Check for Updates", "Activity:"} {
 			if strings.Contains(it.Label, forbidden) {
 				t.Fatalf("pruned non-ADE command %q leaked into Command Palette", it.Label)
 			}
 		}
+		if seenLabels[it.Label] {
+			t.Fatalf("duplicate command label %q in Command Palette", it.Label)
+		}
+		seenLabels[it.Label] = true
 	}
 	a.closeModal(true)
 
@@ -284,5 +289,25 @@ func TestADEMinimalistPruningAndLayoutOptimization(t *testing.T) {
 				t.Fatalf("pruned setting %q still present in Settings Tab", prunedID)
 			}
 		}
+	}
+
+	// 7. CLI/control pane kind parsing normalizes legacy overview aliases to review.
+	for _, raw := range []string{"overview", "dash", "dashboard"} {
+		if k, ok := parseMuxPaneKind(raw); !ok || k != muxPaneReview {
+			t.Fatalf("parseMuxPaneKind(%q) = (%v, %v), want (muxPaneReview, true)", raw, k, ok)
+		}
+	}
+	if slug := muxPaneKindSlug(muxPaneOverview); slug != "review" {
+		t.Fatalf("muxPaneKindSlug(muxPaneOverview) = %q, want review", slug)
+	}
+
+	// 8. Restoring a legacy session with a pruned sidebar view normalizes to Sessions.
+	sidebarOpen := true
+	a.restoreMuxWorkspacesFromSession(workspaceSession{
+		ADESidebar:     &sidebarOpen,
+		ADESidebarView: "Git",
+	}, nil)
+	if a.sidebarView != "Sessions" {
+		t.Fatalf("legacy sidebar view \"Git\" restored as %q, want \"Sessions\"", a.sidebarView)
 	}
 }
