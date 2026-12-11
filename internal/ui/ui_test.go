@@ -187,12 +187,13 @@ func TestCommandsAndDirtyClose(t *testing.T) {
 		t.Fatal("save", string(got), e)
 	}
 	a.palette()
-	a.modalInsert("split")
-	if len(a.modal.Visible) < 1 || a.modal.Visible[0].Label != "View: Toggle Split Editor" {
+	a.modalInsert("split pane right")
+	if len(a.modal.Visible) < 1 || a.modal.Visible[0].Label != "Mux: Split Pane Right" {
 		t.Fatal(a.modal.Visible)
 	}
+	beforePanes := len(a.activeMuxWorkspace().leaves())
 	a.modalAccept()
-	if !a.split {
+	if len(a.activeMuxWorkspace().leaves()) != beforePanes+1 {
 		t.Fatal("command not executed")
 	}
 }

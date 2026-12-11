@@ -534,8 +534,8 @@ func (a *App) focusMuxPane(p *muxPane) {
 			a.focus = "agentReview"
 		}
 	case muxPaneOverview:
-		a.ensureADE().stageTab = adeStageOverview
-		a.focus = "adeOverview"
+		a.ensureADE().stageTab = adeStageReview
+		a.focus = "agentReview"
 	}
 
 	a.syncLegacyADEFromMux()

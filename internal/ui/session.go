@@ -470,10 +470,8 @@ func parseMuxKindString(s string) muxPaneKind {
 		return muxPaneTerminal
 	case "code":
 		return muxPaneCode
-	case "review":
+	case "review", "overview":
 		return muxPaneReview
-	case "overview":
-		return muxPaneOverview
 	default:
 		return muxPaneAgent
 	}

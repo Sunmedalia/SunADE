@@ -85,8 +85,8 @@ func TestAppUpdaterSettingsEntryAndTwoPaneModal(t *testing.T) {
 		}),
 	}
 
-	// Open Settings tab and verify Check for Updates entry is appended after PR #40's
-	// Markdown Preview Sync Scroll while keeping indices 0..5 intact.
+	// Open Settings tab and verify indices 0..3 remain intact while Updater is pruned from Settings;
+	// app.checkUpdate still opens the two-pane modal when invoked directly.
 	a.settings()
 	if !a.settingsTabActive() {
 		t.Fatal("failed to open Settings tab")
@@ -94,11 +94,12 @@ func TestAppUpdaterSettingsEntryAndTwoPaneModal(t *testing.T) {
 	if a.settingsTab.AllEntries[0].Label != "Theme…" || a.settingsTab.AllEntries[3].Label != "Word Wrap…" {
 		t.Fatalf("Settings 0..3 altered: %+v", a.settingsTab.AllEntries)
 	}
-	last := a.settingsTab.AllEntries[len(a.settingsTab.AllEntries)-1]
-	if last.Label != "Check for Updates…" {
-		t.Fatalf("expected Check for Updates… at end of Settings, got %q", last.Label)
+	for _, entry := range a.settingsTab.AllEntries {
+		if entry.ID == "checkForUpdates" {
+			t.Fatal("Check for Updates should be pruned from minimalist ADE Settings")
+		}
 	}
-	last.OnOpen()
+	a.execute("app.checkUpdate")
 
 	if !drainUpdates(a, 2*time.Second, func() bool { return !a.updater.loading && a.updater.releaseFresh && a.updater.release != nil }) {
 		t.Fatal("timed out waiting for async update check")

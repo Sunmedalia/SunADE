@@ -477,7 +477,6 @@ func (a *App) Run() error {
 	a.scanTree()
 	a.refreshGit()
 	for _, d := range a.docs {
-		a.startLanguage(d)
 		a.scheduleHighlight(d)
 	}
 	if !a.toolProbeDisabled {
@@ -500,7 +499,6 @@ func (a *App) Run() error {
 		a.repaint = false
 		a.lastDraw = time.Now()
 	}
-	a.startPendingRemoteConnect()
 	var attachCh <-chan AttachEvent
 	var reloadConfigCh <-chan struct{}
 	var shutdownCh <-chan struct{}

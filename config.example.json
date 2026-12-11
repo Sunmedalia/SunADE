@@ -99,7 +99,7 @@
     "defaultViewMode": "unified"
   },
   "ade": {
-    "defaultStage": "overview",
+    "defaultStage": "review",
     "autoSwitchReview": "badge",
     "agentRatio": 0.52,
     "defaultMuxLayout": "focused",

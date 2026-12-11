@@ -12,7 +12,7 @@ import (
 
 func TestADEDefaultsAndEffectiveHelpers(t *testing.T) {
 	def := Default()
-	if def.ADE.EffectiveDefaultStage() != ADEStageOverview ||
+	if def.ADE.EffectiveDefaultStage() != ADEStageReview ||
 		def.ADE.EffectiveAutoSwitchReview() != ADEAutoSwitchReviewBadge ||
 		def.ADE.EffectiveAgentRatio() != DefaultADEAgentRatio ||
 		def.ADE.EffectiveDefaultMuxLayout() != ADEMuxLayoutFocused ||
@@ -24,7 +24,7 @@ func TestADEDefaultsAndEffectiveHelpers(t *testing.T) {
 
 	// Zero-value ADEConfig must yield all defaults.
 	var zeroADE ADEConfig
-	if zeroADE.EffectiveDefaultStage() != ADEStageOverview ||
+	if zeroADE.EffectiveDefaultStage() != ADEStageReview ||
 		zeroADE.EffectiveAutoSwitchReview() != ADEAutoSwitchReviewBadge ||
 		zeroADE.EffectiveAgentRatio() != DefaultADEAgentRatio ||
 		zeroADE.EffectiveDefaultMuxLayout() != ADEMuxLayoutFocused ||
@@ -35,10 +35,14 @@ func TestADEDefaultsAndEffectiveHelpers(t *testing.T) {
 	}
 
 	// Validators.
-	for _, valid := range []string{"overview", "review", "code", "terminal", " Review "} {
+	for _, valid := range []string{"review", "code", "terminal", " Review "} {
 		if !ValidADEStage(valid) {
 			t.Fatalf("ValidADEStage(%q) = false, want true", valid)
 		}
+	}
+	// Legacy "overview" normalizes silently to "review".
+	if got := (ADEConfig{DefaultStage: "overview"}).EffectiveDefaultStage(); got != ADEStageReview {
+		t.Fatalf("legacy overview stage normalized to %q, want %q", got, ADEStageReview)
 	}
 	for _, invalid := range []string{"", "editor", "diff"} {
 		if ValidADEStage(invalid) {
@@ -149,7 +153,7 @@ func TestADELoadNormalizationAndWarnings(t *testing.T) {
 	if len(cfg.LoadWarnings) != 0 {
 		t.Fatalf("expected 0 warnings for missing config, got %v", cfg.LoadWarnings)
 	}
-	if cfg.ADE.EffectiveDefaultStage() != ADEStageOverview {
+	if cfg.ADE.EffectiveDefaultStage() != ADEStageReview {
 		t.Fatalf("unexpected defaults for missing config: ade=%+v", cfg.ADE)
 	}
 
@@ -208,7 +212,7 @@ func TestADELoadNormalizationAndWarnings(t *testing.T) {
 	if len(cfg.LoadWarnings) != 0 {
 		t.Fatalf("expected 0 warnings for empty/zero defaults, got %v", cfg.LoadWarnings)
 	}
-	if cfg.ADE.DefaultStage != ADEStageOverview ||
+	if cfg.ADE.DefaultStage != ADEStageReview ||
 		cfg.ADE.AutoSwitchReview != ADEAutoSwitchReviewBadge ||
 		cfg.ADE.AgentRatio != DefaultADEAgentRatio ||
 		cfg.ADE.DefaultMuxLayout != ADEMuxLayoutFocused ||
@@ -246,7 +250,7 @@ func TestADELoadNormalizationAndWarnings(t *testing.T) {
 			t.Fatalf("expected LoadWarnings to mention %q, got:\n%s", needle, joined)
 		}
 	}
-	if cfg.ADE.DefaultStage != ADEStageOverview ||
+	if cfg.ADE.DefaultStage != ADEStageReview ||
 		cfg.ADE.AutoSwitchReview != ADEAutoSwitchReviewBadge ||
 		cfg.ADE.AgentRatio != DefaultADEAgentRatio ||
 		cfg.ADE.DefaultMuxLayout != ADEMuxLayoutFocused ||
@@ -399,7 +403,7 @@ func TestConfigExampleJSONLoadsCleanly(t *testing.T) {
 	if len(cfg.LoadWarnings) != 0 {
 		t.Fatalf("config.example.json produced LoadWarnings: %v", cfg.LoadWarnings)
 	}
-	if cfg.ADE.EffectiveDefaultStage() != ADEStageOverview ||
+	if cfg.ADE.EffectiveDefaultStage() != ADEStageReview ||
 		cfg.ADE.EffectiveAutoSwitchReview() != ADEAutoSwitchReviewBadge ||
 		cfg.ADE.EffectiveAgentRatio() != DefaultADEAgentRatio ||
 		cfg.ADE.EffectiveDefaultMuxLayout() != ADEMuxLayoutFocused ||

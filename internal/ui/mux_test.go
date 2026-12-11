@@ -205,3 +205,84 @@ func TestMuxMultiWorkspaceTabsAndSessionV3RoundTrip(t *testing.T) {
 			a2.activeMuxWorkspace().Title, len(a2.activeMuxWorkspace().leaves()))
 	}
 }
+
+func TestADEMinimalistPruningAndLayoutOptimization(t *testing.T) {
+	a, mt := testApp(t)
+	mt.SetSize(vt.Coord{X: 132, Y: 36})
+	a.screen.Sync()
+	a.ade = nil
+	a.mux = nil
+	a.git.Root = a.root
+	a.git.Branch = "main"
+	a.enterADEMode()
+	a.draw()
+
+	// 1. Top bar keeps only essential ADE controls (no ?, no SSH, no Ports).
+	for _, b := range a.buttons {
+		if b.Y == 0 && (b.Command == "app.help" || b.Command == "remote.menu" || b.Command == "remote.ports") {
+			t.Fatalf("pruned non-ADE button %q still rendered on top bar", b.Command)
+		}
+	}
+
+	// 2. Focused Agent pane top border surfaces 1-click Agent & New buttons without adding a header row.
+	var hasAgentBtn, hasNewBtn bool
+	ap := a.activeMuxPane()
+	for _, b := range a.buttons {
+		if b.Y == ap.OuterRect.Y && b.Command == "acp.chooseAgent" {
+			hasAgentBtn = true
+		}
+		if b.Y == ap.OuterRect.Y && b.Command == "acp.newSession" {
+			hasNewBtn = true
+		}
+	}
+	if !hasAgentBtn || !hasNewBtn {
+		t.Fatalf("expected 1-click Agent & New pills on focused Agent pane border: agent=%v new=%v", hasAgentBtn, hasNewBtn)
+	}
+
+	// 3. Bottom status bar registers clickable git.branches button.
+	var hasBranchBtn bool
+	for _, b := range a.buttons {
+		if b.Y == 35 && b.Command == "git.branches" {
+			hasBranchBtn = true
+			break
+		}
+	}
+	if !hasBranchBtn {
+		t.Fatal("expected clickable git.branches pill on bottom status bar")
+	}
+
+	// 4. Drawer switcher exposes ONLY Lanes & Files (+ close button), with compact 2-row Lanes header.
+	a.showSidebar("Sessions")
+	a.draw()
+	if len(a.mux.DrawerTabHits) != 2 || a.mux.DrawerTabHits[0].View != "Sessions" || a.mux.DrawerTabHits[1].View != "Explorer" {
+		t.Fatalf("expected Drawer switcher to expose only Sessions & Explorer, got %+v", a.mux.DrawerTabHits)
+	}
+	ss := a.adeSessionsState()
+	if ss.sessionListR.Y != a.sideRect.Y+2 {
+		t.Fatalf("expected compact 2-row Lanes header (listY=%d), got %d", a.sideRect.Y+2, ss.sessionListR.Y)
+	}
+
+	// 5. Command Palette hides Remote-SSH, LSP, ToolMgr, Overview, Updater while keeping ADE/Mux commands.
+	a.palette()
+	for _, it := range a.modal.Items {
+		for _, forbidden := range []string{"Remote-SSH:", "Language:", "Tools:", "Mission Control", "Check for Updates"} {
+			if strings.Contains(it.Label, forbidden) {
+				t.Fatalf("pruned non-ADE command %q leaked into Command Palette", it.Label)
+			}
+		}
+	}
+	a.closeModal(true)
+
+	// 6. Settings Tab exposes 5 ADE-focused categories and omits Remote-SSH / Tools / LSP / Updater.
+	if len(settingsCategories) != 5 {
+		t.Fatalf("expected 5 ADE-focused Settings categories, got %d", len(settingsCategories))
+	}
+	entries := a.buildSettingsEntries()
+	for _, e := range entries {
+		for _, prunedID := range []string{"toolsManager", "remoteWatcher", "inlayHints", "stickyScroll", "overviewRuler", "checkForUpdates"} {
+			if e.ID == prunedID {
+				t.Fatalf("pruned setting %q still present in Settings Tab", prunedID)
+			}
+		}
+	}
+}

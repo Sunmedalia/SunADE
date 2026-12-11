@@ -743,7 +743,6 @@ func TestPreviewVisualRenderingAcrossThemesAndNarrowTerminal(t *testing.T) {
 				screen.SetSize(vt.Coord{X: vt.Col(size[0]), Y: vt.Row(size[1])})
 				a.cfg.Theme = preset.Theme
 				a.applyTheme(preset.Theme)
-				a.ensureADE().narrowFocusStage = true
 				previewFixtures(t, a)
 				clickTreeFile(a, 0)
 				a.draw()

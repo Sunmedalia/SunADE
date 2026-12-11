@@ -50,11 +50,8 @@ func (a *App) muxSplitPicker(axis splitAxis) {
 		{Label: "Review Pane", Detail: "Multi-file Agent Diff review", Action: func() {
 			_, _ = a.splitActiveMuxPane(axis, muxPaneReview)
 		}},
-		{Label: "Code Pane", Detail: "Editor with Tree-sitter & LSP", Action: func() {
+		{Label: "Code Pane", Detail: "Lightweight code viewer & editor (Tree-sitter)", Action: func() {
 			_, _ = a.splitActiveMuxPane(axis, muxPaneCode)
-		}},
-		{Label: "Mission Control", Detail: "Live multi-workspace & lane overview", Action: func() {
-			_, _ = a.splitActiveMuxPane(axis, muxPaneOverview)
 		}},
 	}
 	a.choose("Split "+dirLbl+" — Choose Pane Type", items)
@@ -352,28 +349,7 @@ func (a *App) muxMouse(x, y, wheel int, press, fresh bool, mods tcell.ModMask) b
 		}
 		switch p.Kind {
 		case muxPaneOverview:
-			if wheel != 0 && a.ade != nil {
-				maxTop := max(0, a.ade.overviewTotal-max(1, a.ade.overviewRect.H-1))
-				a.ade.overviewTop = max(0, min(maxTop, a.ade.overviewTop+wheel))
-				return true
-			}
-			if fresh && a.ade != nil {
-				a.focus = "adeOverview"
-				for _, hit := range a.ade.overviewHits {
-					if !hit.contains(x, y) {
-						continue
-					}
-					for navIdx, nh := range a.ade.overviewNavHits {
-						if nh.LineIdx == hit.LineIdx {
-							a.ade.overviewSelected = navIdx
-							break
-						}
-					}
-					a.activateADEOverviewHit(hit)
-					return true
-				}
-			}
-			return true
+			return a.agentReviewMouse(x, y, wheel, fresh) || fresh
 		case muxPaneAgent:
 			if p.Lane != nil && p.Lane.ACP != nil {
 				handled := false

@@ -23,21 +23,27 @@ type gitEntry struct {
 func sidebarFocus(f string) bool {
 	return f == "plugins" || f == "pluginFilter" || f == "remote" || f == "remoteFilter" || f == "tree" || f == "filter" || f == "searchInput" || f == "search" || f == "searchInclude" || f == "searchExclude" || f == "git" || f == "gitMessage" || f == "gitFilter" || f == "gitLog" || f == "adeSessions" || f == "adeSessionsFilter"
 }
+func normalizeADESidebarView(view string) string {
+	switch view {
+	case "Explorer", "Files":
+		return "Explorer"
+	default:
+		return "Sessions"
+	}
+}
 func (a *App) focusSidebar() {
 	switch a.sidebarView {
-	case "Sessions":
-		a.focus = "adeSessions"
-	case "Plugins":
-		a.focus = "plugins"
-	case "Remote":
-		a.focus = "remote"
+	case "Explorer":
+		a.focus = "tree"
 	case "Search":
 		a.focus = "searchInput"
 		a.search.cursor = len(a.search.query)
 	case "Git":
 		a.focus = "git"
+	case "Remote":
+		a.focus = "remote"
 	default:
-		a.focus = "tree"
+		a.focus = "adeSessions"
 	}
 }
 func (a *App) showSidebar(view string) {
@@ -81,17 +87,30 @@ func (a *App) drawDrawerSwitcher(r rect) {
 	a.fill(r, a.chrome.Background(a.colors.inset))
 	mm := a.ensureMux()
 	mm.DrawerTabHits = mm.DrawerTabHits[:0]
+	ascii := a.effectiveActivityIcons() == "ascii"
+	endX := r.X + r.W
+	if r.W >= 14 {
+		closeLbl := " × "
+		if ascii {
+			closeLbl = " x "
+		}
+		cw := text.Width(closeLbl, 4)
+		cx := endX - cw
+		cSt := a.chrome.Background(a.colors.inset).Foreground(a.colors.muted)
+		if a.hoverCommand == "view.sidebar" {
+			cSt = a.base.Background(a.colors.hover).Foreground(a.base.GetForeground())
+		}
+		a.put(cx, r.Y, cw, closeLbl, cSt)
+		a.registerButton(button{rect: rect{cx, r.Y, cw, 1}, Command: "view.sidebar", Hint: "Close Drawer (Alt+B / Ctrl+B)"})
+		endX = cx
+	}
 	views := []struct {
 		view, label, hint string
 	}{
 		{"Sessions", "Lanes", "Sessions & Workspaces"},
-		{"Explorer", "Files", "File Explorer (Ctrl+Shift+E)"},
-		{"Search", "Find", "Workspace Search (Ctrl+Shift+F)"},
-		{"Git", "Git", "Source Control (Ctrl+Shift+G)"},
-		{"Remote", "SSH", "Remote-SSH (Ctrl+Shift+R)"},
+		{"Explorer", "Files", "Workspace Files (Ctrl+Shift+E)"},
 	}
 	x := r.X + 1
-	endX := r.X + r.W
 	for _, v := range views {
 		txt := " " + v.label + " "
 		tw := text.Width(txt, 4)
@@ -114,12 +133,12 @@ func (a *App) drawDrawerSwitcher(r rect) {
 			Label: v.label,
 			Hint:  v.hint,
 		})
-		x += tw
+		x += tw + 1
 	}
 }
 
 func (a *App) stepDrawerView(delta int) {
-	views := []string{"Sessions", "Explorer", "Search", "Git", "Remote"}
+	views := []string{"Sessions", "Explorer"}
 	cur := 0
 	for i, v := range views {
 		if v == a.sidebarView {

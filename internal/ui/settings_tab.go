@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"dodo/internal/config"
-	"dodo/internal/toolpath"
 )
 
 const (
@@ -36,10 +35,9 @@ type settingsCategoryDef struct {
 var settingsCategories = []settingsCategoryDef{
 	{ID: settingsCatAll, Label: "All", MedLabel: "All", ShortLabel: "All", Icon: "◈", ASCII: "*", Key: "1"},
 	{ID: settingsCatAppearance, Label: "Appearance", MedLabel: "Appearance", ShortLabel: "Look", Icon: "◐", ASCII: "A", Key: "2"},
-	{ID: settingsCatEditor, Label: "Editor", MedLabel: "Editor", ShortLabel: "Edit", Icon: "✎", ASCII: "E", Key: "3"},
-	{ID: settingsCatCodeAI, Label: "Code & AI", MedLabel: "Code & AI", ShortLabel: "AI", Icon: "✦", ASCII: "C", Key: "4"},
-	{ID: settingsCatToolsRemote, Label: "Tools & Remote", MedLabel: "Tools", ShortLabel: "Tools", Icon: "⇄", ASCII: "T", Key: "5"},
-	{ID: settingsCatPluginsSystem, Label: "Plugins & System", MedLabel: "System", ShortLabel: "Sys", Icon: "⚙", ASCII: "S", Key: "6"},
+	{ID: settingsCatEditor, Label: "Editor & Terminal", MedLabel: "Editor", ShortLabel: "Edit", Icon: "✎", ASCII: "E", Key: "3"},
+	{ID: settingsCatCodeAI, Label: "ADE & Agent", MedLabel: "ADE & AI", ShortLabel: "ADE", Icon: "✦", ASCII: "C", Key: "4"},
+	{ID: settingsCatPluginsSystem, Label: "System", MedLabel: "System", ShortLabel: "Sys", Icon: "⚙", ASCII: "S", Key: "5"},
 }
 
 type settingsControlKind uint8
@@ -317,7 +315,6 @@ func (a *App) openSettingsTabCategory(category string) {
 		ade := a.ensureADE()
 		ade.stageOpen = true
 		ade.stageTab = adeStageCode
-		ade.narrowFocusStage = true
 	}
 	host := a.ensurePaneTree()
 	if a.settingsTab == nil {
@@ -768,13 +765,6 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 		scrollback = def.TerminalScrollback
 	}
 
-	stickyOn := a.cfg.StickyScrollEnabled()
-	stickyMax := a.cfg.EffectiveStickyScrollMaxLines()
-	stickyDetail := fmt.Sprintf("On · max %d lines", stickyMax)
-	if !stickyOn {
-		stickyDetail = "Off"
-	}
-
 	acpViewMode := a.cfg.AgentReview.EffectiveViewMode()
 	acpAutoSave := a.cfg.AgentReview.EffectiveAutoSaveOnReject()
 	acpAutoCtx := a.cfg.AgentReview.EffectiveAutoAttachContext()
@@ -787,26 +777,6 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 	defADERatioPct := int(math.Round(config.DefaultADEAgentRatio * 100))
 	adeShowSidebar := a.cfg.ADE.EffectiveShowSessionsSidebar()
 	adeWorktreeBaseDir := a.cfg.ADE.EffectiveWorktreeBaseDir()
-
-	probeShell := a.cfg.EffectiveToolProbeShell()
-	detectMason := a.cfg.EffectiveToolDetectMason()
-	toolsGHProxy := a.cfg.EffectiveToolsUseGHProxy()
-
-	remoteWatcher := a.cfg.EffectiveSSHRemoteWatcher()
-	remoteAutoFwd := a.cfg.EffectiveSSHAutoForwardPorts()
-	remoteDownload := a.cfg.SSH.ServerDownload
-	if remoteDownload == "" {
-		remoteDownload = "auto"
-	}
-	remoteGHProxy := a.cfg.EffectiveSSHUseGHProxy()
-	remoteControlMaster := a.cfg.EffectiveSSHControlMaster()
-	remoteCrossBuild := a.cfg.EffectiveSSHAllowDevCrossBuild()
-
-	updateGHProxy := a.cfg.EffectiveUpdateUseGHProxy()
-	inlayOn := a.inlayHintsEnabled()
-	overviewOn := a.cfg.OverviewRulerEnabled()
-	autoTriggerOn := a.cfg.AutoTriggerCompletion()
-	localFallbackOn := a.cfg.LocalCompletionFallback()
 
 	onOff := func(v bool) string {
 		if v {
@@ -1090,158 +1060,24 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			},
 		},
 		{
-			ID:           "overviewRuler",
+			ID:           "terminalScrollback",
 			Category:     settingsCatEditor,
-			Label:        "Scrollbar Overview Ruler",
-			Search:       "scrollbar markers diagnostics search git overview ruler",
-			ConfigKey:    "overviewRuler",
-			Description:  "Render diagnostic, search match, and git diff overview markers directly along the editor scrollbar track.",
-			CommandID:    "view.overviewRuler",
-			Kind:         settingToggle,
-			Detail:       onOff(overviewOn),
-			DefaultLabel: "On",
-			Modified:     !overviewOn,
-			BoolValue:    overviewOn,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle: func() {
-				a.toggleOverviewRuler()
-				a.refreshSettingsTab()
-			},
-			OnReset: func() {
-				if !a.cfg.OverviewRulerEnabled() {
-					a.toggleOverviewRuler()
-					a.refreshSettingsTab()
-				}
-			},
-		},
-		{
-			ID:           "stickyScroll",
-			Category:     settingsCatEditor,
-			Label:        "Sticky Scroll",
-			Search:       "sticky header scope function class context top lines",
-			ConfigKey:    "stickyScroll",
-			Description:  "Pin enclosing function, type, and block headers at the top of the editor viewport as you scroll.",
-			CommandID:    "view.stickyScroll",
-			Kind:         settingToggle,
-			Detail:       stickyDetail,
-			DefaultLabel: "On",
-			Modified:     !stickyOn,
-			BoolValue:    stickyOn,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle: func() {
-				a.toggleStickyScroll()
-				a.refreshSettingsTab()
-			},
-			OnReset: func() {
-				if !a.cfg.StickyScrollEnabled() {
-					a.toggleStickyScroll()
-					a.refreshSettingsTab()
-				}
-			},
-		},
-		{
-			ID:           "stickyScrollMaxLines",
-			Category:     settingsCatEditor,
-			Label:        "Sticky Scroll Max Lines",
-			Search:       "sticky scroll depth header count limit",
-			ConfigKey:    "stickyScrollMaxLines",
-			Description:  "Maximum number of nested scope header lines pinned simultaneously by Sticky Scroll (1–8).",
+			Label:        "Terminal Scrollback Lines",
+			Search:       "terminal buffer history scrollback lines pty",
+			ConfigKey:    "terminalScrollback",
+			Description:  "Maximum number of scrollback history lines retained per integrated terminal session (500–100,000).",
 			Kind:         settingStepper,
-			Detail:       fmt.Sprintf("%d lines", stickyMax),
-			DefaultLabel: fmt.Sprintf("%d", def.EffectiveStickyScrollMaxLines()),
-			Modified:     stickyMax != def.EffectiveStickyScrollMaxLines(),
-			IntValue:     stickyMax,
-			IntMin:       1,
-			IntMax:       8,
-			IntStep:      1,
+			Detail:       fmt.Sprintf("%d lines", scrollback),
+			DefaultLabel: fmt.Sprintf("%d", def.TerminalScrollback),
+			Modified:     scrollback != def.TerminalScrollback,
+			IntValue:     scrollback,
+			IntMin:       500,
+			IntMax:       100000,
+			IntStep:      1000,
 			IntUnit:      "lines",
-			IntPresets:   []int{1, 2, 4, 6, 8},
-			OnSetInt: func(n int) {
-				a.setStickyScrollMaxLines(n)
-				a.refreshSettingsTab()
-			},
-			OnReset: func() {
-				a.setStickyScrollMaxLines(def.EffectiveStickyScrollMaxLines())
-				a.refreshSettingsTab()
-			},
-		},
-		{
-			ID:           "completionAutoTrigger",
-			Category:     settingsCatCodeAI,
-			Label:        "Completion: Auto-Trigger Popup",
-			Search:       "autocomplete lsp suggest popup trigger typing",
-			ConfigKey:    "completionAutoTrigger",
-			Description:  "Automatically display the code completion popup while typing identifiers or member access triggers.",
-			Kind:         settingToggle,
-			Detail:       onOff(autoTriggerOn),
-			DefaultLabel: "On",
-			Modified:     !autoTriggerOn,
-			BoolValue:    autoTriggerOn,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle: func() {
-				a.toggleAutoTriggerCompletion()
-				a.refreshSettingsTab()
-			},
-			OnReset: func() {
-				if !a.cfg.AutoTriggerCompletion() {
-					a.toggleAutoTriggerCompletion()
-					a.refreshSettingsTab()
-				}
-			},
-		},
-		{
-			ID:           "completionLocalFallback",
-			Category:     settingsCatCodeAI,
-			Label:        "Completion: Local Fallback",
-			Search:       "ast buffer keywords local completion fallback lsp",
-			ConfigKey:    "completionLocalFallback",
-			Description:  "Fall back to tree-sitter AST symbols, buffer words, and language keywords when no LSP server responds.",
-			Kind:         settingToggle,
-			Detail:       onOff(localFallbackOn),
-			DefaultLabel: "On",
-			Modified:     !localFallbackOn,
-			BoolValue:    localFallbackOn,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle: func() {
-				a.toggleLocalCompletionFallback()
-				a.refreshSettingsTab()
-			},
-			OnReset: func() {
-				if !a.cfg.LocalCompletionFallback() {
-					a.toggleLocalCompletionFallback()
-					a.refreshSettingsTab()
-				}
-			},
-		},
-		{
-			ID:           "inlayHints",
-			Category:     settingsCatCodeAI,
-			Label:        "Inlay Hints",
-			Search:       "lsp type parameter hints inline annotations",
-			ConfigKey:    "inlayHints",
-			Description:  "Display LSP inline type and parameter name annotations directly inside code lines.",
-			CommandID:    "language.toggleInlayHints",
-			Kind:         settingToggle,
-			Detail:       onOff(inlayOn),
-			DefaultLabel: "On",
-			Modified:     !inlayOn,
-			BoolValue:    inlayOn,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle: func() {
-				a.toggleInlayHints()
-				a.refreshSettingsTab()
-			},
-			OnReset: func() {
-				if !a.inlayHintsEnabled() {
-					a.toggleInlayHints()
-					a.refreshSettingsTab()
-				}
-			},
+			IntPresets:   []int{2000, 5000, 10000, 25000, 50000},
+			OnSetInt:     a.setTerminalScrollback,
+			OnReset:      func() { a.setTerminalScrollback(def.TerminalScrollback) },
 		},
 		{
 			ID:           "acpAgent",
@@ -1321,23 +1157,22 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 		{
 			ID:           "adeDefaultStage",
 			Category:     settingsCatCodeAI,
-			Label:        "ADE: Default Right Stage",
-			Search:       "ade defaultStage stage overview review code terminal context",
+			Label:        "ADE: Default Context Pane",
+			Search:       "ade defaultStage stage review code terminal context",
 			ConfigKey:    "ade.defaultStage",
-			Description:  "Default view opened in the Right Context Stage when entering ADE Mode without pending review diffs.",
+			Description:  "Default context pane opened alongside the Agent when requested.",
 			Kind:         settingEnum,
 			Detail:       adeDefaultStage,
-			DefaultLabel: config.ADEStageOverview,
-			Modified:     adeDefaultStage != config.ADEStageOverview,
+			DefaultLabel: config.ADEStageReview,
+			Modified:     adeDefaultStage != config.ADEStageReview,
 			StringValue:  adeDefaultStage,
 			Options: []settingsEnumOption{
-				{Value: config.ADEStageOverview, Label: "Overview", Description: "Mission control showing active lanes, plan, diffs, diagnostics, and tools"},
-				{Value: config.ADEStageReview, Label: "Review", Description: "Multi-file Agent Diff Review stage"},
-				{Value: config.ADEStageCode, Label: "Code", Description: "Multi-pane Code Editor stage"},
-				{Value: config.ADEStageTerminal, Label: "Terminal", Description: "Integrated PTY Terminal stage"},
+				{Value: config.ADEStageReview, Label: "Review", Description: "Multi-file Agent Diff Review pane"},
+				{Value: config.ADEStageCode, Label: "Code", Description: "Lightweight Code Viewer & Editor pane"},
+				{Value: config.ADEStageTerminal, Label: "Terminal", Description: "Integrated PTY Terminal pane"},
 			},
 			OnSetString: a.setADEDefaultStage,
-			OnReset:     func() { a.setADEDefaultStage(config.ADEStageOverview) },
+			OnReset:     func() { a.setADEDefaultStage(config.ADEStageReview) },
 		},
 		{
 			ID:           "adeAutoSwitchReview",
@@ -1451,259 +1286,6 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			PrimaryLabel: "Edit Path…",
 			OnOpen:       a.promptADEWorktreeBaseDir,
 			OnReset:      func() { a.setADEWorktreeBaseDir(config.DefaultADEWorktreeBaseDir) },
-		},
-		{
-			ID:           "toolsManager",
-			Category:     settingsCatToolsRemote,
-			Label:        "Tools & Language Servers…",
-			Search:       "lsp gopls pyright ruff rg git managed installer recipes extraPaths",
-			ConfigKey:    "tools / servers / extraPaths",
-			Description:  "Inspect resolved language servers and CLI tools across all 6 lookup tiers, manage extraPaths, and install missing tools into Dodo's isolated directory.",
-			Kind:         settingAction,
-			Detail:       a.toolsSettingsSummary(),
-			DefaultLabel: "Managed",
-			PrimaryLabel: "Open Tools Manager…",
-			OnOpen:       a.openToolsManager,
-		},
-		{
-			ID:           "toolProbeShell",
-			Category:     settingsCatToolsRemote,
-			Label:        "Tools: Shell PATH Probe Mode",
-			Search:       "toolProbeShell login interactive off path resolution",
-			ConfigKey:    "toolProbeShell",
-			Description:  "How Dodo probes your shell environment when discovering language servers and CLI toolchains outside default PATH.",
-			Kind:         settingEnum,
-			Detail:       probeShell,
-			DefaultLabel: toolpath.ShellProbeLogin,
-			Modified:     probeShell != toolpath.ShellProbeLogin,
-			StringValue:  probeShell,
-			Options: []settingsEnumOption{
-				{Value: toolpath.ShellProbeLogin, Label: "Login", Description: "Probe login shell PATH (recommended, fast and clean)"},
-				{Value: toolpath.ShellProbeInteractive, Label: "Interactive", Description: "Probe interactive login shell (picks up .zshrc/.bashrc)"},
-				{Value: toolpath.ShellProbeOff, Label: "Off", Description: "Skip shell probing; use process PATH, extraPaths, and managed bin only"},
-			},
-			OnSetString: a.setToolProbeShell,
-			OnReset:     func() { a.setToolProbeShell(toolpath.ShellProbeLogin) },
-		},
-		{
-			ID:           "toolDetectMason",
-			Category:     settingsCatToolsRemote,
-			Label:        "Tools: Detect Mason Toolchains",
-			Search:       "neovim mason lsp bin autodetect",
-			ConfigKey:    "toolDetectMason",
-			Description:  "Automatically detect language servers and formatters already installed in Neovim's Mason bin directory.",
-			Kind:         settingToggle,
-			Detail:       onOff(detectMason),
-			DefaultLabel: "On",
-			Modified:     !detectMason,
-			BoolValue:    detectMason,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle:     func() { a.setToolDetectMason(!detectMason) },
-			OnReset:      func() { a.setToolDetectMason(true) },
-		},
-		{
-			ID:           "toolsUseGHProxy",
-			Category:     settingsCatToolsRemote,
-			Label:        "Tools: Use gh-proxy",
-			Search:       "toolsUseGHProxy mirror github proxy managed install",
-			ConfigKey:    "toolsUseGHProxy",
-			Description:  "Route GitHub download URLs for managed tool installs through gh-proxy.com when GitHub is slow or unreachable.",
-			Kind:         settingToggle,
-			Detail:       onOff(toolsGHProxy),
-			DefaultLabel: "Off",
-			Modified:     toolsGHProxy,
-			BoolValue:    toolsGHProxy,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle:     func() { a.setToolsUseGHProxy(!toolsGHProxy) },
-			OnReset:      func() { a.setToolsUseGHProxy(false) },
-		},
-		{
-			ID:           "terminalScrollback",
-			Category:     settingsCatToolsRemote,
-			Label:        "Terminal Scrollback Lines",
-			Search:       "terminal buffer history scrollback lines pty",
-			ConfigKey:    "terminalScrollback",
-			Description:  "Maximum number of scrollback history lines retained per integrated terminal session (500–100,000).",
-			Kind:         settingStepper,
-			Detail:       fmt.Sprintf("%d lines", scrollback),
-			DefaultLabel: fmt.Sprintf("%d", def.TerminalScrollback),
-			Modified:     scrollback != def.TerminalScrollback,
-			IntValue:     scrollback,
-			IntMin:       500,
-			IntMax:       100000,
-			IntStep:      1000,
-			IntUnit:      "lines",
-			IntPresets:   []int{2000, 5000, 10000, 25000, 50000},
-			OnSetInt:     a.setTerminalScrollback,
-			OnReset:      func() { a.setTerminalScrollback(def.TerminalScrollback) },
-		},
-		{
-			ID:           "remoteWatcher",
-			Category:     settingsCatToolsRemote,
-			Label:        "Remote-SSH: File Watcher",
-			Search:       "ssh remote watcher notify reload",
-			ConfigKey:    "ssh.remoteWatcher",
-			Description:  "Push live remote filesystem change notifications over SSH so Explorer, Git, and open files refresh automatically.",
-			Kind:         settingToggle,
-			Detail:       onOff(remoteWatcher),
-			DefaultLabel: "On",
-			Modified:     !remoteWatcher,
-			BoolValue:    remoteWatcher,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle: func() {
-				a.toggleRemoteWatcher()
-				a.refreshSettingsTab()
-			},
-			OnReset: func() {
-				if !a.cfg.EffectiveSSHRemoteWatcher() {
-					a.toggleRemoteWatcher()
-					a.refreshSettingsTab()
-				}
-			},
-		},
-		{
-			ID:           "remoteAutoForward",
-			Category:     settingsCatToolsRemote,
-			Label:        "Remote-SSH: Port Auto-Detection…",
-			Search:       "ssh ports forward listening notify auto",
-			ConfigKey:    "ssh.autoForwardPorts",
-			Description:  "Automatically detect listening user ports on connected Remote-SSH hosts.",
-			Kind:         settingPicker,
-			Detail:       a.effectiveAutoForwardLabel(),
-			DefaultLabel: "notify",
-			Modified:     remoteAutoFwd != "notify",
-			StringValue:  remoteAutoFwd,
-			PrimaryLabel: "Open Mode Picker…",
-			Options: []settingsEnumOption{
-				{Value: "notify", Label: "Notify", Description: "Detect listening ports and notify without auto-binding (recommended)"},
-				{Value: "auto", Label: "Auto-Forward", Description: "Automatically forward newly detected user ports in trusted workspaces"},
-				{Value: "off", Label: "Off", Description: "Manual port detection only"},
-			},
-			OnOpen:      a.chooseRemoteAutoForwardMode,
-			OnSetString: a.setRemoteAutoForwardMode,
-			OnReset:     func() { a.setRemoteAutoForwardMode("notify") },
-		},
-		{
-			ID:           "remoteServerDownload",
-			Category:     settingsCatToolsRemote,
-			Label:        "Remote-SSH: Server Download Strategy…",
-			Search:       "ssh dodo-server download upload strategy remote local",
-			ConfigKey:    "ssh.serverDownload",
-			Description:  "How dodo-server is provisioned on remote SSH hosts when not yet installed.",
-			Kind:         settingPicker,
-			Detail:       remoteDownload,
-			DefaultLabel: "auto",
-			Modified:     remoteDownload != "auto",
-			StringValue:  remoteDownload,
-			PrimaryLabel: "Open Strategy Picker…",
-			Options: []settingsEnumOption{
-				{Value: "auto", Label: "Auto", Description: "Remote download with local download/upload fallback (recommended)"},
-				{Value: "local", Label: "Local Upload", Description: "Always prepare server binary locally and upload over SSH"},
-				{Value: "remote", Label: "Remote Only", Description: "Download from GitHub Releases directly on the remote host"},
-				{Value: "off", Label: "Off", Description: "Require pre-installed ~/.dodo-server binary on remote"},
-			},
-			OnOpen:      a.chooseRemoteDownloadStrategy,
-			OnSetString: a.setRemoteServerDownload,
-			OnReset:     func() { a.setRemoteServerDownload("auto") },
-		},
-		{
-			ID:           "remoteUseGHProxy",
-			Category:     settingsCatToolsRemote,
-			Label:        "Remote-SSH: Use gh-proxy",
-			Search:       "ssh proxy mirror server download github",
-			ConfigKey:    "ssh.useGHProxy",
-			Description:  "Use gh-proxy.com mirror when downloading dodo-server release binaries.",
-			Kind:         settingToggle,
-			Detail:       onOff(remoteGHProxy),
-			DefaultLabel: "Off",
-			Modified:     remoteGHProxy,
-			BoolValue:    remoteGHProxy,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle:     func() { a.setRemoteGHProxy(!remoteGHProxy) },
-			OnReset:      func() { a.setRemoteGHProxy(false) },
-		},
-		{
-			ID:           "remoteControlMaster",
-			Category:     settingsCatToolsRemote,
-			Label:        "Remote-SSH: OpenSSH ControlMaster",
-			Search:       "ssh multiplex connection reuse controlmaster",
-			ConfigKey:    "ssh.useControlMaster",
-			Description:  "Reuse OpenSSH multiplexed master connections to speed up reconnects, port forwards, and auxiliary channels.",
-			Kind:         settingToggle,
-			Detail:       onOff(remoteControlMaster),
-			DefaultLabel: "On",
-			Modified:     !remoteControlMaster,
-			BoolValue:    remoteControlMaster,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle:     func() { a.setRemoteControlMaster(!remoteControlMaster) },
-			OnReset:      func() { a.setRemoteControlMaster(true) },
-		},
-		{
-			ID:           "remoteDevCrossBuild",
-			Category:     settingsCatToolsRemote,
-			Label:        "Remote-SSH: Dev Cross-Compile Fallback",
-			Search:       "ssh dev build cross compile server fallback",
-			ConfigKey:    "ssh.allowDevCrossBuild",
-			Description:  "Allow local Go cross-compilation of dodo-server when running a dev build without published release assets.",
-			Kind:         settingToggle,
-			Detail:       onOff(remoteCrossBuild),
-			DefaultLabel: "On",
-			Modified:     !remoteCrossBuild,
-			BoolValue:    remoteCrossBuild,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle:     func() { a.setRemoteDevCrossBuild(!remoteCrossBuild) },
-			OnReset:      func() { a.setRemoteDevCrossBuild(true) },
-		},
-		{
-			ID:           "remoteOpenSSHConfig",
-			Category:     settingsCatToolsRemote,
-			Label:        "Remote-SSH: Open SSH Config…",
-			Search:       "ssh config hosts file edit",
-			ConfigKey:    "ssh.configFile",
-			Description:  "Open your local OpenSSH config file in the editor to add or adjust Host aliases.",
-			CommandID:    "remote.openConfig",
-			Kind:         settingAction,
-			Detail:       a.effectiveSSHConfigPath(),
-			DefaultLabel: "~/.ssh/config",
-			PrimaryLabel: "Open SSH Config…",
-			OnOpen:       a.openSSHConfig,
-		},
-		{
-			ID:           "updateUseGHProxy",
-			Category:     settingsCatPluginsSystem,
-			Label:        "Updates: Use gh-proxy",
-			Search:       "self update release github proxy mirror",
-			ConfigKey:    "updateUseGHProxy",
-			Description:  "Route Dodo self-update release checks and binary downloads through gh-proxy.com.",
-			Kind:         settingToggle,
-			Detail:       onOff(updateGHProxy),
-			DefaultLabel: "Off",
-			Modified:     updateGHProxy,
-			BoolValue:    updateGHProxy,
-			TrueLabel:    "On",
-			FalseLabel:   "Off",
-			OnToggle:     func() { a.setUpdateGHProxy(!updateGHProxy) },
-			OnReset:      func() { a.setUpdateGHProxy(false) },
-		},
-		{
-			ID:           "checkForUpdates",
-			Category:     settingsCatPluginsSystem,
-			Label:        "Check for Updates…",
-			Search:       "version release upgrade update online self-update",
-			ConfigKey:    "update",
-			Description:  "Check GitHub Releases for newer Dodo versions, verify signatures and SHA-256 checksums, and upgrade safely.",
-			CommandID:    "app.checkUpdate",
-			Kind:         settingAction,
-			Detail:       a.appUpdateSummary(),
-			DefaultLabel: "Online",
-			PrimaryLabel: "Check for Updates…",
-			OnOpen:       a.openAppUpdater,
 		},
 	}
 }

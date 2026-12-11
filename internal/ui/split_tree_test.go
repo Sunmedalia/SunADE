@@ -285,7 +285,6 @@ func TestNarrowScreenNonDestructiveCollapseAndRestore(t *testing.T) {
 	}
 
 	// Shrink screen so horizontal + vertical nested splits cannot all fit.
-	a.ensureADE().narrowFocusStage = true
 	mt.SetSize(vt.Coord{X: 46, Y: 10})
 	a.screen.Sync()
 	a.draw()
