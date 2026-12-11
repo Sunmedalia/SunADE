@@ -226,6 +226,7 @@ type DaemonInfo struct {
 // standalone foreground mode.
 type DaemonHost struct {
 	SelfID              string
+	SocketPath          string
 	AttachCh            <-chan AttachEvent
 	ReloadConfigCh      <-chan struct{}
 	ShutdownCh          <-chan struct{}

@@ -150,6 +150,9 @@ func main() {
 }
 
 func run() (int, error) {
+	if len(os.Args) >= 2 && (os.Args[1] == "mux" || os.Args[1] == "mx") {
+		return runMuxCLI(os.Args[2:])
+	}
 	path := flag.String("config", config.Path(), "configuration file")
 	doctor := flag.Bool("doctor", false, "check optional external dependencies")
 	noSession := flag.Bool("no-session", false, "do not restore or save workspace session (runs standalone without attaching to background daemons)")
@@ -190,6 +193,7 @@ func run() (int, error) {
 
 	// Internal flags used when launching the detached daemon server process.
 	daemonServe := flag.Bool("daemon-serve", false, "")
+	daemonHeadless := flag.Bool("daemon-headless", false, "")
 	daemonID := flag.String("daemon-id", "", "")
 	daemonSock := flag.String("daemon-sock", "", "")
 	daemonMeta := flag.String("daemon-meta", "", "")
@@ -264,7 +268,7 @@ func run() (int, error) {
 	}
 
 	if *daemonServe {
-		return 0, runDaemonServer(cfgPath, *noSession, startupMode, *daemonID, *daemonSock, *daemonMeta, *daemonReadyFD, flag.Arg(0))
+		return 0, runDaemonServer(cfgPath, *noSession, *daemonHeadless, startupMode, *daemonID, *daemonSock, *daemonMeta, *daemonReadyFD, flag.Arg(0))
 	}
 	if *listDaemons {
 		return 0, runListDaemons(cfgPath)
@@ -492,7 +496,7 @@ func runWithDaemon(cfgPath string, targetArg string, startupMode string) (int, e
 	return notice.ExitCode, nil
 }
 
-func runDaemonServer(cfgPath string, noSession bool, startupMode string, id, sockPath, metaPath string, readyFD int, targetArg string) error {
+func runDaemonServer(cfgPath string, noSession, headless bool, startupMode string, id, sockPath, metaPath string, readyFD int, targetArg string) error {
 	daemon.IgnoreSIGHUP()
 	if id == "" || sockPath == "" || metaPath == "" {
 		err := errors.New("missing internal daemon arguments")
@@ -516,6 +520,7 @@ func runDaemonServer(cfgPath string, noSession bool, startupMode string, id, soc
 
 	host := &ui.DaemonHost{
 		SelfID:         id,
+		SocketPath:     sockPath,
 		AttachCh:       uiAttachCh,
 		ReloadConfigCh: uiReloadConfigCh,
 		ShutdownCh:     uiShutdownCh,
@@ -611,7 +616,13 @@ func runDaemonServer(cfgPath string, noSession bool, startupMode string, id, soc
 		return err
 	})
 
-	server.Start(10 * time.Second)
+	server.SetControlHandler(app.HandleMuxControl)
+
+	initialAttachTimeout := 10 * time.Second
+	if headless {
+		initialAttachTimeout = 0
+	}
+	server.Start(initialAttachTimeout)
 	bridgeDone := make(chan struct{})
 	go func() {
 		defer close(bridgeDone)

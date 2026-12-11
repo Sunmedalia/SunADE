@@ -47,6 +47,10 @@ const (
 	CodeShutdownRefused    = "shutdown_refused"
 	CodeShutdownTimeout    = "shutdown_timeout"
 	CodeShutdownInProgress = "shutdown_in_progress"
+	CodeControlTimeout     = "timeout"
+	CodeControlNotFound    = "not_found"
+	CodeControlInvalid     = "invalid"
+	CodeControlUnsupported = "unsupported"
 )
 
 // UnsavedChangesError describes a daemon shutdown refusal caused by dirty buffers.
@@ -117,6 +121,7 @@ const (
 	ModePing         = "ping"
 	ModeShutdown     = "shutdown"
 	ModeReloadConfig = "reload_config"
+	ModeControl      = "control"
 
 	DetachBackground = "background"
 	DetachTakeover   = "takeover"
@@ -141,30 +146,33 @@ type HelloRequest struct {
 	Env             map[string]string `json:"env,omitempty"`
 	ToolEnv         map[string]string `json:"toolEnv,omitempty"`
 	Multiplexer     string            `json:"multiplexer,omitempty"`
+	ControlAction   string            `json:"controlAction,omitempty"`
+	ControlPayload  json.RawMessage   `json:"controlPayload,omitempty"`
 }
 
 type WelcomeResponse struct {
-	OK                 bool      `json:"ok"`
-	Code               string    `json:"code,omitempty"`
-	Error              string    `json:"error,omitempty"`
-	ProtocolVersion    int       `json:"protocolVersion"`
-	ID                 string    `json:"id,omitempty"`
-	PID                int       `json:"pid,omitempty"`
-	Root               string    `json:"root,omitempty"`
-	Attached           bool      `json:"attached,omitempty"`
-	OpenDocs           int       `json:"openDocs,omitempty"`
-	DirtyDocs          int       `json:"dirtyDocs,omitempty"`
-	Terminals          int       `json:"terminals,omitempty"`
-	ForwardedPorts     int       `json:"forwardedPorts,omitempty"`
-	ActiveAgents       int       `json:"activeAgents,omitempty"`
-	PendingPermissions int       `json:"pendingPermissions,omitempty"`
-	PendingReviews     int       `json:"pendingReviews,omitempty"`
-	WorkspaceMode      string    `json:"workspaceMode,omitempty"` // "ide" or "ade"
-	ActiveLanes        int       `json:"activeLanes,omitempty"`
-	RunningLanes       int       `json:"runningLanes,omitempty"`
-	StartedAt          time.Time `json:"startedAt,omitempty"`
-	SafeShutdown       bool      `json:"safeShutdown,omitempty"`
-	IdleShutdown       bool      `json:"idleShutdown,omitempty"`
+	OK                 bool            `json:"ok"`
+	Code               string          `json:"code,omitempty"`
+	Error              string          `json:"error,omitempty"`
+	ProtocolVersion    int             `json:"protocolVersion"`
+	ID                 string          `json:"id,omitempty"`
+	PID                int             `json:"pid,omitempty"`
+	Root               string          `json:"root,omitempty"`
+	Attached           bool            `json:"attached,omitempty"`
+	OpenDocs           int             `json:"openDocs,omitempty"`
+	DirtyDocs          int             `json:"dirtyDocs,omitempty"`
+	Terminals          int             `json:"terminals,omitempty"`
+	ForwardedPorts     int             `json:"forwardedPorts,omitempty"`
+	ActiveAgents       int             `json:"activeAgents,omitempty"`
+	PendingPermissions int             `json:"pendingPermissions,omitempty"`
+	PendingReviews     int             `json:"pendingReviews,omitempty"`
+	WorkspaceMode      string          `json:"workspaceMode,omitempty"` // "ide" or "ade"
+	ActiveLanes        int             `json:"activeLanes,omitempty"`
+	RunningLanes       int             `json:"runningLanes,omitempty"`
+	StartedAt          time.Time       `json:"startedAt,omitempty"`
+	SafeShutdown       bool            `json:"safeShutdown,omitempty"`
+	IdleShutdown       bool            `json:"idleShutdown,omitempty"`
+	ControlResult      json.RawMessage `json:"controlResult,omitempty"`
 }
 
 // NormalizeWorkspaceMode canonicalizes a daemon workspace mode ("ide" or "ade").
