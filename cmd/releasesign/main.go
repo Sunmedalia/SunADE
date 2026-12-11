@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"sunade/internal/updater"
+	"dodo/internal/updater"
 )
 
 func main() {
@@ -73,7 +73,7 @@ func parsePrivateKey(raw string) (ed25519.PrivateKey, error) {
 
 func runPubkey(args []string) error {
 	fs := flag.NewFlagSet("pubkey", flag.ContinueOnError)
-	keyEnv := fs.String("key-env", "SUNADE_RELEASE_SIGNING_KEY", "environment variable containing Ed25519 seed/private key")
+	keyEnv := fs.String("key-env", "DODO_RELEASE_SIGNING_KEY", "environment variable containing Ed25519 seed/private key")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func runPubkey(args []string) error {
 
 func runSign(args []string) error {
 	fs := flag.NewFlagSet("sign", flag.ContinueOnError)
-	keyEnv := fs.String("key-env", "SUNADE_RELEASE_SIGNING_KEY", "environment variable containing primary Ed25519 seed/private key")
+	keyEnv := fs.String("key-env", "DODO_RELEASE_SIGNING_KEY", "environment variable containing primary Ed25519 seed/private key")
 	cosignKeyEnv := fs.String("cosign-key-env", "", "optional environment variable containing secondary/retiring Ed25519 seed/private key for dual-signed rotation releases")
 	inPath := fs.String("input", "", "input SHA256SUMS file path")
 	outPath := fs.String("output", "", "output SHA256SUMS.sig file path")

@@ -1,50 +1,59 @@
-# SunADE
+# ◆ dodo
 
-![Go](https://img.shields.io/badge/Go-1.26.2%2B-00ADD8?logo=go&logoColor=white)
+![Go](https://img.shields.io/badge/Go-1.26.2%2B-E87A48?logo=go&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
 
-SunADE 是用纯 Go（零 CGO）编写的 **ADE-first（Agentic Development Environment）终端 AI 开发工作台**，单二进制开箱即用，覆盖 **macOS / Linux / Windows**。从 SunBook 独立拆分而来，专注于多路 AI Agent 并发开发、原生 Coding Agent & Harness、ACP v1 外部 Agent 编排与多文件 Diff 审阅工作流。
+**dodo** 是用纯 Go（零 CGO）编写的 **终端原生 AI 多路复用开发工作台**，单二进制开箱即用，覆盖 **macOS / Linux / Windows**。采用全新 **Warm Editorial Craft** 视觉设计语言（暖岩炭黑 `#121110` + 暖珊瑚陶土 `#E87A48`，附带浅色伴生主题 `dodo-paper`），将统一自由分屏多路复用、类 tmux 命令行自动化、原生 Coding Agent & Harness、ACP v1 外部 Agent 编排与多文件 Diff 审阅融为一体。
 
 ## 核心能力
 
-- **ADE-first 多路复用工作台（`adeMux`）**
-  - 同时运行多路同构或异构 Agent Lane（内置 `sunade-native` + Claude Code / Codex / Gemini CLI / OpenCode / Goose 等外部 ACP Agent）。
-  - 支持 **Focused ↔ Split (H/V) ↔ 2×2 Grid** 多视口分屏（`Alt+Shift+S`）、`Alt+1`–`Alt+6` 快速切 Lane、`Ctrl+K M` 单路临时最大化、拖拽调比与多路独立 Content Copy Mode。
-  - **Git Worktree 强隔离并行 Lane**：自动创建独立 Worktree 分支、独立 Review 基线与绑定终端，支持安全合并与脏工作树 fail-closed 清理。
-  - **Multi-Lane Broadcast**：将同一 Prompt 并发下发至多路 Lane 并展开分屏对照。
-  - **跨路统一权限审批浮层（`Ctrl+K P`）**：FIFO 队列集中审批并醒目标注来源 Lane / Worktree。
-- **内置纯 Go Native Coding Agent & Harness（`sunade-native`）**
-  - 支持 Anthropic / OpenAI / Gemini / DeepSeek / Ollama 流式客户端、`auto` / `plan` / `ask` / `review` 模式、自动折叠思考链、分类工具卡片、Tree-sitter RepoMap、上下文自动压缩、分栏历史会话、检查点回滚、Hooks。
-  - **Skills & MCP**：优先发现 `.sunade/skills` / `.sunade/rules` / `.sunade/mcp.json`，同时向后兼容 `.sunbook/`、`.agents/skills`、`.claude/skills` 与 `.mcp.json`；密钥保存在 `0600` 权限 `.agent-secrets.json` 中。
-  - **无头 CLI 与标准 ACP v1 服务端**：支持 `sunade --agent-run "..."`（含 `--agent-json`、`--agent-max-steps`、`--agent-max-cost`、`--agent-timeout`）与 `sunade --acp-serve`。
-- **右侧 Context Stage 与完整开发底座**
-  - **Overview / Review / Code / Terminal** 四视图自由切换与锁定：
-    - **Review**：多文件 Agent Diff 审阅流（Unified / Side-by-Side、逐块/逐文件 Accept/Reject/Undo、就地编辑、冲突保护）。
-    - **Code**：AVL Piece Tree + Tree-sitter 语法高亮 + Multi-LSP + 外部格式化器。
-    - **Terminal**：跨平台真实 PTY / Windows ConPTY 多会话终端。
-  - 集成 **Explorer / Workspace Search / Git（Diff/Log/Stash/Branches/Worktree）/ Remote-SSH（远程 Agent/LSP/PTY/Watcher/端口转发）/ 后台 Daemon 守护进程**。
-  - **运行时与 SunBook 完全隔离**：独立配置目录（`<UserConfigDir>/SunADE/config.json`）、独立 Daemon Socket（`SUNADE_DAEMON_DIR` / `sa-*`）、独立远端服务端（`~/.sunade-server/`），可与 `sunbook` 在同一项目目录并行运行互不干扰。
+- **Warm Editorial Craft 极简现代 TUI**
+  - 1 行顶栏胶囊 Workspace Tab Bar + 1 行底栏状态与快捷键条 + 默认隐藏按需唤出的侧边抽屉（`Alt+B`）。
+  - 圆角呼吸感 Pane 边框 + 聚焦 Pane 左侧陶土色重焦点竖条（`┃`）+ 多分屏右下角 `%ID` 标尺，非聚焦 Agent Composer 自动折叠为 1 行。
+  - 默认内置 `dodo`（暗色暖岩炭黑）与 `dodo-paper`（浅色暖麻纸）双套签名主题，以及 18+ 经典社区配色与终端自适应模式。
+- **统一自由分屏多路复用（BSP 分屏树 + 多 Workspace Tab）**
+  - **Agent / Terminal / Code / Review / Overview** 全部作为平等的一等 Pane 自由嵌套分屏（`Alt+d` / `Alt+s`、`Alt+Shift+A/T/R/E/O`、`Alt+hjkl` 空间导航、`Alt+z` Zoom 缩放、`Alt+Shift+S` 布局预设）。
+  - **多 Workspace Tab & Git Worktree 强隔离**：支持 Shared 主工作区与独立 Git Worktree Tab（`Alt+T` / `Alt+Shift+W`），自动隔离分支、PTY 工作目录与 Review 基线。
+- **类 tmux 且更优化的 CLI（`dodo mux` / `dodo mx`）**
+  - 通过后台 Daemon Unix Socket 提供实时终端/Agent 感知与控制，支持 `capture`（纯文本 / ANSI / scrollback / `--since-hash` 增量轮询 / `--json`）、`send`（tmux 按键记法 + DEC `?2004` Bracketed Paste + Kitty/CSI 编码 + `--wait-idle` / `--wait-match` / `--capture`）、`wait`（原子等待正则/idle/稳定/退出，超时退出码 `124`）、`exec`（哨兵精确捕获 stdout + 退出码）及完整分屏/Workspace 管理。
+  - 在 `dodo` 内部终端中自动注入 `DODO_DAEMON_ID` / `DODO_DAEMON_SOCK` / `DODO_WORKSPACE_ID` / `DODO_PANE_ID`，零配置自我感知。
+- **内置纯 Go Native Coding Agent & Harness（`dodo-native`）**
+  - 支持 Anthropic / OpenAI / Gemini / DeepSeek / Ollama 流式客户端、`auto` / `plan` / `ask` / `review` 模式、自动折叠思考链、分类工具卡片、Tree-sitter RepoMap、上下文自动压缩、历史会话与检查点回滚。
+  - **Skills & MCP**：原生发现 `.dodo/skills` / `.dodo/rules` / `.dodo/mcp.json`（兼容 `.agents/skills`、`.claude/skills`、`.mcp.json`）；密钥保存在 `0600` 权限 `.agent-secrets.json`。
+  - **无头 CLI 与标准 ACP v1 服务端**：支持 `dodo --agent-run "..."` 与 `dodo --acp-serve`。
+- **完整开发底座**
+  - 集成多文件 Agent Diff Review、AVL Piece Tree + Tree-sitter + Multi-LSP 编辑器、跨平台真实 PTY/ConPTY、Git 管理、Remote-SSH（`~/.dodo-server/`）与后台 Daemon 保活。
 
 ## 从源码构建
 
-需要 **Go 1.26.2+** ：
+需要 **Go 1.26.2+**：
 
 ```sh
 make build
-./sunade .
+./dodo .
 ```
 
 ## 常用命令行
 
 ```sh
-sunade .                                       # 启动 ADE 工作台（macOS/Linux 默认后台守护进程保活）
-sunade --no-daemon .                           # 前台运行，不启用后台守护进程
-sunade --remote ssh://devbox/srv/app           # Remote-SSH 远程开发与远端运行 Agent
-sunade --list-daemons                          # 查看运行中的后台 SunADE 守护进程与活跃 Lane
-sunade --kill-daemon .                         # 停止当前目录后台守护进程
-sunade --doctor                                # 检查工具链、LSP、ACP Agent 与终端图标能力
-sunade --agent-run "explain main.go"           # 无头运行内置 Native Agent
-sunade --acp-serve                             # 作为标准 ACP v1 stdio 服务端运行
+dodo .                                       # 启动工作台（macOS/Linux 默认后台守护进程保活）
+dodo --no-daemon .                           # 前台运行，不启用后台守护进程
+dodo --remote ssh://devbox/srv/app           # Remote-SSH 远程开发与远端运行 Agent
+dodo --list-daemons                          # 查看运行中的后台 dodo 守护进程
+dodo --kill-daemon .                         # 停止当前目录后台守护进程
+dodo --doctor                                # 检查工具链、LSP、ACP Agent 与终端图标能力
+dodo --agent-run "explain main.go"           # 无头运行内置 Native Agent
+dodo --acp-serve                             # 作为标准 ACP v1 stdio 服务端运行
+
+# 类 tmux 多路复用控制（dodo mux / dodo mx）
+dodo mux start .                             # 无界面后台启动（或复用）项目 daemon
+dodo mux ls --json                           # 查看所有 Workspace 与 Pane（含前台进程/AI CLI/idle）
+dodo mux split -v -k terminal                # 纵向分屏打开终端
+dodo mux send -t term "go test ./..." Enter --wait-idle --capture
+dodo mux exec "git status -s"                # 执行命令并返回干净输出与真实退出码
+dodo mux capture -t term -S 200 --json       # 捕获终端 VT 屏幕与结构化元数据
+dodo mux new-workspace --worktree fix-auth --kind terminal
+dodo mux attach                              # 随时附着回交互式 TUI
 ```
 
 ## 验证与测试

@@ -3,8 +3,8 @@ package ui
 import (
 	"strings"
 
+	"dodo/internal/config"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
 )
 
 func (a *App) effectiveActivityIcons() string {

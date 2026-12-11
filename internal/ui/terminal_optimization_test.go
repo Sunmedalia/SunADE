@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/lsp"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/lsp"
 )
 
 func TestTerminalFullSGRHyperlinksAndCursorStyle(t *testing.T) {
@@ -904,14 +904,14 @@ func TestTerminalPasteUsesLatestOfOverlappingCopies(t *testing.T) {
 	// Use a private system clipboard through the same helpers as the app.
 	bin := t.TempDir()
 	systemClipboard := filepath.Join(bin, "clipboard")
-	t.Setenv("SUNBOOK_TEST_CLIPBOARD", systemClipboard)
+	t.Setenv("DODO_TEST_CLIPBOARD", systemClipboard)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("WAYLAND_DISPLAY", "sunbook-test")
+	t.Setenv("WAYLAND_DISPLAY", "dodo-test")
 	t.Setenv("SSH_CONNECTION", "")
 	t.Setenv("SSH_TTY", "")
 	t.Setenv("SSH_CLIENT", "")
-	write := "#!/bin/sh\ncat > \"$SUNBOOK_TEST_CLIPBOARD\"\n"
-	read := "#!/bin/sh\ncat \"$SUNBOOK_TEST_CLIPBOARD\"\n"
+	write := "#!/bin/sh\ncat > \"$DODO_TEST_CLIPBOARD\"\n"
+	read := "#!/bin/sh\ncat \"$DODO_TEST_CLIPBOARD\"\n"
 	for name, script := range map[string]string{
 		"pbcopy": write, "pbpaste": read, "wl-copy": write, "wl-paste": read,
 	} {

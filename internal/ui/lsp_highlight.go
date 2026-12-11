@@ -5,10 +5,10 @@ import (
 	"sort"
 	"time"
 
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
 )
 
 const docHighlightDebounce = 150 * time.Millisecond

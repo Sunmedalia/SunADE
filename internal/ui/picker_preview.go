@@ -8,13 +8,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
 )
 
 const (

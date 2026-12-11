@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"dodo/internal/config"
+	"dodo/internal/lsp"
 	"github.com/gdamore/tcell/v3"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/lsp"
 )
 
 type testStdio struct {
@@ -99,7 +99,7 @@ func (mockLSPActionsServer) Handle(ctx context.Context, c *jsonrpc2.Conn, r *jso
 }
 
 func TestUILSPActionsHelper(t *testing.T) {
-	if os.Getenv("SUNBOOK_UI_LSP_HELPER") != "1" {
+	if os.Getenv("DODO_UI_LSP_HELPER") != "1" {
 		return
 	}
 	ctx := context.Background()
@@ -109,7 +109,7 @@ func TestUILSPActionsHelper(t *testing.T) {
 }
 
 func TestLSPCodeActionsAndDocumentSymbolsUI(t *testing.T) {
-	t.Setenv("SUNBOOK_UI_LSP_HELPER", "1")
+	t.Setenv("DODO_UI_LSP_HELPER", "1")
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

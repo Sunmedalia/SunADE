@@ -3,7 +3,7 @@ package ui
 import (
 	"time"
 
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 const frameInterval = 16 * time.Millisecond

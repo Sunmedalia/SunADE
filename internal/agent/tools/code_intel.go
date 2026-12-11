@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"strings"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/syntax"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/syntax"
 )
 
-// CodeIntelTool exposes SunBook's IDE-native Tree-sitter AST and Multi-LSP
+// CodeIntelTool exposes Dodo's IDE-native Tree-sitter AST and Multi-LSP
 // intelligence through one orthogonal, low-schema-overhead tool.
 type CodeIntelTool struct{}
 
@@ -19,7 +19,7 @@ func (CodeIntelTool) Name() string   { return "code_intel" }
 func (CodeIntelTool) Kind() string   { return "read" }
 func (CodeIntelTool) ReadOnly() bool { return true }
 func (CodeIntelTool) Description() string {
-	return "Query SunBook IDE language intelligence: Tree-sitter file outline, repository symbol map, active Multi-LSP diagnostics, go-to-definition, find-references, hover docs, and workspace symbol search."
+	return "Query Dodo IDE language intelligence: Tree-sitter file outline, repository symbol map, active Multi-LSP diagnostics, go-to-definition, find-references, hover docs, and workspace symbol search."
 }
 func (CodeIntelTool) Schema() json.RawMessage {
 	return json.RawMessage(`{

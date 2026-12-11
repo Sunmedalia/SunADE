@@ -83,7 +83,7 @@ func finishComparison(ctx context.Context, c Comparison) (Comparison, error) {
 	}
 	c.Old = normalizeText(c.Old)
 	c.New = normalizeText(c.New)
-	dir, e := os.MkdirTemp("", "sunbook-compare-*")
+	dir, e := os.MkdirTemp("", "dodo-compare-*")
 	if e != nil {
 		return c, e
 	}

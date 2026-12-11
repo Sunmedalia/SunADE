@@ -5,8 +5,8 @@ import (
 	"sort"
 	"time"
 
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
 )
 
 // docLSPBinding represents one active language server attached to an open document.

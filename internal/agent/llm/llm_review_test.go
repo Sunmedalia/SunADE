@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 func sseHandler(body string, capture *map[string]any) http.HandlerFunc {

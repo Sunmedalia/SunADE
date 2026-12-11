@@ -129,7 +129,7 @@ func createOverlappedOutputPipe() (serverRead, clientWrite windows.Handle, err e
 	seq := winPipeSeq.Add(1)
 	var rnd [8]byte
 	_, _ = rand.Read(rnd[:])
-	pipeName := fmt.Sprintf(`\\.\pipe\sunade-agent-%d-%d-%016x`, os.Getpid(), seq, binary.LittleEndian.Uint64(rnd[:]))
+	pipeName := fmt.Sprintf(`\\.\pipe\dodo-agent-%d-%d-%016x`, os.Getpid(), seq, binary.LittleEndian.Uint64(rnd[:]))
 	nameUTF16, err := windows.UTF16PtrFromString(pipeName)
 	if err != nil {
 		return 0, 0, err

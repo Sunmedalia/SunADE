@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/tools"
-	"sunade/internal/config"
-	"sunade/internal/workspace"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/tools"
+	"dodo/internal/config"
+	"dodo/internal/workspace"
 )
 
 type scriptedStep struct {
@@ -117,7 +117,7 @@ func TestHarnessSelfCorrectionCheckpointRewindAndSessionTree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("Always run go test."), 0644); err != nil {
 		t.Fatal(err)
 	}
-	skillDir := filepath.Join(root, ".sunbook", "skills", "perf")
+	skillDir := filepath.Join(root, ".dodo", "skills", "perf")
 	if err := os.MkdirAll(skillDir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +602,7 @@ func TestSessionIDValidationAndScratchCleanupGuard(t *testing.T) {
 		t.Fatalf("NewSession accepted traversal session id")
 	}
 
-	base := filepath.Join(os.TempDir(), "sunbook-agent-scratch")
+	base := filepath.Join(os.TempDir(), "dodo-agent-scratch")
 	if isStrictChild(base, base) || isStrictChild(base, filepath.Dir(base)) || isStrictChild(base, filepath.Join(base, "..", "x")) || isStrictChild(base, "/") {
 		t.Fatalf("isStrictChild accepted a non-child path")
 	}
@@ -1223,7 +1223,7 @@ func TestHarnessMCPPromptPreservesMixedCaseServerAndPrompt(t *testing.T) {
 
 func TestHarnessSkillDisableModelInvocationEnforced(t *testing.T) {
 	ws := t.TempDir()
-	skillDir := filepath.Join(ws, ".sunbook", "skills", "release-prod")
+	skillDir := filepath.Join(ws, ".dodo", "skills", "release-prod")
 	if err := os.MkdirAll(skillDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

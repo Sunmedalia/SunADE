@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
-	gitservice "sunade/internal/git"
 )
 
 func waitForUIUpdate(t *testing.T, a *App, timeout time.Duration, done func() bool) {
@@ -39,10 +39,10 @@ func runGitCmdForTest(t *testing.T, dir string, args ...string) string {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
-		"GIT_AUTHOR_NAME=SunBook Test",
-		"GIT_AUTHOR_EMAIL=test@sunbook.local",
-		"GIT_COMMITTER_NAME=SunBook Test",
-		"GIT_COMMITTER_EMAIL=test@sunbook.local",
+		"GIT_AUTHOR_NAME=Dodo Test",
+		"GIT_AUTHOR_EMAIL=test@dodo.local",
+		"GIT_COMMITTER_NAME=Dodo Test",
+		"GIT_COMMITTER_EMAIL=test@dodo.local",
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -75,7 +75,7 @@ func TestADESessionsSidebarActivityBarFilterSwitchSplitAndTinyRectReset(t *testi
 	configureMockNativeProvider(t, a, func(string) llm.Provider {
 		return &adeStreamingMockProvider{reply: "ok"}
 	})
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 
 	// Seed a real saved Native Agent session in the isolated temp config dir.
 	wsKey, sessDir, _ := a.agentHistoryPaths()
@@ -101,26 +101,14 @@ func TestADESessionsSidebarActivityBarFilterSwitchSplitAndTinyRectReset(t *testi
 		t.Fatalf("Append user: %v", err)
 	}
 
-	// Activity Bar exposes activity.adeSessions in SunADE.
-	a.draw()
-	foundSessionsBtn := false
-	for _, b := range a.buttons {
-		if b.Command == "activity.adeSessions" {
-			foundSessionsBtn = true
-			break
-		}
-	}
-	if !foundSessionsBtn {
-		t.Fatalf("SunADE Activity Bar should expose activity.adeSessions")
-	}
-
-	// Enter ADE mode on wide screen: Sessions sidebar opens by default and Activity Bar shows it.
+	// Minimalist TUI hides Drawer Sidebar by default; open Sessions drawer explicitly.
 	a.enterADEMode()
+	a.showSidebar("Sessions")
 	if !a.sidebar || a.sidebarView != "Sessions" {
-		t.Fatalf("expected ADE mode to open Sessions sidebar on wide terminal, got sidebar=%v view=%q", a.sidebar, a.sidebarView)
+		t.Fatalf("expected Sessions drawer to open cleanly, got sidebar=%v view=%q", a.sidebar, a.sidebarView)
 	}
 
-	// Create a second lane so we can test switch & split from the sidebar.
+	// Create a second lane so we can test switch & split from the drawer.
 	lane1 := a.activeADELane()
 	lane2, err := a.createADELane("Docs Audit", config.NativeAgentID, adeLaneShared, "", "", "")
 	if err != nil {
@@ -128,7 +116,7 @@ func TestADESessionsSidebarActivityBarFilterSwitchSplitAndTinyRectReset(t *testi
 	}
 	a.switchADELane(lane1.ID)
 
-	// Wait for async saved history load to populate the sidebar.
+	// Wait for async saved history load to populate the drawer.
 	a.refreshADESessionsAsync(true)
 	waitForUIUpdate(t, a, 3*time.Second, func() bool {
 		ss := a.adeSessionsState()
@@ -136,15 +124,15 @@ func TestADESessionsSidebarActivityBarFilterSwitchSplitAndTinyRectReset(t *testi
 	})
 
 	a.draw()
-	foundActivityBtn := false
-	for _, b := range a.buttons {
-		if b.Command == "activity.adeSessions" {
-			foundActivityBtn = true
+	foundDrawerSessionsTab := false
+	for _, tab := range a.ensureMux().DrawerTabHits {
+		if tab.View == "Sessions" {
+			foundDrawerSessionsTab = true
 			break
 		}
 	}
-	if !foundActivityBtn {
-		t.Fatalf("ADE Activity Bar should contain activity.adeSessions button")
+	if !foundDrawerSessionsTab {
+		t.Fatalf("Drawer top switcher should expose Sessions tab")
 	}
 
 	ss := a.adeSessionsState()
@@ -237,7 +225,7 @@ func TestADEWorktreeLaneLifecycleDirtyGuardAndMerge(t *testing.T) {
 	configureMockNativeProvider(t, a, func(string) llm.Provider {
 		return &adeStreamingMockProvider{reply: "worktree ok"}
 	})
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 
 	// 1. Create an isolated Worktree lane asynchronously.
 	var (
@@ -406,7 +394,7 @@ func TestADEBroadcastModalSubsetFanOutAndSplitLayout(t *testing.T) {
 	})
 
 	a.enterADEMode()
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 	lane1 := a.activeADELane()
 
 	// With only 1 lane, openADEBroadcastModal should offer creating a 2nd lane.

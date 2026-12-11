@@ -11,12 +11,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 )
 
 type resolvedExternalFormatter struct {

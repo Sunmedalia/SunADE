@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
 )
 
 const minInlineDiagnosticWidth = 8
@@ -479,7 +479,7 @@ func (a *App) signatureHelp() {
 	}
 	d := a.view().Doc
 	if len(a.docLSPBindings(d)) == 0 {
-		a.notify("Language server unavailable. Run sunade --doctor or Restart Language Servers.")
+		a.notify("Language server unavailable. Run dodo --doctor or Restart Language Servers.")
 		return
 	}
 	if len(a.capableLSPBindings(d, "signatureHelpProvider")) == 0 {

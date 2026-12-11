@@ -25,7 +25,7 @@ func (p ThemePreset) Tone() string {
 func ThemePresets() []ThemePreset {
 	return []ThemePreset{
 		// Dark themes
-		{"SunBook", "Dark · slate & gold", Theme{Name: "sunbook", Background: "#161e2b", Foreground: "#d4deea", Accent: "#e2b66f", Syntax: "github-dark"}},
+		{"dodo", "Dark · obsidian & terracotta", Theme{Name: "dodo", Background: "#121110", Foreground: "#EDE8E1", Accent: "#E87A48", Syntax: "gruvbox"}},
 		{"Tokyo Night", "Dark · blue & violet", Theme{Name: "tokyo-night", Background: "#1a1b26", Foreground: "#c0caf5", Accent: "#7aa2f7", Syntax: "tokyonight-night"}},
 		{"Dracula", "Dark · purple & pink", Theme{Name: "dracula", Background: "#282a36", Foreground: "#f8f8f2", Accent: "#bd93f9", Syntax: "dracula"}},
 		{"Nord", "Dark · arctic blue", Theme{Name: "nord", Background: "#2e3440", Foreground: "#eceff4", Accent: "#88c0d0", Syntax: "nord"}},
@@ -38,6 +38,7 @@ func ThemePresets() []ThemePreset {
 		{"GitHub Dark", "Dark · ink & sky blue", Theme{Name: "github-dark", Background: "#0d1117", Foreground: "#e6edf3", Accent: "#58a6ff", Syntax: "github-dark"}},
 		{"Evergarden", "Dark · forest moss & sage", Theme{Name: "evergarden", Background: "#252b2e", Foreground: "#d6cbb4", Accent: "#b2c98f", Syntax: "evergarden"}},
 		// Light themes
+		{"dodo Paper", "Light · warm linen & terracotta", Theme{Name: "dodo-paper", Background: "#F7F3EC", Foreground: "#241F1C", Accent: "#A84318", Syntax: "gruvbox-light"}},
 		{"GitHub Light", "Light · white & blue", Theme{Name: "github-light", Background: "#ffffff", Foreground: "#24292e", Accent: "#0969da", Syntax: "github"}},
 		{"Catppuccin Latte", "Light · soft pastel", Theme{Name: "catppuccin-latte", Background: "#eff1f5", Foreground: "#4c4f69", Accent: "#8839ef", Syntax: "catppuccin-latte"}},
 		{"Tokyo Night Day", "Light · cool mist & cobalt", Theme{Name: "tokyo-night-day", Background: "#e1e2e7", Foreground: "#3760bf", Accent: "#1f5ec4", Syntax: "tokyonight-day"}},
@@ -45,8 +46,8 @@ func ThemePresets() []ThemePreset {
 		{"Rosé Pine Dawn", "Light · warm rose paper", Theme{Name: "rose-pine-dawn", Background: "#faf4ed", Foreground: "#575279", Accent: "#9e4c64", Syntax: "rose-pine-dawn"}},
 		{"Solarized Light", "Light · sand & cyan", Theme{Name: "solarized-light", Background: "#fdf6e3", Foreground: "#586e75", Accent: "#1d72b8", Syntax: "solarized-light"}},
 		// Adaptive terminal themes
-		{"Auto", "Follow terminal colors · adapt light / dark", Theme{Name: "auto", Background: "#161e2b", Foreground: "#d4deea", Accent: "#7aa2f7", Syntax: "github-dark"}},
-		{"Terminal Default", "No background · terminal foreground and ANSI palette", Theme{Name: "terminal-default", Background: "#161e2b", Foreground: "#d4deea", Accent: "#7aa2f7", Syntax: "github-dark"}},
+		{"Auto", "Follow terminal colors · adapt light / dark", Theme{Name: "auto", Background: "#121110", Foreground: "#EDE8E1", Accent: "#E87A48", Syntax: "gruvbox"}},
+		{"Terminal Default", "No background · terminal foreground and ANSI palette", Theme{Name: "terminal-default", Background: "#121110", Foreground: "#EDE8E1", Accent: "#E87A48", Syntax: "gruvbox"}},
 	}
 }
 

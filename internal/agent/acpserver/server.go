@@ -1,4 +1,4 @@
-// Package acpserver exposes SunBook's built-in Native Agent Harness as a
+// Package acpserver exposes Dodo's built-in Native Agent Harness as a
 // standard ACP v1 JSON-RPC 2.0 server over stdio or any bidirectional stream.
 package acpserver
 
@@ -13,15 +13,15 @@ import (
 	"strings"
 	"sync"
 
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
 )
 
-// Options configures an ACP server backed by SunBook's Native Agent Harness.
+// Options configures an ACP server backed by Dodo's Native Agent Harness.
 type Options struct {
 	Version          string
 	Config           config.NativeAgentConfig
@@ -52,7 +52,7 @@ func ServeStdio(ctx context.Context, opts Options) error {
 // ServeStream serves ACP v1 over any bidirectional byte stream (including pipes in tests).
 func ServeStream(ctx context.Context, rw io.ReadWriteCloser, opts Options) error {
 	if opts.Version == "" {
-		opts.Version = "0.6.8"
+		opts.Version = "0.0.1"
 	}
 	srv := &Server{
 		opts:     opts,
@@ -130,8 +130,8 @@ func (s *Server) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.
 				},
 			},
 			AgentInfo: &acp.ClientInfo{
-				Name:    "sunade-native",
-				Title:   "SunADE Native Agent",
+				Name:    "dodo-native",
+				Title:   "Dodo Native Agent",
 				Version: s.opts.Version,
 			},
 		}
@@ -346,7 +346,7 @@ func (s *Server) createSession(ctx context.Context, conn *jsonrpc2.Conn, cwd, se
 		}
 	}
 	if provider == nil {
-		return nil, errors.New("no LLM provider configured for SunADE Native Agent")
+		return nil, errors.New("no LLM provider configured for Dodo Native Agent")
 	}
 
 	host := agent.NewLocalHostEnv(cwd, false, s.opts.AutoApprove)
@@ -371,7 +371,7 @@ func (s *Server) createSession(ctx context.Context, conn *jsonrpc2.Conn, cwd, se
 	}
 
 	sess, err := harness.NewSession(harness.Options{
-		AgentName:        "SunADE Native",
+		AgentName:        "Dodo Native",
 		WorkspaceKey:     cwd,
 		SessionID:        sessionID,
 		SessionDir:       s.opts.SessionDir,
@@ -481,9 +481,9 @@ func (s *Server) forwardEvent(ctx context.Context, conn *jsonrpc2.Conn, sessionI
 		if strings.TrimSpace(ev.Text) == "" {
 			return
 		}
-		prefix := "[SunADE]"
+		prefix := "[Dodo]"
 		if ev.IsError {
-			prefix = "[SunADE error]"
+			prefix = "[Dodo error]"
 		}
 		payload = map[string]any{
 			"sessionUpdate": acp.UpdateAgentMessageChunk,

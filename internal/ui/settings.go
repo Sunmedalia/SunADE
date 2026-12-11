@@ -3,8 +3,8 @@ package ui
 import (
 	"fmt"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
+	"dodo/internal/config"
+	"dodo/internal/editor"
 )
 
 func (a *App) settings() {
@@ -41,8 +41,8 @@ func (a *App) acpSettingsMenu() {
 		Compact:    true,
 		AutoHeight: true,
 		Items: []item{
-			{Label: "Configure SunADE Native Agent…", Detail: "Control Center · Providers, Harness, Skills, MCP & Hooks", Action: a.configureNativeAgent},
-			{Label: "Manage Agent Skills…", Detail: fmt.Sprintf("%d enabled · .sunade / .agents / .claude / user", a.agentEnabledSkillCount()), Action: a.openAgentSkillsManager},
+			{Label: "Configure Dodo Native Agent…", Detail: "Control Center · Providers, Harness, Skills, MCP & Hooks", Action: a.configureNativeAgent},
+			{Label: "Manage Agent Skills…", Detail: fmt.Sprintf("%d enabled · .dodo / .agents / .claude / user", a.agentEnabledSkillCount()), Action: a.openAgentSkillsManager},
 			{Label: "Manage MCP Servers…", Detail: "Global & Workspace MCP · Tools, Resources & Prompts", Action: a.openAgentMCPManager},
 			{Label: "Select / Connect Coding Agent…", Detail: a.acpSettingsSummary(), Action: a.chooseACPAgent},
 			{Label: "Agent Session History…", Detail: "Search, preview, resume, fork, rename & delete sessions", Action: a.chooseNativeAgentSessions},

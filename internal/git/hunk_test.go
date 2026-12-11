@@ -13,8 +13,8 @@ func TestHunkStageUnstageDiscardAndStashWorkflow(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
 		{"init", "-b", "main"},
-		{"config", "user.name", "SunBook"},
-		{"config", "user.email", "sunbook@example.com"},
+		{"config", "user.name", "Dodo"},
+		{"config", "user.email", "dodo@example.com"},
 	} {
 		if _, err := Run(ctx, dir, args...); err != nil {
 			t.Fatal(err)

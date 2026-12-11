@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/text"
 )
 
 func buildLargeGoStickySource(bodyLines int) string {

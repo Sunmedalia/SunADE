@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 func TestDisabledButtonDoesNotDispatchMouseCommand(t *testing.T) {

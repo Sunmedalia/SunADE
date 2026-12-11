@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/toolpath"
+	"dodo/internal/config"
+	"dodo/internal/toolpath"
 )
 
 const (
@@ -721,7 +721,8 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 	themeModified := a.cfg.Theme != themeDefault.Theme
 
 	themeQuickOpts := []settingsEnumOption{
-		{Value: "sunbook", Label: "SunBook", Description: "Balanced slate dark default"},
+		{Value: "dodo", Label: "dodo", Description: "Warm obsidian & terracotta default"},
+		{Value: "dodo-paper", Label: "dodo Paper", Description: "Warm archival linen light theme"},
 		{Value: "auto", Label: "Auto", Description: "Matches host terminal palette"},
 		{Value: "terminal-default", Label: "Terminal Default", Description: "Native ANSI terminal colors"},
 		{Value: "catppuccin-mocha", Label: "Catppuccin Mocha", Description: "Warm pastel dark theme"},
@@ -825,7 +826,7 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			Label:        "Theme…",
 			Search:       "color palette dark light syntax appearance",
 			ConfigKey:    "theme.name",
-			Description:  "Choose the color palette and syntax highlighting theme for the entire SunADE workbench. Open the live preview picker to browse all themes side by side.",
+			Description:  "Choose the color palette and syntax highlighting theme for the entire Dodo workbench. Open the live preview picker to browse all themes side by side.",
 			CommandID:    "view.theme",
 			Kind:         settingPicker,
 			Detail:       themeLabel,
@@ -936,7 +937,7 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			Label:        "Mouse Capture",
 			Search:       "mouse selection copy terminal native click drag",
 			ConfigKey:    "mouseCapture",
-			Description:  "Capture mouse clicks, scrolling, and pane drags inside SunADE. Turn this switch to Off when you want your host terminal to handle text selection directly.",
+			Description:  "Capture mouse clicks, scrolling, and pane drags inside Dodo. Turn this switch to Off when you want your host terminal to handle text selection directly.",
 			CommandID:    "view.mouseCapture",
 			Kind:         settingToggle,
 			Detail:       a.mouseCaptureLabel(),
@@ -1457,7 +1458,7 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			Label:        "Tools & Language Servers…",
 			Search:       "lsp gopls pyright ruff rg git managed installer recipes extraPaths",
 			ConfigKey:    "tools / servers / extraPaths",
-			Description:  "Inspect resolved language servers and CLI tools across all 6 lookup tiers, manage extraPaths, and install missing tools into SunADE's isolated directory.",
+			Description:  "Inspect resolved language servers and CLI tools across all 6 lookup tiers, manage extraPaths, and install missing tools into Dodo's isolated directory.",
 			Kind:         settingAction,
 			Detail:       a.toolsSettingsSummary(),
 			DefaultLabel: "Managed",
@@ -1470,7 +1471,7 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			Label:        "Tools: Shell PATH Probe Mode",
 			Search:       "toolProbeShell login interactive off path resolution",
 			ConfigKey:    "toolProbeShell",
-			Description:  "How SunADE probes your shell environment when discovering language servers and CLI toolchains outside default PATH.",
+			Description:  "How Dodo probes your shell environment when discovering language servers and CLI toolchains outside default PATH.",
 			Kind:         settingEnum,
 			Detail:       probeShell,
 			DefaultLabel: toolpath.ShellProbeLogin,
@@ -1589,9 +1590,9 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			ID:           "remoteServerDownload",
 			Category:     settingsCatToolsRemote,
 			Label:        "Remote-SSH: Server Download Strategy…",
-			Search:       "ssh sunade-server download upload strategy remote local",
+			Search:       "ssh dodo-server download upload strategy remote local",
 			ConfigKey:    "ssh.serverDownload",
-			Description:  "How sunade-server is provisioned on remote SSH hosts when not yet installed.",
+			Description:  "How dodo-server is provisioned on remote SSH hosts when not yet installed.",
 			Kind:         settingPicker,
 			Detail:       remoteDownload,
 			DefaultLabel: "auto",
@@ -1602,7 +1603,7 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 				{Value: "auto", Label: "Auto", Description: "Remote download with local download/upload fallback (recommended)"},
 				{Value: "local", Label: "Local Upload", Description: "Always prepare server binary locally and upload over SSH"},
 				{Value: "remote", Label: "Remote Only", Description: "Download from GitHub Releases directly on the remote host"},
-				{Value: "off", Label: "Off", Description: "Require pre-installed ~/.sunade-server binary on remote"},
+				{Value: "off", Label: "Off", Description: "Require pre-installed ~/.dodo-server binary on remote"},
 			},
 			OnOpen:      a.chooseRemoteDownloadStrategy,
 			OnSetString: a.setRemoteServerDownload,
@@ -1614,7 +1615,7 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			Label:        "Remote-SSH: Use gh-proxy",
 			Search:       "ssh proxy mirror server download github",
 			ConfigKey:    "ssh.useGHProxy",
-			Description:  "Use gh-proxy.com mirror when downloading sunade-server release binaries.",
+			Description:  "Use gh-proxy.com mirror when downloading dodo-server release binaries.",
 			Kind:         settingToggle,
 			Detail:       onOff(remoteGHProxy),
 			DefaultLabel: "Off",
@@ -1648,7 +1649,7 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			Label:        "Remote-SSH: Dev Cross-Compile Fallback",
 			Search:       "ssh dev build cross compile server fallback",
 			ConfigKey:    "ssh.allowDevCrossBuild",
-			Description:  "Allow local Go cross-compilation of sunade-server when running a dev build without published release assets.",
+			Description:  "Allow local Go cross-compilation of dodo-server when running a dev build without published release assets.",
 			Kind:         settingToggle,
 			Detail:       onOff(remoteCrossBuild),
 			DefaultLabel: "On",
@@ -1679,7 +1680,7 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			Label:        "Updates: Use gh-proxy",
 			Search:       "self update release github proxy mirror",
 			ConfigKey:    "updateUseGHProxy",
-			Description:  "Route SunADE self-update release checks and binary downloads through gh-proxy.com.",
+			Description:  "Route Dodo self-update release checks and binary downloads through gh-proxy.com.",
 			Kind:         settingToggle,
 			Detail:       onOff(updateGHProxy),
 			DefaultLabel: "Off",
@@ -1696,7 +1697,7 @@ func (a *App) buildSettingsEntries() []settingsEntry {
 			Label:        "Check for Updates…",
 			Search:       "version release upgrade update online self-update",
 			ConfigKey:    "update",
-			Description:  "Check GitHub Releases for newer SunADE versions, verify signatures and SHA-256 checksums, and upgrade safely.",
+			Description:  "Check GitHub Releases for newer Dodo versions, verify signatures and SHA-256 checksums, and upgrade safely.",
 			CommandID:    "app.checkUpdate",
 			Kind:         settingAction,
 			Detail:       a.appUpdateSummary(),

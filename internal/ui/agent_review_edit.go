@@ -4,9 +4,9 @@ import (
 	"strings"
 	"time"
 
+	"dodo/internal/editor"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	"sunade/internal/text"
 )
 
 // enterReviewInlineEdit enters live in-place editing directly inside the aggregated

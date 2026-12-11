@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"testing"
 
+	gitservice "dodo/internal/git"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	gitservice "sunade/internal/git"
 )
 
 func TestGitLogDividerDragsAndKeepsScrollState(t *testing.T) {

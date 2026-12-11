@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/clipboard"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/text"
+	"dodo/internal/clipboard"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/text"
 )
 
 func (a *App) registerCommands() {
@@ -38,7 +38,7 @@ func (a *App) registerCommands() {
 		{"explorer.move", "Explorer: Move / Copy Selected…", "", a.moveOrCopyExplorerSelected},
 		{"explorer.delete", "Explorer: Delete Selected File…", "", a.deleteExplorerFile},
 		{"file.reload", "File: Reload from Disk", "", a.reload},
-		{"app.quit", "Quit SunADE", "ctrl+q", a.confirmExit},
+		{"app.quit", "Quit Dodo", "ctrl+q", a.confirmExit},
 		{"session.detach", "Session: Detach to Background", "", a.detachToBackground},
 		{"session.quitCompletely", "Session: Quit Completely (Stop Daemon)", "", a.confirmQuitDocuments},
 		{"session.daemons", "Session: Manage Background Daemons…", "", a.manageBackgroundDaemons},
@@ -62,7 +62,7 @@ func (a *App) registerCommands() {
 		{"view.fileIcons", "Preferences: File Icon Theme…", "", a.chooseFileIcons},
 		{"view.actionIcons", "Preferences: Button & Sidebar Icons…", "", a.chooseActionIcons},
 		{"app.doctor", "Help: Dependency Check", "", a.showDoctor},
-		{"app.checkUpdate", "SunADE: Check for Updates…", "", a.openAppUpdater},
+		{"app.checkUpdate", "Dodo: Check for Updates…", "", a.openAppUpdater},
 		{"edit.undo", "Edit: Undo", "ctrl+z", func() {
 			if a.requireEditorWritable() {
 				return
@@ -180,7 +180,7 @@ func (a *App) registerCommands() {
 			}
 		}},
 		{"terminal.scrollToBottom", "Terminal: Scroll to Bottom", "", a.scrollTerminalToBottom},
-		{"terminal.toggleShortcuts", "Terminal: Toggle SunADE Shortcuts", "", a.toggleTerminalShortcuts},
+		{"terminal.toggleShortcuts", "Terminal: Toggle Dodo Shortcuts", "", a.toggleTerminalShortcuts},
 		{"terminal.switch", "Terminal: Switch Session…", "", a.chooseTerminal},
 		{"terminal.next", "Terminal: Next Session", "", func() { a.nextTerminal(1) }},
 		{"terminal.previous", "Terminal: Previous Session", "", func() { a.nextTerminal(-1) }},
@@ -322,30 +322,64 @@ func (a *App) registerCommands() {
 		{"ade.closeLane", "ADE: Close Active Agent Lane", "", a.adeCloseActiveLane},
 		{"ade.nextLane", "ADE: Next Agent Lane", "", func() { a.stepADELane(1) }},
 		{"ade.prevLane", "ADE: Previous Agent Lane", "", func() { a.stepADELane(-1) }},
-		{"ade.switchLane1", "ADE: Switch to Agent Lane 1", "alt+1", func() { a.adeSwitchLaneSlot(1) }},
-		{"ade.switchLane2", "ADE: Switch to Agent Lane 2", "alt+2", func() { a.adeSwitchLaneSlot(2) }},
-		{"ade.switchLane3", "ADE: Switch to Agent Lane 3", "alt+3", func() { a.adeSwitchLaneSlot(3) }},
-		{"ade.switchLane4", "ADE: Switch to Agent Lane 4", "alt+4", func() { a.adeSwitchLaneSlot(4) }},
-		{"ade.switchLane5", "ADE: Switch to Agent Lane 5", "alt+5", func() { a.adeSwitchLaneSlot(5) }},
-		{"ade.switchLane6", "ADE: Switch to Agent Lane 6", "alt+6", func() { a.adeSwitchLaneSlot(6) }},
-		{"ade.cycleLayout", "ADE: Cycle Multi-Lane Layout (Focused / Split / Grid)", "alt+shift+s", a.cycleADEMuxLayout},
-		{"ade.toggleLaneZoom", "ADE: Toggle Maximize Active Lane", "", a.toggleADELaneZoom},
+		{"ade.switchLane1", "Mux: Switch to Workspace / Pane 1", "alt+1", func() { a.switchMuxSlot(1) }},
+		{"ade.switchLane2", "Mux: Switch to Workspace / Pane 2", "alt+2", func() { a.switchMuxSlot(2) }},
+		{"ade.switchLane3", "Mux: Switch to Workspace / Pane 3", "alt+3", func() { a.switchMuxSlot(3) }},
+		{"ade.switchLane4", "Mux: Switch to Workspace / Pane 4", "alt+4", func() { a.switchMuxSlot(4) }},
+		{"ade.switchLane5", "Mux: Switch to Workspace / Pane 5", "alt+5", func() { a.switchMuxSlot(5) }},
+		{"ade.switchLane6", "Mux: Switch to Workspace / Pane 6", "alt+6", func() { a.switchMuxSlot(6) }},
+		{"mux.slot7", "Mux: Switch to Workspace / Pane 7", "alt+7", func() { a.switchMuxSlot(7) }},
+		{"mux.slot8", "Mux: Switch to Workspace / Pane 8", "alt+8", func() { a.switchMuxSlot(8) }},
+		{"mux.slot9", "Mux: Switch to Workspace / Pane 9", "alt+9", func() { a.switchMuxSlot(9) }},
+		{"ade.cycleLayout", "Mux: Cycle Auto-Layout Preset (Main+Stack / Columns / Rows / Grid)", "alt+shift+s", a.cycleMuxLayoutPreset},
+		{"ade.toggleLaneZoom", "Mux: Toggle Pane Zoom (Maximize)", "", a.toggleMuxZoom},
+		{"mux.toggleZoom", "Mux: Toggle Pane Zoom (Maximize)", "ctrl+k m", a.toggleMuxZoom},
+		{"mux.navLeft", "Mux: Focus Pane Left", "", func() { a.navigateMuxDir(muxDirLeft) }},
+		{"mux.navDown", "Mux: Focus Pane Down", "alt+j", func() { a.navigateMuxDir(muxDirDown) }},
+		{"mux.navUp", "Mux: Focus Pane Up", "alt+k", func() { a.navigateMuxDir(muxDirUp) }},
+		{"mux.navRight", "Mux: Focus Pane Right", "alt+l", func() { a.navigateMuxDir(muxDirRight) }},
+		{"mux.resizeLeft", "Mux: Resize Pane Left", "", func() { a.muxResizeDir(muxDirLeft) }},
+		{"mux.resizeDown", "Mux: Resize Pane Down", "alt+shift+j", func() { a.muxResizeDir(muxDirDown) }},
+		{"mux.resizeUp", "Mux: Resize Pane Up", "alt+shift+k", func() { a.muxResizeDir(muxDirUp) }},
+		{"mux.resizeRight", "Mux: Resize Pane Right", "alt+shift+l", func() { a.muxResizeDir(muxDirRight) }},
+		{"mux.splitRight", "Mux: Split Pane Right", "alt+d", func() { a.muxSplitActiveWithDefaultKind(splitHorizontal) }},
+		{"mux.splitDown", "Mux: Split Pane Down", "alt+s", func() { a.muxSplitActiveWithDefaultKind(splitVertical) }},
+		{"mux.splitRightChoose", "Mux: Split Pane Right (Choose Type…)", "", func() { a.muxSplitPicker(splitHorizontal) }},
+		{"mux.splitDownChoose", "Mux: Split Pane Down (Choose Type…)", "", func() { a.muxSplitPicker(splitVertical) }},
+		{"mux.closePane", "Mux: Close Active Pane", "alt+w", a.muxCloseActivePane},
+		{"mux.swapPane", "Mux: Swap Active Pane Position", "alt+x", a.swapActiveMuxPane},
+		{"mux.newWorkspace", "Mux: New Workspace Tab", "alt+t", a.muxNewSharedWorkspace},
+		{"mux.newWorktreeWorkspace", "Mux: New Git Worktree Workspace…", "alt+shift+w", a.adeNewWorktreeLanePrompt},
+		{"mux.closeWorkspace", "Mux: Close Active Workspace Tab", "", a.muxCloseActiveWorkspace},
+		{"mux.renameWorkspace", "Mux: Rename Active Workspace Tab…", "", a.muxRenameWorkspacePrompt},
+		{"mux.nextWorkspace", "Mux: Next Workspace Tab", "alt+shift+]", func() { a.stepMuxWorkspace(1) }},
+		{"mux.prevWorkspace", "Mux: Previous Workspace Tab", "alt+shift+[", func() { a.stepMuxWorkspace(-1) }},
+		{"mux.openAgent", "Mux: Open or Split Agent Pane", "alt+shift+a", func() { _, _ = a.splitActiveMuxPane(splitHorizontal, muxPaneAgent) }},
+		{"mux.openTerminal", "Mux: Focus or Split Terminal Pane", "alt+shift+t", func() { a.focusOrOpenMuxPaneKind(muxPaneTerminal, true) }},
+		{"mux.openReview", "Mux: Focus or Split Review Pane", "alt+shift+r", func() { a.focusOrOpenMuxPaneKind(muxPaneReview, true) }},
+		{"mux.openCode", "Mux: Focus or Split Code Pane", "alt+shift+e", func() { a.focusOrOpenMuxPaneKind(muxPaneCode, true) }},
+		{"mux.openOverview", "Mux: Focus or Split Mission Control", "alt+shift+o", func() { a.focusOrOpenMuxPaneKind(muxPaneOverview, true) }},
+		{"mux.toggleDrawer", "Mux: Toggle Left Drawer Sidebar", "alt+b", a.toggleSidebar},
+		{"mux.broadcast", "Mux: Broadcast Prompt to Multiple Agents…", "alt+shift+b", a.openADEBroadcastModal},
 		{"ade.toggleStage", "ADE: Toggle Right Context Stage", "", a.toggleADEStage},
 		{"ade.toggleStagePin", "ADE: Pin / Unpin Right Stage", "", a.toggleADEStagePin},
-		{"ade.stageReview", "ADE: Show Review Stage", "ctrl+k 1", func() { a.adeCommandStage(adeStageReview) }},
-		{"ade.stageCode", "ADE: Show Code Stage", "ctrl+k 2", func() { a.adeCommandStage(adeStageCode) }},
-		{"ade.stageTerminal", "ADE: Show Terminal Stage", "ctrl+k 3", func() { a.adeCommandStage(adeStageTerminal) }},
-		{"ade.stageOverview", "ADE: Show Overview Stage", "ctrl+k 4", func() { a.adeCommandStage(adeStageOverview) }},
+		{"ade.stageReview", "ADE: Show Review Pane", "ctrl+k 1", func() { a.adeCommandStage(adeStageReview) }},
+		{"ade.stageCode", "ADE: Show Code Pane", "ctrl+k 2", func() { a.adeCommandStage(adeStageCode) }},
+		{"ade.stageTerminal", "ADE: Show Terminal Pane", "ctrl+k 3", func() { a.adeCommandStage(adeStageTerminal) }},
+		{"ade.stageOverview", "ADE: Show Mission Control", "ctrl+k 4", func() { a.adeCommandStage(adeStageOverview) }},
 		{"ade.reviewFilterLane", "ADE Review: Toggle Current Lane / All Lanes Filter", "", a.toggleReviewLaneFilter},
-		{"activity.adeSessions", "Activity: Toggle ADE Sessions & Lanes", "", func() { a.toggleSidebarView("Sessions") }},
-		{"ade.sessions", "ADE: Focus Sessions & Lanes Sidebar", "", func() { a.showSidebar("Sessions") }},
+		{"activity.adeSessions", "Drawer: Toggle Sessions & Workspaces", "", func() { a.toggleSidebarView("Sessions") }},
+		{"ade.sessions", "Drawer: Focus Sessions & Workspaces", "", func() { a.showSidebar("Sessions") }},
 		{"ade.sessionsRefresh", "ADE: Refresh Saved Agent Sessions", "", func() { a.refreshADESessionsAsync(true); a.notify("Refreshing saved agent sessions…") }},
 		{"ade.sessionsClearFilter", "ADE: Clear Sessions Filter", "", func() { a.setADESessionsFilter("") }},
-		{"ade.newWorktreeLane", "ADE: New Worktree Agent Lane…", "", a.adeNewWorktreeLanePrompt},
-		{"ade.manageWorktrees", "ADE: Manage Worktree Lanes…", "", a.adeManageWorktrees},
-		{"ade.broadcast", "ADE: Broadcast Prompt to Multiple Lanes…", "", a.openADEBroadcastModal},
+		{"ade.newWorktreeLane", "ADE: New Worktree Workspace…", "", a.adeNewWorktreeLanePrompt},
+		{"ade.manageWorktrees", "ADE: Manage Worktree Workspaces…", "", a.adeManageWorktrees},
+		{"ade.broadcast", "ADE: Broadcast Prompt to Multiple Agents…", "", a.openADEBroadcastModal},
 	}
-	a.bindings = map[string]string{"f1": "app.commands", "ctrl+shift+z": "edit.redo", "f3": "search.find", "f5": "git.refresh", "ctrl+k a": "view.toggleADE"}
+	a.bindings = map[string]string{
+		"f1": "app.commands", "ctrl+shift+z": "edit.redo", "f3": "search.find", "f5": "git.refresh",
+		"ctrl+k a": "view.toggleADE", "ctrl+k m": "mux.toggleZoom",
+	}
 	for _, c := range a.commands {
 		if c.Key != "" {
 			a.bindings[c.Key] = c.ID
@@ -574,7 +608,7 @@ Alt+M                    Toggle Content Copy Mode (bounded select & copy inside 
 Alt+C / n (Copy Mode)    Open Native Copy Sheet (borderless full-screen view with mouse off for browser select; Esc/Enter done, b back, w wrap)
 Alt+Shift+M              Toggle global mouse capture (off = host terminal selects/copies; fallback without OSC 52)
 Find / Alt+Click         Search scrollback output / open file:line:col in editor
-Keys / Keys Off          Disable SunADE shortcuts in terminal so agent/shell keys pass through
+Keys / Keys Off          Disable Dodo shortcuts in terminal so agent/shell keys pass through
 Enter / R (exited)       Restart exited shell in-place; Kill closes session
 Hide                     Hide terminal while keeping shell running
 Kill                     Close current session; switch to another if available
@@ -587,12 +621,12 @@ Esc                      Close a dialog
 
 BACKGROUND DAEMON
 Ctrl+Q                   Choose Keep in background, Quit completely, or Cancel
-Re-run sunade            Reattaches to project daemon; subfolders reveal in Explorer
+Re-run dodo            Reattaches to project daemon; subfolders reveal in Explorer
 --list-daemons           List running background project daemons
 --kill-daemon [dir]      Stop daemon (refuses unsaved edits; add --force to discard)
 
 ONLINE UPDATE
-Settings / F1            SunADE: Check for Updates… (syncs GitHub Releases)
+Settings / F1            Dodo: Check for Updates… (syncs GitHub Releases)
 Ctrl+D / Ctrl+G / Ctrl+R Update / toggle gh-proxy (auto fallback) / refresh
 --check-update           Check latest GitHub Release from CLI (--gh-proxy optional)
 --update                 Download, verify SHA-256, and atomically update (--stop-daemons optional)

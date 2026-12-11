@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/text"
 )
 
 func settingsGlobalCommandAllowed(id string) bool {

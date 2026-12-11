@@ -1,4 +1,4 @@
-# SunBook — User Guide
+# Dodo — User Guide
 
 [返回中文 README](../README.md)
 
@@ -7,16 +7,16 @@ multiple cursors, language servers, Git, and an integrated shell. English UI;
 macOS, Linux, and Windows (x86-64). 中文、Emoji 与组合字符按字素编辑，支持鼠标和键盘操作。
 
 ```sh
-go build -o sunbook ./cmd/sunbook
-./sunbook .                              # workspace
-./sunbook --ade .                        # launch in ADE (Agentic Development Environment) mode
-./sunbook --ide .                        # force classic IDE mode (overrides workspaceMode config)
-./sunbook path/to/file.go                # file, with its parent as the workspace
-./sunbook --remote ssh://devbox/srv/app  # Remote-SSH workspace (auto-deploys server)
-./sunbook --doctor                       # external dependency report; no TUI required
+go build -o dodo ./cmd/dodo
+./dodo .                              # workspace
+./dodo --ade .                        # launch in ADE (Agentic Development Environment) mode
+./dodo --ide .                        # force classic IDE mode (overrides workspaceMode config)
+./dodo path/to/file.go                # file, with its parent as the workspace
+./dodo --remote ssh://devbox/srv/app  # Remote-SSH workspace (auto-deploys server)
+./dodo --doctor                       # external dependency report; no TUI required
 ```
 
-Requires Go 1.26.2 or newer to build. Optional: `go install ./cmd/sunbook` to put
+Requires Go 1.26.2 or newer to build. Optional: `go install ./cmd/dodo` to put
 the binary in your Go bin directory. No external tools are required for basic
 editing. Use a UTF-8 terminal with mouse reporting and truecolor support.
 
@@ -25,13 +25,13 @@ editing. Use a UTF-8 terminal with mouse reporting and truecolor support.
 - VS Code style activity bar with compact Explorer, Search, Source Control, and
   Plugins icons. Icons highlight on hover and selection; hover shows the panel
   name and shortcut. Both `activityIcons` and `fileIcons` default to `"auto"` so
-  SunBook adapts to your terminal without missing-glyph tofu boxes: terminals
+  Dodo adapts to your terminal without missing-glyph tofu boxes: terminals
   with built-in Nerd Font symbols (Ghostty, WezTerm, Warp, Rio) automatically use
   Nerd Font, standard macOS/Windows terminals fall back to BMP Unicode buttons
   and pure width-2 Expressive file icons, SSH/generic Linux falls back to Classic
   + Unicode, and minimal consoles (`TERM=linux`/`dumb`) use Classic + 7-bit ASCII.
-  Override via `SUNBOOK_ICONS=nerd|expressive|unicode|classic|ascii`, inspect with
-  `sunbook --doctor`, or switch interactively in **Settings** with a live
+  Override via `DODO_ICONS=nerd|expressive|unicode|classic|ascii`, inspect with
+  `dodo --doctor`, or switch interactively in **Settings** with a live
   side-by-side preview and terminal glyph check.
   The bottom-left **Settings** gear opens theme, file icons, button/sidebar icons,
   plugin settings, word wrap, and font display preferences. In narrow windows use **Preferences: Settings…** in F1.
@@ -84,7 +84,7 @@ editing. Use a UTF-8 terminal with mouse reporting and truecolor support.
   dialogs, and a compact status bar. Long file tabs keep their close button
   visible. The configured background, foreground, and accent also shape the
   surrounding surfaces and selection colors.
-- Eighteen built-in color themes (12 dark: SunBook, Tokyo Night, Dracula, Nord,
+- Eighteen built-in color themes (12 dark: Dodo, Tokyo Night, Dracula, Nord,
   Gruvbox Dark, Catppuccin Mocha, One Dark, Monokai, Rosé Pine, Solarized Dark,
   GitHub Dark, Evergarden; 6 light: GitHub Light, Catppuccin Latte, Tokyo Night
   Day, Gruvbox Light, Rosé Pine Dawn, Solarized Light), plus **Auto** and
@@ -245,7 +245,7 @@ button (**Terminal: Find in Output…**) to search screen and scrollback output,
 and Alt+Click / Ctrl+Click a `file:line:col` path in terminal output to open it
 directly in the editor.
 Press Alt+M (**View: Toggle Content Copy Mode**) to enter per-window Content Copy Mode:
-SunBook keeps mouse reporting enabled so every other TUI element (toolbar, activity bar,
+Dodo keeps mouse reporting enabled so every other TUI element (toolbar, activity bar,
 sidebar, tabs, pane buttons, split dividers, scrollbars, and dialogs) remains clickable,
 while dragging, double-clicking, or triple-clicking inside any content box (editor code
 area excluding gutter/scrollbar, terminal output bypassing child mouse reporting,
@@ -264,14 +264,14 @@ so OSC 52 reaches the outer terminal. When connecting over SSH from a local
 `tmux` session (where `TMUX` is not forwarded to the remote host), set
 `set -g default-terminal "tmux-256color"` and ensure `tmux-256color` terminfo is
 installed on the remote host; with `TERM=screen-256color` and no `TMUX`/`STY`
-environment variables, SunBook only emits raw OSC 52 rather than `tmux` DCS
+environment variables, Dodo only emits raw OSC 52 rather than `tmux` DCS
 passthrough. Some browser/web terminals (such as Alibaba Cloud Workbench) ignore OSC 52 (or
-block clipboard writes over plain HTTP), so text copied inside SunBook cannot
-directly reach the browser clipboard. SunBook provides **Native Copy Sheet** to
+block clipboard writes over plain HTTP), so text copied inside Dodo cannot
+directly reach the browser clipboard. Dodo provides **Native Copy Sheet** to
 bridge this without picking up sidebars, line numbers, or split dividers:
 press **Alt+C** anywhere (**View: Open Native Copy Sheet**), or press **`n`**
 (or click the status bar `SHEET` badge) while in Content Copy Mode (`Alt+M`).
-SunBook temporarily hides all workbench chrome, disables mouse reporting without
+Dodo temporarily hides all workbench chrome, disables mouse reporting without
 changing your saved `"mouseCapture"` setting, and renders only the selected (or
 most recently copied) text cleanly from column 0 so you can drag-select and copy
 natively in the browser (`Ctrl+C` / `Cmd+C` / right-click Copy). Use ↑/↓/PgUp/PgDn
@@ -287,12 +287,12 @@ default is **`off`**).
 
 If you still prefer handing full-window selection directly to the host terminal,
 turn off **Settings → Mouse Capture** (or press Alt+Shift+M, or run **Preferences: Toggle
-Mouse Capture**): SunBook stops reading the mouse across the entire UI, the
+Mouse Capture**): Dodo stops reading the mouse across the entire UI, the
 status bar shows `MOUSE OFF`, and the host terminal's own drag-select and copy
 work again. Press Alt+Shift+M (from any panel, including the terminal) to turn
 capture back on. While capture is on, a terminal with **Keys Off** sends Alt+Shift+M
 to the shell like any other key. The choice is saved as `"mouseCapture"` in
-`config.json` and automatically synced across all running SunBook windows and
+`config.json` and automatically synced across all running Dodo windows and
 background daemons (including on daemon reattach and when editing `config.json`
 directly).
 Exited sessions retain their output and exit status for inspection and copying;
@@ -317,7 +317,7 @@ Modal text fields support Ctrl+V and Ctrl+U to clear the field.
 
 ## Language services
 
-Install the tools you want; SunBook never downloads or installs them.
+Install the tools you want; Dodo never downloads or installs them.
 
 ```sh
 go install golang.org/x/tools/gopls@latest
@@ -329,7 +329,7 @@ brew install ripgrep         # macOS
 # sudo apt install ripgrep   # Debian/Ubuntu
 ```
 
-The current gopls release may require a newer Go toolchain than SunBook itself;
+The current gopls release may require a newer Go toolchain than Dodo itself;
 Go's toolchain selection handles that, or install a gopls version compatible
 with your toolchain. TypeScript 6 supplies `tsserver.js`; TypeScript 7 packages
 without that file are not compatible with this TypeScript server setup.
@@ -350,7 +350,7 @@ document has its own undo history. Resource operations and server-initiated
 edits are not supported.
 
 Servers start when a matching file is opened. Missing or failed servers leave
-editing available. Run `sunbook --doctor`, then **Language: Restart Language
+editing available. Run `dodo --doctor`, then **Language: Restart Language
 Servers** after fixing the installation. A project with a proper `go.mod`,
 Python environment, or `tsconfig.json` gives better results than loose files.
 
@@ -426,24 +426,24 @@ Keys section above.
 
 ## Background daemon sessions
 
-By default on macOS and Linux, SunBook runs each project workspace in a per-directory background daemon so open tabs, unsaved drafts, embedded terminal shells, language servers, and plugins can survive closing the terminal:
+By default on macOS and Linux, Dodo runs each project workspace in a per-directory background daemon so open tabs, unsaved drafts, embedded terminal shells, language servers, and plugins can survive closing the terminal:
 
-- Press **Ctrl+Q** to open **Exit SunBook** with three options:
+- Press **Ctrl+Q** to open **Exit Dodo** with three options:
   1. **Keep in background** (default): detaches the current terminal and returns you to your shell while keeping all open buffers, running terminals, and LSP servers alive.
   2. **Quit completely**: runs the normal unsaved-file confirmation, saves the workspace session, and stops the daemon.
-  3. **Cancel**: stays in SunBook.
+  3. **Cancel**: stays in Dodo.
 - Closing a terminal window or losing an SSH connection automatically detaches the session into the background instead of killing it.
-- Running `sunbook` again in the same project directory reconnects directly to its background daemon. If a parent directory already has a running daemon and you launch `sunbook` from a subdirectory, SunBook attaches to the nearest parent daemon and automatically opens, expands, highlights, and scrolls Explorer to that subdirectory.
-- If another terminal is currently attached to the same project daemon, launching `sunbook` in a new terminal seamlessly takes over the session and cleanly detaches the previous terminal.
+- Running `dodo` again in the same project directory reconnects directly to its background daemon. If a parent directory already has a running daemon and you launch `dodo` from a subdirectory, Dodo attaches to the nearest parent daemon and automatically opens, expands, highlights, and scrolls Explorer to that subdirectory.
+- If another terminal is currently attached to the same project daemon, launching `dodo` in a new terminal seamlessly takes over the session and cleanly detaches the previous terminal.
 - CLI flags and Command Palette helpers:
 
 ```sh
-sunbook --list-daemons                  # list running background project daemons
-sunbook --kill-daemon [dir]             # stop daemon (refuses if buffers have unsaved edits)
-sunbook --kill-daemon --force [dir]     # force stop daemon and discard unsaved edits
-sunbook --kill-all-daemons [--force]    # stop all running background daemons
-sunbook --no-daemon [path]              # run directly in the foreground without daemon mode
-sunbook --no-session [path]             # foreground without restoring or saving the workspace session
+dodo --list-daemons                  # list running background project daemons
+dodo --kill-daemon [dir]             # stop daemon (refuses if buffers have unsaved edits)
+dodo --kill-daemon --force [dir]     # force stop daemon and discard unsaved edits
+dodo --kill-all-daemons [--force]    # stop all running background daemons
+dodo --no-daemon [path]              # run directly in the foreground without daemon mode
+dodo --no-session [path]             # foreground without restoring or saving the workspace session
 ```
 
 Command Palette (`F1`) also provides **Session: Detach to Background**, **Session: Quit Completely (Stop Daemon)**, and **Session: Manage Background Daemons…**.
@@ -454,24 +454,24 @@ Use the same `--config` path to manage daemons started with a custom config.
 
 ## Online updates (GitHub Releases)
 
-SunBook can check and apply updates directly from GitHub Releases (`Sunmedalia/SunBook`) using the same security model as the Plugin Store:
+Dodo can check and apply updates directly from GitHub Releases (`Sunmedalia/Dodo`) using the same security model as the Plugin Store:
 
-- **TUI**: open **⚙ Settings → Check for Updates…** or `F1 → SunBook: Check for Updates…`. The two-pane dialog shows your current version, latest release, platform asset, active network route, SHA-256 digest, and release notes. Press `Ctrl+D` to update, `Ctrl+G` to toggle `gh-proxy.com` (persisted as `updateUseGHProxy`, which inherits `pluginUseGHProxy` when unset), and `Ctrl+R` to refresh.
+- **TUI**: open **⚙ Settings → Check for Updates…** or `F1 → Dodo: Check for Updates…`. The two-pane dialog shows your current version, latest release, platform asset, active network route, SHA-256 digest, and release notes. Press `Ctrl+D` to update, `Ctrl+G` to toggle `gh-proxy.com` (persisted as `updateUseGHProxy`, which inherits `pluginUseGHProxy` when unset), and `Ctrl+R` to refresh.
 - **CLI**:
 
 ```sh
-sunbook --check-update                  # check latest GitHub Release (auto gh-proxy fallback)
-sunbook --check-update --gh-proxy       # check via gh-proxy.com directly
-sunbook --update                        # download, verify SHA-256 + --version, atomically replace binary
-sunbook --update --stop-daemons         # safely stop clean background daemons after updating
-sunbook --update --force                # reinstall matching release (e.g. switch a dev build to official release)
+dodo --check-update                  # check latest GitHub Release (auto gh-proxy fallback)
+dodo --check-update --gh-proxy       # check via gh-proxy.com directly
+dodo --update                        # download, verify SHA-256 + --version, atomically replace binary
+dodo --update --stop-daemons         # safely stop clean background daemons after updating
+dodo --update --force                # reinstall matching release (e.g. switch a dev build to official release)
 ```
 
-- **Trusted manifest & `gh-proxy` fallback**: SunBook requires a trusted `SHA256SUMS` manifest (either authenticated directly via GitHub HTTPS or verified with a pinned SunBook Ed25519 release signature `SHA256SUMS.sig`) before downloading, validating the staged binary, or swapping executables. Large release archive downloads can route through `https://gh-proxy.com/` explicitly or as an automatic fallback when direct download fails, always verified against the trusted SHA-256 digest and swapped inside a cross-process lock that inspects static release metadata (without executing existing on-disk binaries) and rejects concurrent replacements or unintended downgrades. Release signing public keys are pinned in `scripts/release_signing.json`, isolating private signing secrets strictly to the `publish` workflow job and aborting publication if any configured signing or co-signing key is missing or mismatched. If neither direct GitHub `SHA256SUMS` nor a verified release signature is available, checks still display the detected version while installation is blocked.
+- **Trusted manifest & `gh-proxy` fallback**: Dodo requires a trusted `SHA256SUMS` manifest (either authenticated directly via GitHub HTTPS or verified with a pinned Dodo Ed25519 release signature `SHA256SUMS.sig`) before downloading, validating the staged binary, or swapping executables. Large release archive downloads can route through `https://gh-proxy.com/` explicitly or as an automatic fallback when direct download fails, always verified against the trusted SHA-256 digest and swapped inside a cross-process lock that inspects static release metadata (without executing existing on-disk binaries) and rejects concurrent replacements or unintended downgrades. Release signing public keys are pinned in `scripts/release_signing.json`, isolating private signing secrets strictly to the `publish` workflow job and aborting publication if any configured signing or co-signing key is missing or mismatched. If neither direct GitHub `SHA256SUMS` nor a verified release signature is available, checks still display the detected version while installation is blocked.
 - **Release key rotation & manual recovery**: Rotating from key `K1` to `K2` preserves automatic single-hop upgrades even for offline clients that skip a transition release:
-  1. *Transition release*: add `K2` to `additionalPublicKeysHex` in `scripts/release_signing.json` while keeping `publicKeyHex` and `SUNBOOK_RELEASE_SIGNING_KEY` on `K1`.
-  2. *Dual-signed rotation window*: switch `publicKeyHex` and `SUNBOOK_RELEASE_SIGNING_KEY` to `K2`, keep `K1` in `coSignPublicKeyHex`, and store `K1` in `SUNBOOK_RELEASE_COSIGN_KEY`. The `publish` job writes both signatures into `SHA256SUMS.sig` and verifies both independently, so clients still pinning only `K1` (having skipped the transition release) can verify and upgrade directly to `latest`.
-  3. *Key retirement or emergency revocation*: once `K1` is retired (or immediately upon compromise), clear `coSignPublicKeyHex` and remove `SUNBOOK_RELEASE_COSIGN_KEY`. Any older client that remained offline past `K1`'s retirement—or across an emergency revocation—will refuse the `K2`-only signature; upgrade it manually by downloading the matching `sunbook_<ver>_<os>_<arch>.tar.gz` and `SHA256SUMS` directly from `https://github.com/Sunmedalia/SunBook/releases/latest`, verifying `sha256sum --check SHA256SUMS` (or `shasum -a 256 -c SHA256SUMS`), and replacing the installed `sunbook` binary.
+  1. *Transition release*: add `K2` to `additionalPublicKeysHex` in `scripts/release_signing.json` while keeping `publicKeyHex` and `DODO_RELEASE_SIGNING_KEY` on `K1`.
+  2. *Dual-signed rotation window*: switch `publicKeyHex` and `DODO_RELEASE_SIGNING_KEY` to `K2`, keep `K1` in `coSignPublicKeyHex`, and store `K1` in `DODO_RELEASE_COSIGN_KEY`. The `publish` job writes both signatures into `SHA256SUMS.sig` and verifies both independently, so clients still pinning only `K1` (having skipped the transition release) can verify and upgrade directly to `latest`.
+  3. *Key retirement or emergency revocation*: once `K1` is retired (or immediately upon compromise), clear `coSignPublicKeyHex` and remove `DODO_RELEASE_COSIGN_KEY`. Any older client that remained offline past `K1`'s retirement—or across an emergency revocation—will refuse the `K2`-only signature; upgrade it manually by downloading the matching `dodo_<ver>_<os>_<arch>.tar.gz` and `SHA256SUMS` directly from `https://github.com/Sunmedalia/Dodo/releases/latest`, verifying `sha256sum --check SHA256SUMS` (or `shasum -a 256 -c SHA256SUMS`), and replacing the installed `dodo` binary.
 - **Daemon restart guidance**: replacing the binary on disk is atomic and safe while daemons are running. After updating, TUI and CLI (`--stop-daemons`) filter candidates to older versions only and refuse to stop any daemon with an attached client, running terminal(s), or unsaved edits (verified atomically on the daemon event loop before committing shutdown).
 
 ## Remote-SSH workspaces
@@ -480,18 +480,18 @@ Open **Remote** (Ctrl+Shift+R), choose **Remote-SSH: Connect to Host…** from F
 or use an SSH URL:
 
 ```sh
-sunbook ssh://devbox/srv/app
-sunbook --remote ssh://alice@example.org:2222/home/alice/app
+dodo ssh://devbox/srv/app
+dodo --remote ssh://alice@example.org:2222/home/alice/app
 ```
 
-SunBook uses the local OpenSSH client and your `~/.ssh/config`, including host
+Dodo uses the local OpenSSH client and your `~/.ssh/config`, including host
 aliases, identity files, and jump hosts. The app can prompt for credentials and
 host-key confirmation. Editing and rendering run locally. File operations,
 workspace search, Git, language servers, and integrated shells run on the remote
 host, using the tools installed there.
 
-SunBook installs or reuses a compatible server under
-`~/.sunbook-server/bin/<build-id>/sunbook` on macOS or Linux (AMD64 or ARM64).
+Dodo installs or reuses a compatible server under
+`~/.dodo-server/bin/<build-id>/dodo` on macOS or Linux (AMD64 or ARM64).
 Use **Remote-SSH: Server Download Strategy…** to configure deployment:
 
 | Strategy | Deployment when the remote server binary is missing |
@@ -521,8 +521,8 @@ the SSH server's network (such as Ollama running on the remote host).
 
 Defaults work without a config file. `--doctor` prints the default path:
 
-- macOS: `~/Library/Application Support/SunBook/config.json`
-- Linux: `$XDG_CONFIG_HOME/SunBook/config.json` or `~/.config/SunBook/config.json`
+- macOS: `~/Library/Application Support/Dodo/config.json`
+- Linux: `$XDG_CONFIG_HOME/Dodo/config.json` or `~/.config/Dodo/config.json`
 
 See [config.example.json](../config.example.json), or pass `--config path.json`
 before the positional path. Configuration merges with defaults. The `servers`
@@ -530,7 +530,7 @@ keys are `go`, `python`, and `typescript`. Keybindings map lowercase key names
 to command IDs; set an ID to `""` to disable a binding. The modifier order is
 `ctrl+alt+shift+key`; chords use a space, such as `ctrl+k ctrl+o`.
 
-Set a theme with `"theme": {"name": "nord"}`. Available dark names are `sunbook`,
+Set a theme with `"theme": {"name": "nord"}`. Available dark names are `dodo`,
 `tokyo-night`, `dracula`, `nord`, `gruvbox-dark`, `catppuccin-mocha`, `one-dark`,
 `monokai`, `rose-pine`, `solarized-dark`, `github-dark`, and `evergarden`;
 available light names are `github-light`, `catppuccin-latte`, `tokyo-night-day`,
@@ -625,16 +625,16 @@ writable workspaces, locally or over Remote-SSH):
 
 ### Layered Tool & Language Server Resolution
 
-SunBook resolves language servers, formatters (`ruff`), and CLI tools (`rg`, `git`, `ssh`) through a unified 6-tier pipeline on both local and Remote-SSH hosts:
+Dodo resolves language servers, formatters (`ruff`), and CLI tools (`rg`, `git`, `ssh`) through a unified 6-tier pipeline on both local and Remote-SSH hosts:
 
 1. **Explicit overrides**: `servers.<lang>.command`, `tools.<name>`, plugin `command` settings, or per-host `ssh.hosts.<alias>.{servers,tools}`.
 2. **Trusted project environments** (dev tools/LSPs only, never in Read-Only/untrusted folders): `pythonPath` sibling directory, `$VIRTUAL_ENV/bin`, `$CONDA_PREFIX/bin`, `.venv/bin`, `venv/bin`, and `node_modules/.bin`.
 3. **Extra search directories**: `ssh.hosts.<alias>.extraPaths`, `ssh.extraPaths`, and global `extraPaths` (with `~` expansion).
 4. **Active `$PATH`** (including live `PATH` / `VIRTUAL_ENV` / `CONDA_PREFIX` forwarded when attaching to a local background daemon).
-5. **SunBook Managed Tools**: isolated directory next to `config.json` (`<configDir>/tools/bin` locally, `~/.sunbook-server/tools/bin` on Remote-SSH).
+5. **Dodo Managed Tools**: isolated directory next to `config.json` (`<configDir>/tools/bin` locally, `~/.dodo-server/tools/bin` on Remote-SSH).
 6. **Lazy toolchain probe**: login shell (`toolProbeShell`: `"login"`, `"interactive"`, or `"off"`) plus well-known toolchain directories (`uv`/`pipx`, `pyenv`, `conda`, `mise`, `asdf`, `nvm`, `fnm`, `pnpm`, `bun`, `volta`, `go`, `cargo`, `homebrew`, and optional Neovim Mason when `toolDetectMason` is enabled).
 
-Open **F1 → Tools: Manage Language Servers & Tools…** (or **Settings → Tools & Language Servers…**) to inspect which tier resolved each tool, configure `extraPaths`, toggle/customize install catalog recipes, or install missing tools into SunBook's isolated managed directory without modifying your system `$PATH`. Run `sunbook --doctor` for a full layered report from the command line.
+Open **F1 → Tools: Manage Language Servers & Tools…** (or **Settings → Tools & Language Servers…**) to inspect which tier resolved each tool, configure `extraPaths`, toggle/customize install catalog recipes, or install missing tools into Dodo's isolated managed directory without modifying your system `$PATH`. Run `dodo --doctor` for a full layered report from the command line.
 
 File search uses fuzzy filename matching. File find/replace uses literal,
 case-sensitive text; workspace search uses ripgrep regular expressions and
@@ -647,7 +647,7 @@ editor is intended for ordinary source files; it is not a large-file viewer.
 ```sh
 make check                  # tests with race detection, then vet
 make smoke                  # real PTY UI test; requires git and ripgrep
-SUNBOOK_LSP_INTEGRATION=1 go test ./internal/lsp -run TestRealServers -v
+DODO_LSP_INTEGRATION=1 go test ./internal/lsp -run TestRealServers -v
 go test ./internal/text -run '^$' -bench . -benchmem
 ```
 
@@ -665,16 +665,16 @@ Code is divided into `text` (AVL piece tree/extmarks/history), `editor`
 `remote` (Remote-SSH client/server/mux/askpass), `plugin` (API v1/Landlock/Seatbelt/Win32 Job Objects),
 `search`, `lsp`, `git`, `terminal` (Unix PTY & Windows ConPTY), `clipboard` (macOS/Wayland/X11/Win32), and `config`.
 The UI event loop owns mutable editor state. Workers post immutable, version-checked results.
-On Windows (Windows 10 1809+ / Windows 11, Windows Terminal recommended), SunBook runs in
-standalone foreground mode (background daemon mode is macOS/Linux only) and uses `%AppData%\SunBook\config.json`.
-SunBook does not provide DAP debugging, Vim modes, or VS Code configuration imports.
+On Windows (Windows 10 1809+ / Windows 11, Windows Terminal recommended), Dodo runs in
+standalone foreground mode (background daemon mode is macOS/Linux only) and uses `%AppData%\Dodo\config.json`.
+Dodo does not provide DAP debugging, Vim modes, or VS Code configuration imports.
 
 
 ## Branch management
 
 Click the branch name in Source Control or the status bar, or run **Git: Manage Branches…** from F1. Filter local and locally known remote branches, then open a branch's actions. Create and switch from HEAD, create a remote tracking branch, switch local branches, rename, safely delete merged branches, merge into the current branch, and set an upstream. Branches checked out in another worktree are marked and cannot be switched to here.
 
-Switching and merging offer **Save all and continue** when editor buffers are modified. Cancelling keeps the branch and all unsaved buffers. Git decides whether saved working-tree changes can be carried across; SunBook never automatically stashes or discards them. Operations check that HEAD has not changed since the branch picker was loaded. Merge conflicts remain in the working tree and Source Control. Reopen Branches to **Abort current merge…**, which explicitly confirms discarding the merge resolution. Use the terminal for fetch/pull/push or other network operations.
+Switching and merging offer **Save all and continue** when editor buffers are modified. Cancelling keeps the branch and all unsaved buffers. Git decides whether saved working-tree changes can be carried across; Dodo never automatically stashes or discards them. Operations check that HEAD has not changed since the branch picker was loaded. Merge conflicts remain in the working tree and Source Control. Reopen Branches to **Abort current merge…**, which explicitly confirms discarding the merge resolution. Use the terminal for fetch/pull/push or other network operations.
 
 ## Local process plugins
 
@@ -682,28 +682,28 @@ Open the puzzle activity or **Plugins: Manage Installed Plugins**. **Install…*
 
 Enable a trusted plugin to contribute F1 commands; disable it to stop its process and remove those commands. Text edits are previewed, version-checked, applied atomically to the active buffer, and undone in one step. Plugin output is shown in a scrollable result view. The status bar and sidebar show readiness, restart attempts and quarantine states. Ordinary command errors do not crash an extension; crashes, timeouts and protocol errors trigger bounded automatic restarts. **Restart plugin** clears a quarantine circuit. The host monitors health and installed package contents every 30 seconds; changing code or the manifest requires reapproval. The approval dialog shows platform protection; Ctrl+↑/↓ scrolls its details and ←/→ pans long permission lines on narrow screens.
 
-API v1 uses JSON-RPC over newline-delimited stdio and keeps plugins out of the editor process. On macOS, a required OS sandbox limits filesystem access and denies networking by default; declaring `network` explicitly allows it after review. A sandbox failure never falls back to unrestricted execution. On Linux, kernels with Landlock LSM (≥ 5.13; ABI v4+ adds TCP restriction and ABI v6+ adds IPC scoping) enforce unprivileged kernel sandboxing, while older kernels report process-only isolation explicitly in the review modal. Both platforms filter inherited environment variables and use a disposable private HOME/TMPDIR, removed on shutdown/restart. See [Plugin development and release rules](plugins.md), the [manifest schema](plugins/manifest-v1.schema.json), the zero-dependency [Go SDK](../sdk/go) and native Go plugins under `plugins/`, or the [Python SDK](../sdk/python/sunbook_plugin.py) and reference examples under `examples/`.
+API v1 uses JSON-RPC over newline-delimited stdio and keeps plugins out of the editor process. On macOS, a required OS sandbox limits filesystem access and denies networking by default; declaring `network` explicitly allows it after review. A sandbox failure never falls back to unrestricted execution. On Linux, kernels with Landlock LSM (≥ 5.13; ABI v4+ adds TCP restriction and ABI v6+ adds IPC scoping) enforce unprivileged kernel sandboxing, while older kernels report process-only isolation explicitly in the review modal. Both platforms filter inherited environment variables and use a disposable private HOME/TMPDIR, removed on shutdown/restart. See [Plugin development and release rules](plugins.md), the [manifest schema](plugins/manifest-v1.schema.json), the zero-dependency [Go SDK](../sdk/go) and native Go plugins under `plugins/`, or the [Python SDK](../sdk/python/dodo_plugin.py) and reference examples under `examples/`.
 
 ```sh
 make build-plugins
-sunbook --check-plugin /absolute/path/to/dist/plugins/text-tools
+dodo --check-plugin /absolute/path/to/dist/plugins/text-tools
 ```
 
-This check starts local plugin code and verifies initialization and ping without running contributed commands. Official native Go plugins require no external Python/Node runtime; third-party script plugins continue to work when their interpreter is installed. **Plugins → Store…** (`F1 → Plugins: Browse Store…`) supports both Catalog Schema v2 (per-platform native binaries via `platforms`) and legacy Schema v1 catalogs, with SHA-256 verified installation, optional `gh-proxy` acceleration, and SemVer-checked safe one-click updates (with atomic swap, rollback on failure, preserved `.plugin-settings.json`, and mandatory re-approval before enabling) for the official plugins (`ai-complete`, `ai-explain`, `markdown-tools`, `send-to-terminal`, `system-monitor`, and `text-tools`). Release archives contain only the standalone `sunbook` binary; official native Go plugin sources live under `plugins/` with the Go SDK under `sdk/go`.
+This check starts local plugin code and verifies initialization and ping without running contributed commands. Official native Go plugins require no external Python/Node runtime; third-party script plugins continue to work when their interpreter is installed. **Plugins → Store…** (`F1 → Plugins: Browse Store…`) supports both Catalog Schema v2 (per-platform native binaries via `platforms`) and legacy Schema v1 catalogs, with SHA-256 verified installation, optional `gh-proxy` acceleration, and SemVer-checked safe one-click updates (with atomic swap, rollback on failure, preserved `.plugin-settings.json`, and mandatory re-approval before enabling) for the official plugins (`ai-complete`, `ai-explain`, `markdown-tools`, `send-to-terminal`, `system-monitor`, and `text-tools`). Release archives contain only the standalone `dodo` binary; official native Go plugin sources live under `plugins/` with the Go SDK under `sdk/go`.
 
 The installable **Markdown Tools** example adds **Format Markdown in Split Preview**. Run it from F1 to open a live reading pane immediately to the right of the original file, without adding a tab. Keep editing, pasting, saving and undoing in the left editor; unsaved Markdown renders in the background after a roughly 100 ms pause. Click **Format** (or F1 → **Plugins: Format / Refresh Preview**) to explicitly format the current source with one-step undo, then Ctrl+S to save. Formatting never replaces edits made while the plugin is running. **Source/Read** switches the right pane to the current Markdown source; **Close** removes it. With focus in the right pane, `a` / Ctrl+Enter formats, `v` toggles, Tab returns to editing, and Esc closes. Drag the divider to resize; panes scroll independently. Switching files hides the preview until you return to its source. Existing editor groups are preserved. Code, HTML blocks and front matter are preserved by the formatter; the terminal reading view does not execute HTML or load images. See the [plugin README](../examples/markdown-tools) for formatting rules and limitations.
 
 ## ACP Coding Agents & Multi-File Diff Review
 
-SunBook includes native **ACP (Agent Client Protocol)** support and an aggregated **Multi-File Diff Review** workflow designed for both ACP agents and external CLI agents running inside SunBook's integrated terminal.
+Dodo includes native **ACP (Agent Client Protocol)** support and an aggregated **Multi-File Diff Review** workflow designed for both ACP agents and external CLI agents running inside Dodo's integrated terminal.
 
 ### ADE Mode & Multi-Lane Multiplexing
 
-SunBook includes a first-class **ADE (Agentic Development Environment)** workbench mode built directly on top of the same live runtime state as IDE mode—switching between IDE and ADE never restarts running agent turns, loses unsaved editor buffers, restarts PTY terminals, or drops queued permission requests:
+Dodo includes a first-class **ADE (Agentic Development Environment)** workbench mode built directly on top of the same live runtime state as IDE mode—switching between IDE and ADE never restarts running agent turns, loses unsaved editor buffers, restarts PTY terminals, or drops queued permission requests:
 
-- **One-Click Switch & CLI Flags**: Toggle live between IDE and ADE with **Alt+Shift+A**, **Ctrl+K A**, or the top toolbar `[ IDE | ✦ ADE ]` segmented switch (and status bar badge). Launch directly with `sunbook --ade` or `sunbook --ide` (forwarded on daemon attach), or set `"workspaceMode": "ide" | "ade" | "last"` in `config.json` / **Settings → Code & AI**. Read-Only workspaces remain in IDE mode until trusted.
+- **One-Click Switch & CLI Flags**: Toggle live between IDE and ADE with **Alt+Shift+A**, **Ctrl+K A**, or the top toolbar `[ IDE | ✦ ADE ]` segmented switch (and status bar badge). Launch directly with `dodo --ade` or `dodo --ide` (forwarded on daemon attach), or set `"workspaceMode": "ide" | "ade" | "last"` in `config.json` / **Settings → Code & AI**. Read-Only workspaces remain in IDE mode until trusted.
 - **Multi-Lane Execution & Viewport Multiplexer**:
-  - Run multiple concurrent heterogeneous or homogeneous agent lanes (SunBook Native + external ACP agents such as Claude Code, Codex, Gemini CLI) in parallel; inactive lanes continue streaming in the background and are protected by the background daemon (`sunbook --list-daemons` shows `[ADE]` and active/running lane counts).
+  - Run multiple concurrent heterogeneous or homogeneous agent lanes (Dodo Native + external ACP agents such as Claude Code, Codex, Gemini CLI) in parallel; inactive lanes continue streaming in the background and are protected by the background daemon (`dodo --list-daemons` shows `[ADE]` and active/running lane counts).
   - Switch viewport layouts between **Focused**, **Split H/V**, and **2×2 Grid** (up to 4 visible lanes) with **Alt+Shift+S**, jump directly to lanes 1–6 with **Alt+1..6**, temporarily maximize the focused lane with **Ctrl+K M**, drag lane dividers to resize, and copy independently per lane in Content Copy Mode (`Alt+M`).
   - Incoming `session/request_permission` requests from any background lane converge into the unified FIFO overlay (**Ctrl+K P**) tagged with the originating lane and worktree.
 - **Shared Guardrails, Git Worktree Isolation & Broadcast**:
@@ -717,7 +717,7 @@ SunBook includes a first-class **ADE (Agentic Development Environment)** workben
 ### Native ACP Client
 
 - Press **Ctrl+Shift+A** (or click the **Agent** icon on the Activity Bar, or run **ACP: Toggle Agent Panel** from F1) to open the right-docked ACP Agent panel.
-- Configure custom or built-in ACP presets (`claude`, `gemini`, `codex`, `opencode`, `goose`) under `"agents"` in `config.json`. Run `sunbook --doctor` (or **Help: Dependency Check**) to probe available agent binaries locally or on a connected Remote-SSH host.
+- Configure custom or built-in ACP presets (`claude`, `gemini`, `codex`, `opencode`, `goose`) under `"agents"` in `config.json`. Run `dodo --doctor` (or **Help: Dependency Check**) to probe available agent binaries locally or on a connected Remote-SSH host.
 - **Workspace Trust & Path Jail**: ACP agents only run in trusted workspaces (never in Read-Only mode). Revoking trust or switching workspaces immediately terminates active agent process groups and clears queued permission requests. Client-hosted `fs/read_text_file` and `fs/write_text_file` requests are confined strictly inside the canonical workspace root (blocking `../` traversal, symlink escapes, and writes to `.git/` internal metadata), while sensitive files (`.env*`, `*.pem`, `*.key`, `id_rsa*`) obey `sensitiveFilePolicy` (`"confirm"` by default, or `"block"` / `"allow"`).
 - **Editor Context Injection**: The composer transparently displays clickable Context Chips (`file`, `selection`, `diagnostics`). Type `@` in the prompt box to attach additional workspace files, `@selection`, or `@diagnostics`, or type `/` at the start of a prompt to invoke agent-advertised slash commands.
 - **Permission Approvals**: Incoming `session/request_permission` requests appear in an independent FIFO overlay that preserves any open editor modal. Use `y` (Allow once), `a` (Allow always for this session/workspace), `n` (Reject), `1`–`9`, or `Esc` to minimize to the status bar (`Ctrl+K P` reopens; configurable timeout via `permissionTimeoutSec`, default `600`).

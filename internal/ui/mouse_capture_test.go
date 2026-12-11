@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
 )
 
 type mouseRecordingScreen struct {
@@ -114,7 +114,7 @@ func altShiftM() *tcell.EventKey {
 }
 
 // A drag started before capture is turned off ends in the host terminal, so
-// SunBook never sees the release. Re-enabling capture must not turn the next
+// Dodo never sees the release. Re-enabling capture must not turn the next
 // click into a continuation of that drag.
 func TestMouseCaptureOffDropsStaleDragAndQueuedEvents(t *testing.T) {
 	a, _ := testApp(t)
@@ -379,7 +379,7 @@ func TestMouseCaptureReloadsOnDaemonAttachAndPreservesFailedSaveOverride(t *test
 	}
 	defer a.Close()
 
-	// Another SunBook instance turns mouseCapture off in config.json while this
+	// Another Dodo instance turns mouseCapture off in config.json while this
 	// daemon is running detached in the background.
 	if err := config.SaveMouseCapture(cfgPath, false); err != nil {
 		t.Fatal(err)

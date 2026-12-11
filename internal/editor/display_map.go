@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
+	"dodo/internal/text"
 	"github.com/rivo/uniseg"
-	"sunade/internal/text"
 )
 
 // FoldRegion hides logical lines [StartLine+1 .. EndLine] behind StartLine.

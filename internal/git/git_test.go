@@ -14,7 +14,7 @@ import (
 func TestGitLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
-	for _, args := range [][]string{{"init", "-q"}, {"config", "user.name", "SunBook Test"}, {"config", "user.email", "test@example.invalid"}, {"config", "commit.gpgsign", "false"}} {
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.name", "Dodo Test"}, {"config", "user.email", "test@example.invalid"}, {"config", "commit.gpgsign", "false"}} {
 		if _, e := Run(ctx, dir, args...); e != nil {
 			t.Fatal(e)
 		}

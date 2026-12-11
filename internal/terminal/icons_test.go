@@ -117,9 +117,9 @@ func TestDetectIconCapabilities(t *testing.T) {
 			wantUnicode:  false,
 		},
 		{
-			name:         "SUNADE_ICONS=nerd overrides apple terminal",
+			name:         "DODO_ICONS=nerd overrides apple terminal",
 			goos:         "darwin",
-			env:          map[string]string{"TERM": "xterm-256color", "TERM_PROGRAM": "Apple_Terminal", "SUNADE_ICONS": "nerd"},
+			env:          map[string]string{"TERM": "xterm-256color", "TERM_PROGRAM": "Apple_Terminal", "DODO_ICONS": "nerd"},
 			wantFile:     "nerd",
 			wantActivity: "nerd",
 			wantNerd:     true,
@@ -127,9 +127,9 @@ func TestDetectIconCapabilities(t *testing.T) {
 			wantOverride: true,
 		},
 		{
-			name:         "SUNADE_ICONS=ascii overrides ghostty",
+			name:         "DODO_ICONS=ascii overrides ghostty",
 			goos:         "darwin",
-			env:          map[string]string{"TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty", "SUNADE_ICONS": "ascii"},
+			env:          map[string]string{"TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty", "DODO_ICONS": "ascii"},
 			wantFile:     "classic",
 			wantActivity: "ascii",
 			wantNerd:     false,

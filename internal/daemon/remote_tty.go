@@ -13,7 +13,7 @@ import (
 const defaultRemoteWriteTimeout = 500 * time.Millisecond
 
 // RemoteTty implements tcell.Tty over a framed Unix domain socket connection
-// to an attached sunade client process.
+// to an attached dodo client process.
 type RemoteTty struct {
 	conn net.Conn
 

@@ -1,5 +1,5 @@
 // Package protocol defines the JSON-RPC 2.0 wire schema, method names, and
-// structured error codes shared between SunADE clients and remote servers.
+// structured error codes shared between Dodo clients and remote servers.
 package protocol
 
 import (
@@ -7,21 +7,21 @@ import (
 	"fmt"
 	"os"
 
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
+	"dodo/internal/search"
+	"dodo/internal/terminal"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
-	"sunade/internal/search"
-	"sunade/internal/terminal"
-	"sunade/internal/toolmgr"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
 )
 
 const ProtocolVersion = 1
 
 // Additive capability tokens negotiated during auth.hello while preserving
-// ProtocolVersion = 1 compatibility with older remote sunade-server binaries.
+// ProtocolVersion = 1 compatibility with older remote dodo-server binaries.
 const (
 	CapWatchV1        = "watch.v1"
 	CapNetDialV1      = "net.dial.v1"

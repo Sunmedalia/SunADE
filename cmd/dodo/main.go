@@ -16,19 +16,19 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"dodo/internal/config"
+	"dodo/internal/daemon"
+	"dodo/internal/remote/askpass"
+	"dodo/internal/remote/server"
+	"dodo/internal/remote/sshcfg"
+	"dodo/internal/terminal"
+	"dodo/internal/ui"
+	"dodo/internal/updater"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
-	"sunade/internal/daemon"
-	"sunade/internal/remote/askpass"
-	"sunade/internal/remote/server"
-	"sunade/internal/remote/sshcfg"
-	"sunade/internal/terminal"
-	"sunade/internal/ui"
-	"sunade/internal/updater"
 )
 
 var (
-	version = "0.6.8"
+	version = "0.0.1"
 	buildID = "dev"
 )
 
@@ -138,7 +138,7 @@ func main() {
 	updater.EnableSwapHelper()
 	code, err := run()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "sunade:", err)
+		fmt.Fprintln(os.Stderr, "dodo:", err)
 		if code == 0 {
 			code = 1
 		}
@@ -150,6 +150,9 @@ func main() {
 }
 
 func run() (int, error) {
+	if len(os.Args) >= 2 && (os.Args[1] == "mux" || os.Args[1] == "mx") {
+		return runMuxCLI(os.Args[2:])
+	}
 	path := flag.String("config", config.Path(), "configuration file")
 	doctor := flag.Bool("doctor", false, "check optional external dependencies")
 	noSession := flag.Bool("no-session", false, "do not restore or save workspace session (runs standalone without attaching to background daemons)")
@@ -158,30 +161,30 @@ func run() (int, error) {
 	killDaemon := flag.Bool("kill-daemon", false, "stop the background daemon matching the current or given directory")
 	killAllDaemons := flag.Bool("kill-all-daemons", false, "stop all running background daemons")
 	force := flag.Bool("force", false, "force stop background daemon(s) even when buffers have unsaved changes, or force reinstall with --update")
-	checkUpdate := flag.Bool("check-update", false, "check GitHub Releases for a newer SunADE version")
-	selfUpdate := flag.Bool("update", false, "download, verify, and install the latest SunADE release from GitHub")
+	checkUpdate := flag.Bool("check-update", false, "check GitHub Releases for a newer Dodo version")
+	selfUpdate := flag.Bool("update", false, "download, verify, and install the latest Dodo release from GitHub")
 	updateGHProxy := flag.Bool("gh-proxy", false, "use gh-proxy.com to accelerate release archive downloads (SHA256SUMS requires direct GitHub HTTPS unless a release signing public key is embedded)")
 	stopDaemons := flag.Bool("stop-daemons", false, "safely stop idle older background daemons after --update (also retries cleanup when already up to date)")
 	showVersion := flag.Bool("version", false, "print version")
 	remoteSpec := flag.String("remote", "", "connect to a remote SSH host (ssh://[user@]host[:port][/path] or host[:/path])")
 
 	// Built-in Native Agent headless CLI & standard ACP v1 stdio server flags.
-	agentRun := flag.String("agent-run", "", "run SunADE's built-in Native Agent headlessly on a single prompt ("+agentRunExitCodeHelp+")")
+	agentRun := flag.String("agent-run", "", "run Dodo's built-in Native Agent headlessly on a single prompt ("+agentRunExitCodeHelp+")")
 	agentMode := flag.String("agent-mode", "", "override Native Agent mode for --agent-run (code|plan|ask|review)")
 	agentProvider := flag.String("agent-provider", "", "override Native Agent LLM provider ID for --agent-run")
 	agentModel := flag.String("agent-model", "", "override Native Agent model ID for --agent-run")
 	agentAutoApprove := flag.Bool("agent-auto-approve", false, "auto-approve tool permissions in --agent-run or --acp-serve mode")
-	agentTrustWorkspaceMCP := flag.Bool("agent-trust-workspace-mcp", false, "trust and launch workspace .sunade/mcp.json / .sunbook/mcp.json / .mcp.json servers during --agent-run")
+	agentTrustWorkspaceMCP := flag.Bool("agent-trust-workspace-mcp", false, "trust and launch workspace .dodo/mcp.json / .dodo/mcp.json / .mcp.json servers during --agent-run")
 	agentJSON := flag.Bool("agent-json", false, "emit NDJSON harness events to stdout during --agent-run")
 	agentMaxSteps := flag.Int("agent-max-steps", -1, "optional per-turn model/tool step cap for --agent-run (-1 = use config, 0 = unlimited)")
 	agentMaxCost := flag.Float64("agent-max-cost", -1, "optional estimated USD budget for --agent-run (-1 = use config, 0 = unlimited)")
 	agentTimeout := flag.Duration("agent-timeout", 0, "optional wall-clock timeout for --agent-run, e.g. 30m (0 = none)")
-	acpServe := flag.Bool("acp-serve", false, "expose SunADE's built-in Native Agent as a standard ACP v1 stdio server")
+	acpServe := flag.Bool("acp-serve", false, "expose Dodo's built-in Native Agent as a standard ACP v1 stdio server")
 
 	// Remote headless server flags (invoked automatically by Remote-SSH bootstrap).
-	serverMode := flag.Bool("server", false, "run headless remote SunADE server daemon")
-	serverAttach := flag.Bool("server-attach", false, "bridge stdin/stdout to a running remote SunADE server socket")
-	serverPing := flag.Bool("server-ping", false, "check health of a running remote SunADE server socket")
+	serverMode := flag.Bool("server", false, "run headless remote Dodo server daemon")
+	serverAttach := flag.Bool("server-attach", false, "bridge stdin/stdout to a running remote Dodo server socket")
+	serverPing := flag.Bool("server-ping", false, "check health of a running remote Dodo server socket")
 	serverIDFlag := flag.Bool("server-id", false, "print server protocol compatibility build ID")
 	serverSocket := flag.String("socket", "", "Unix socket path for --server / --server-attach / --server-ping")
 	serverTokenFile := flag.String("token-file", "", "token file path for --server")
@@ -190,13 +193,14 @@ func run() (int, error) {
 
 	// Internal flags used when launching the detached daemon server process.
 	daemonServe := flag.Bool("daemon-serve", false, "")
+	daemonHeadless := flag.Bool("daemon-headless", false, "")
 	daemonID := flag.String("daemon-id", "", "")
 	daemonSock := flag.String("daemon-sock", "", "")
 	daemonMeta := flag.String("daemon-meta", "", "")
 	daemonReadyFD := flag.Int("daemon-ready-fd", -1, "")
 
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: sunade [options] [file|directory|ssh://[user@]host[:port][/path]]")
+		fmt.Fprintln(os.Stderr, "Usage: dodo [options] [file|directory|ssh://[user@]host[:port][/path]]")
 		flag.VisitAll(func(f *flag.Flag) {
 			if strings.HasPrefix(f.Name, "daemon-") {
 				return
@@ -224,7 +228,7 @@ func run() (int, error) {
 	ui.SetBuildInfo(binfo)
 
 	if *showVersion {
-		fmt.Println("SunADE", version)
+		fmt.Println("Dodo", version)
 		return 0, nil
 	}
 	if *serverIDFlag {
@@ -264,7 +268,7 @@ func run() (int, error) {
 	}
 
 	if *daemonServe {
-		return 0, runDaemonServer(cfgPath, *noSession, startupMode, *daemonID, *daemonSock, *daemonMeta, *daemonReadyFD, flag.Arg(0))
+		return 0, runDaemonServer(cfgPath, *noSession, *daemonHeadless, startupMode, *daemonID, *daemonSock, *daemonMeta, *daemonReadyFD, flag.Arg(0))
 	}
 	if *listDaemons {
 		return 0, runListDaemons(cfgPath)
@@ -492,7 +496,7 @@ func runWithDaemon(cfgPath string, targetArg string, startupMode string) (int, e
 	return notice.ExitCode, nil
 }
 
-func runDaemonServer(cfgPath string, noSession bool, startupMode string, id, sockPath, metaPath string, readyFD int, targetArg string) error {
+func runDaemonServer(cfgPath string, noSession, headless bool, startupMode string, id, sockPath, metaPath string, readyFD int, targetArg string) error {
 	daemon.IgnoreSIGHUP()
 	if id == "" || sockPath == "" || metaPath == "" {
 		err := errors.New("missing internal daemon arguments")
@@ -516,6 +520,7 @@ func runDaemonServer(cfgPath string, noSession bool, startupMode string, id, soc
 
 	host := &ui.DaemonHost{
 		SelfID:         id,
+		SocketPath:     sockPath,
 		AttachCh:       uiAttachCh,
 		ReloadConfigCh: uiReloadConfigCh,
 		ShutdownCh:     uiShutdownCh,
@@ -611,7 +616,13 @@ func runDaemonServer(cfgPath string, noSession bool, startupMode string, id, soc
 		return err
 	})
 
-	server.Start(10 * time.Second)
+	server.SetControlHandler(app.HandleMuxControl)
+
+	initialAttachTimeout := 10 * time.Second
+	if headless {
+		initialAttachTimeout = 0
+	}
+	server.Start(initialAttachTimeout)
 	bridgeDone := make(chan struct{})
 	go func() {
 		defer close(bridgeDone)
@@ -639,7 +650,7 @@ func runDaemonServer(cfgPath string, noSession bool, startupMode string, id, soc
 				select {
 				case uiAttachCh <- ev:
 				case <-server.ShutdownCh():
-					ac.RemoteTTY.SetDetachNotice(daemon.DetachShutdown, "SunADE daemon stopped", 0)
+					ac.RemoteTTY.SetDetachNotice(daemon.DetachShutdown, "Dodo daemon stopped", 0)
 					_ = ac.RemoteTTY.SetWriteDeadline(time.Now().Add(200 * time.Millisecond))
 					ac.Screen.Fini()
 					return
@@ -656,7 +667,7 @@ func runDaemonServer(cfgPath string, noSession bool, startupMode string, id, soc
 		select {
 		case ev := <-uiAttachCh:
 			if ev.Handle != nil {
-				ev.Handle.SetDetachNotice(daemon.DetachShutdown, "SunADE daemon stopped", 0)
+				ev.Handle.SetDetachNotice(daemon.DetachShutdown, "Dodo daemon stopped", 0)
 				_ = ev.Handle.SetWriteDeadline(time.Now().Add(200 * time.Millisecond))
 			}
 			if ev.Screen != nil {
@@ -674,7 +685,7 @@ func runListDaemons(cfgPath string) error {
 		return err
 	}
 	if len(list) == 0 {
-		fmt.Println("No background SunADE daemons running.")
+		fmt.Println("No background Dodo daemons running.")
 		return nil
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
@@ -724,7 +735,7 @@ func runKillDaemon(cfgPath, targetArg string, force bool) error {
 	if err := daemon.StopDaemon(match, force, 4*time.Second); err != nil {
 		return err
 	}
-	fmt.Printf("Stopped SunADE daemon %s (pid %d) for %s\n", match.ID, match.PID, match.Root)
+	fmt.Printf("Stopped Dodo daemon %s (pid %d) for %s\n", match.ID, match.PID, match.Root)
 	return nil
 }
 
@@ -734,7 +745,7 @@ func runKillAllDaemons(cfgPath string, force bool) error {
 		return err
 	}
 	if len(list) == 0 {
-		fmt.Println("No background SunADE daemons running.")
+		fmt.Println("No background Dodo daemons running.")
 		return nil
 	}
 	var firstErr error
@@ -743,10 +754,10 @@ func runKillAllDaemons(cfgPath string, force bool) error {
 			if firstErr == nil {
 				firstErr = err
 			}
-			fmt.Fprintf(os.Stderr, "sunade: failed to stop %s (%s): %v\n", info.ID, info.Root, err)
+			fmt.Fprintf(os.Stderr, "dodo: failed to stop %s (%s): %v\n", info.ID, info.Root, err)
 			continue
 		}
-		fmt.Printf("Stopped SunADE daemon %s (pid %d) for %s\n", info.ID, info.PID, info.Root)
+		fmt.Printf("Stopped Dodo daemon %s (pid %d) for %s\n", info.ID, info.PID, info.Root)
 	}
 	return firstErr
 }

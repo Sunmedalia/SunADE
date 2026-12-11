@@ -67,7 +67,7 @@ type SSHHostConfig struct {
 	ForwardedPorts []SSHForwardedPortConfig  `json:"forwardedPorts,omitempty"`
 }
 
-// SSHConfig configures Remote-SSH transport and remote SunBook server deployment.
+// SSHConfig configures Remote-SSH transport and remote Dodo server deployment.
 type SSHConfig struct {
 	ConfigFile           string                   `json:"configFile,omitempty"`
 	Binary               string                   `json:"binary,omitempty"`

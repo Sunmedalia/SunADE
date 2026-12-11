@@ -3,7 +3,7 @@ package ui
 import (
 	"strconv"
 
-	"sunade/internal/editor"
+	"dodo/internal/editor"
 )
 
 // hitLayer defines explicit Z-order layers for frame-registered hitboxes.

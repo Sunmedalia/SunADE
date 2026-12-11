@@ -59,7 +59,7 @@ func RunSpawnHelper(args []string) error {
 	return nil
 }
 
-// SpawnAndWait launches a detached sunade daemon process via an intermediate
+// SpawnAndWait launches a detached dodo daemon process via an intermediate
 // helper (double-exec) so the daemon is reparented to PID 1 with Setsid=true,
 // and waits on an anonymous startup pipe (child fd 3) until READY or error.
 func SpawnAndWait(exe string, args []string, timeout time.Duration) error {
@@ -116,11 +116,11 @@ func SpawnAndWait(exe string, args []string, timeout time.Duration) error {
 			return errors.New(strings.TrimSpace(msg))
 		}
 		if res.err != nil {
-			return fmt.Errorf("sunade daemon failed during startup: %w", res.err)
+			return fmt.Errorf("dodo daemon failed during startup: %w", res.err)
 		}
 		return fmt.Errorf("unexpected daemon startup reply: %q", res.line)
 	case <-time.After(timeout):
-		return errors.New("timed out waiting for sunade daemon to start")
+		return errors.New("timed out waiting for dodo daemon to start")
 	}
 }
 

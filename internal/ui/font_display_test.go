@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	gitservice "sunade/internal/git"
 )
 
 func screenContains(a *App, needle string) bool {

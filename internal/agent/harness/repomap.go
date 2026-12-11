@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/agent"
-	"sunade/internal/agent/llm"
-	"sunade/internal/syntax"
+	"dodo/internal/agent"
+	"dodo/internal/agent/llm"
+	"dodo/internal/syntax"
 )
 
 // BuildRepoMap generates a token-budgeted Tree-sitter / declaration skeleton

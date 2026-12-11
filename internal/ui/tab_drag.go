@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"sunade/internal/editor"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/text"
 )
 
 type dragKind uint8

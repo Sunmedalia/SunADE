@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"sunade/internal/acp"
-	gitservice "sunade/internal/git"
+	"dodo/internal/acp"
+	gitservice "dodo/internal/git"
 )
 
 // GitInspectTool provides safe, shell-free, read-only Git inspection over workspace.Backend.

@@ -34,7 +34,7 @@ func githubReleaseURL(raw string) bool {
 	return false
 }
 
-// resolveLocalServerBinary finds or prepares a local sunade binary matching
+// resolveLocalServerBinary finds or prepares a local dodo binary matching
 // (remoteOS, remoteArch) for SSH upload when remote download is unavailable.
 func resolveLocalServerBinary(ctx context.Context, opts ConnectOptions, remoteOS, remoteArch string, logf func(string)) (string, error) {
 	// 1. Per-host or global explicit server binary override.
@@ -59,12 +59,12 @@ func resolveLocalServerBinary(ctx context.Context, opts ConnectOptions, remoteOS
 	}
 	if cacheDir == "" {
 		if dir, err := os.UserCacheDir(); err == nil {
-			cacheDir = filepath.Join(dir, "SunADE", "remote-cache")
+			cacheDir = filepath.Join(dir, "Dodo", "remote-cache")
 		}
 	}
 	cachedBin := ""
 	if cacheDir != "" {
-		cachedBin = filepath.Join(cacheDir, opts.ServerBuildID, remoteOS+"_"+remoteArch, "sunade")
+		cachedBin = filepath.Join(cacheDir, opts.ServerBuildID, remoteOS+"_"+remoteArch, "dodo")
 		if st, err := os.Stat(cachedBin); err == nil && st.Mode().IsRegular() && (runtime.GOOS == "windows" || st.Mode()&0111 != 0) {
 			logf("Using cached server binary: " + cachedBin)
 			return cachedBin, nil
@@ -98,9 +98,9 @@ func resolveLocalServerBinary(ctx context.Context, opts ConnectOptions, remoteOS
 
 	// 5. Dev checkout cross-compile fallback when explicitly allowed.
 	if opts.Config.EffectiveSSHAllowDevCrossBuild() && cachedBin != "" {
-		if srcRoot := findSunADESourceRoot(opts.SourceDir); srcRoot != "" {
+		if srcRoot := findDodoSourceRoot(opts.SourceDir); srcRoot != "" {
 			if _, err := exec.LookPath("go"); err == nil {
-				logf(fmt.Sprintf("Cross-compiling SunADE server for %s/%s from %s…", remoteOS, remoteArch, srcRoot))
+				logf(fmt.Sprintf("Cross-compiling Dodo server for %s/%s from %s…", remoteOS, remoteArch, srcRoot))
 				if err := crossBuildServer(ctx, srcRoot, remoteOS, remoteArch, opts.Version, opts.RawBuildID, cachedBin); err == nil {
 					logf("Cross-compiled server binary cached at " + cachedBin)
 					return cachedBin, nil
@@ -111,7 +111,7 @@ func resolveLocalServerBinary(ctx context.Context, opts ConnectOptions, remoteOS
 		}
 	}
 
-	return "", fmt.Errorf("no SunADE server binary available for %s/%s (build %s); set ssh.localServerBinary or publish release v%s", remoteOS, remoteArch, opts.ServerBuildID, opts.Version)
+	return "", fmt.Errorf("no Dodo server binary available for %s/%s (build %s); set ssh.localServerBinary or publish release v%s", remoteOS, remoteArch, opts.ServerBuildID, opts.Version)
 }
 
 func lookupExplicitBinary(raw, version, remoteOS, remoteArch string) (string, bool) {
@@ -127,10 +127,10 @@ func lookupExplicitBinary(raw, version, remoteOS, remoteArch string) (string, bo
 		return "", false
 	}
 	names := []string{
-		fmt.Sprintf("sunade_%s_%s_%s", version, remoteOS, remoteArch),
-		fmt.Sprintf("sunade_%s_%s", remoteOS, remoteArch),
-		filepath.Join(remoteOS+"_"+remoteArch, "sunade"),
-		"sunade",
+		fmt.Sprintf("dodo_%s_%s_%s", version, remoteOS, remoteArch),
+		fmt.Sprintf("dodo_%s_%s", remoteOS, remoteArch),
+		filepath.Join(remoteOS+"_"+remoteArch, "dodo"),
+		"dodo",
 	}
 	for _, n := range names {
 		cand := filepath.Join(p, n)
@@ -153,7 +153,7 @@ func expandUserHome(p string) string {
 }
 
 func downloadReleaseToCache(ctx context.Context, version, remoteOS, remoteArch string, useGHProxy bool, customClient *http.Client, dest string) error {
-	archiveName := fmt.Sprintf("sunade_%s_%s_%s.tar.gz", version, remoteOS, remoteArch)
+	archiveName := fmt.Sprintf("dodo_%s_%s_%s.tar.gz", version, remoteOS, remoteArch)
 	sumsURL := fmt.Sprintf("%s/v%s/SHA256SUMS", releaseBaseURL, version)
 	archiveURL := fmt.Sprintf("%s/v%s/%s", releaseBaseURL, version, archiveName)
 
@@ -173,14 +173,14 @@ func downloadReleaseToCache(ctx context.Context, version, remoteOS, remoteArch s
 	if hex.EncodeToString(actual[:]) != expectedHash {
 		return fmt.Errorf("SHA-256 mismatch for %s", archiveName)
 	}
-	binBytes, err := extractSunADEFromTarGz(archiveData)
+	binBytes, err := extractDodoFromTarGz(archiveData)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".sunade-dl-*")
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".dodo-dl-*")
 	if err != nil {
 		return err
 	}
@@ -214,7 +214,7 @@ func fetchGitHubAsset(ctx context.Context, rawURL string, useGHProxy bool, custo
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "SunADE-Remote-SSH/1")
+	req.Header.Set("User-Agent", "dodo-Remote-SSH/1")
 	client := http.Client{Timeout: 90 * time.Second}
 	if custom != nil {
 		client = *custom
@@ -272,7 +272,7 @@ func parseSHA256Sums(contents, filename string) string {
 	return ""
 }
 
-func extractSunADEFromTarGz(archive []byte) ([]byte, error) {
+func extractDodoFromTarGz(archive []byte) ([]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		return nil, fmt.Errorf("decompress archive: %w", err)
@@ -287,21 +287,21 @@ func extractSunADEFromTarGz(archive []byte) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read tar archive: %w", err)
 		}
-		if hdr.Typeflag == tar.TypeReg && filepath.Base(hdr.Name) == "sunade" {
+		if hdr.Typeflag == tar.TypeReg && filepath.Base(hdr.Name) == "dodo" {
 			data, err := io.ReadAll(io.LimitReader(tr, maxReleaseArchiveBytes+1))
 			if err != nil {
 				return nil, err
 			}
 			if int64(len(data)) > maxReleaseArchiveBytes {
-				return nil, errors.New("extracted sunade binary exceeds size limit")
+				return nil, errors.New("extracted dodo binary exceeds size limit")
 			}
 			return data, nil
 		}
 	}
-	return nil, errors.New("sunade binary not found in archive")
+	return nil, errors.New("dodo binary not found in archive")
 }
 
-func findSunADESourceRoot(hint string) string {
+func findDodoSourceRoot(hint string) string {
 	starts := []string{}
 	if hint != "" {
 		starts = append(starts, hint)
@@ -316,8 +316,8 @@ func findSunADESourceRoot(hint string) string {
 		dir := start
 		for range 6 {
 			gomod := filepath.Join(dir, "go.mod")
-			if data, err := os.ReadFile(gomod); err == nil && strings.Contains(string(data), "module sunade") {
-				if _, err := os.Stat(filepath.Join(dir, "cmd", "sunade", "main.go")); err == nil {
+			if data, err := os.ReadFile(gomod); err == nil && strings.Contains(string(data), "module dodo") {
+				if _, err := os.Stat(filepath.Join(dir, "cmd", "dodo", "main.go")); err == nil {
 					return dir
 				}
 			}
@@ -335,7 +335,7 @@ func crossBuildServer(ctx context.Context, srcRoot, targetOS, targetArch, versio
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".sunade-xbuild-*")
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".dodo-xbuild-*")
 	if err != nil {
 		return err
 	}
@@ -349,7 +349,7 @@ func crossBuildServer(ctx context.Context, srcRoot, targetOS, targetArch, versio
 	}
 	buildCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(buildCtx, "go", "build", "-trimpath", "-ldflags", ldflags, "-o", tmpName, "./cmd/sunade")
+	cmd := exec.CommandContext(buildCtx, "go", "build", "-trimpath", "-ldflags", ldflags, "-o", tmpName, "./cmd/dodo")
 	cmd.Dir = srcRoot
 	cmd.Env = append(os.Environ(), "GOOS="+targetOS, "GOARCH="+targetArch, "CGO_ENABLED=0")
 	var stderr bytes.Buffer

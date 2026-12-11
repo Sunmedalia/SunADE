@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"sunade/internal/workspace"
+	"dodo/internal/workspace"
 )
 
 func TestAuthHelloBackwardCompatibleCapabilities(t *testing.T) {

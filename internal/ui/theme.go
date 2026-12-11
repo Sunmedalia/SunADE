@@ -3,19 +3,19 @@ package ui
 import (
 	"fmt"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/terminal"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/terminal"
 
 	"github.com/gdamore/tcell/v3"
 )
 
 // Surfaces follow the configured background/foreground so custom themes retain
-// the same hierarchy as the default SunBook night workbench.
+// the same hierarchy as dodo's Warm Editorial Craft default workbench.
 type palette struct {
-	border, raised, hover, inset, line, selection   tcell.Color
-	muted, disabled, folder, success, warning, info tcell.Color
-	danger, shadow, onAccent                        tcell.Color
+	border, borderFocus, raised, hover, inset, line, selection tcell.Color
+	muted, disabled, folder, success, warning, info            tcell.Color
+	danger, shadow, onAccent                                   tcell.Color
 }
 
 type resolvedTheme struct {
@@ -44,7 +44,7 @@ func resolveThemeStyle(theme config.Theme, termColors terminal.DefaultColors) re
 			bg = termColors.Background
 		}
 		if lightBackground(bg) {
-			fg, accent, syntax = tcell.GetColor("#24292e"), tcell.GetColor("#0969da"), "github"
+			fg, accent, syntax = tcell.GetColor("#241F1C"), tcell.GetColor("#A84318"), "gruvbox-light"
 		}
 		if termColors.Foreground.Valid() {
 			fg = termColors.Foreground
@@ -52,16 +52,33 @@ func resolveThemeStyle(theme config.Theme, termColors terminal.DefaultColors) re
 	}
 	base := tcell.StyleDefault.Background(bg).Foreground(fg)
 	colors := palette{
-		border: mix(bg, fg, 18), raised: mix(bg, fg, 13), hover: mix(bg, fg, 23),
+		border: mix(bg, fg, 14), borderFocus: accent, raised: mix(bg, fg, 8), hover: mix(bg, fg, 15),
 		inset: mix(bg, tcell.ColorBlack, 18), line: mix(bg, fg, 4),
-		selection: mix(bg, accent, 24), muted: mix(bg, fg, 64), disabled: mix(bg, fg, 36),
-		folder: tcell.GetColor("#8ABEB7"), success: tcell.GetColor("#9BC99A"), warning: tcell.GetColor("#E5C07B"), info: tcell.GetColor("#7AA2F7"), danger: tcell.GetColor("#E79A95"),
-		shadow: mix(bg, tcell.ColorBlack, 40), onAccent: tcell.GetColor("#161E2B"),
+		selection: mix(bg, accent, 22), muted: mix(bg, fg, 58), disabled: mix(bg, fg, 34),
+		folder: tcell.GetColor("#D9A760"), success: tcell.GetColor("#84BA96"), warning: tcell.GetColor("#E5B567"), info: tcell.GetColor("#7BA8C7"), danger: tcell.GetColor("#E06C65"),
+		shadow: mix(bg, tcell.ColorBlack, 42), onAccent: tcell.GetColor("#121110"),
 	}
+	chromeBG := mix(bg, fg, 4)
 	if lightBackground(bg) {
 		colors.inset = mix(bg, fg, 4)
 		colors.folder, colors.success, colors.warning, colors.info, colors.danger = tcell.GetColor("#0969da"), tcell.GetColor("#1a7f37"), tcell.GetColor("#9a6700"), tcell.GetColor("#0969da"), tcell.GetColor("#cf222e")
 		switch theme.Name {
+		case "dodo-paper":
+			colors.border = tcell.GetColor("#D8CFC2")
+			colors.borderFocus = tcell.GetColor("#A84318")
+			colors.raised = tcell.GetColor("#E9E2D6")
+			colors.hover = tcell.GetColor("#DFD6C7")
+			colors.inset = tcell.GetColor("#F1ECE3")
+			colors.muted = tcell.GetColor("#7A7066")
+			colors.disabled = tcell.GetColor("#ACA297")
+			colors.selection = tcell.GetColor("#EFE0D6")
+			colors.folder = tcell.GetColor("#9A6B2F")
+			colors.success = tcell.GetColor("#2E7D54")
+			colors.warning = tcell.GetColor("#A66A14")
+			colors.info = tcell.GetColor("#2B628C")
+			colors.danger = tcell.GetColor("#BA3B34")
+			colors.onAccent = tcell.GetColor("#FAF7F2")
+			chromeBG = tcell.GetColor("#EFEAE0")
 		case "catppuccin-latte":
 			colors.folder, colors.success, colors.warning, colors.info, colors.danger = tcell.GetColor("#0d5f64"), tcell.GetColor("#226217"), tcell.GetColor("#7c4a00"), tcell.GetColor("#174ebc"), tcell.GetColor("#ac0c2e")
 		case "tokyo-night-day":
@@ -75,6 +92,23 @@ func resolveThemeStyle(theme config.Theme, termColors terminal.DefaultColors) re
 		}
 	} else {
 		switch theme.Name {
+		case "dodo":
+			colors.border = tcell.GetColor("#2C2824")
+			colors.borderFocus = tcell.GetColor("#E87A48")
+			colors.raised = tcell.GetColor("#1F1C19")
+			colors.hover = tcell.GetColor("#2B2622")
+			colors.inset = tcell.GetColor("#0D0C0B")
+			colors.line = tcell.GetColor("#1A1816")
+			colors.selection = tcell.GetColor("#34231A")
+			colors.muted = tcell.GetColor("#91887E")
+			colors.disabled = tcell.GetColor("#565049")
+			colors.folder = tcell.GetColor("#D9A760")
+			colors.success = tcell.GetColor("#84BA96")
+			colors.warning = tcell.GetColor("#E5B567")
+			colors.info = tcell.GetColor("#7BA8C7")
+			colors.danger = tcell.GetColor("#E06C65")
+			colors.onAccent = tcell.GetColor("#121110")
+			chromeBG = tcell.GetColor("#181614")
 		case "tokyo-night":
 			colors.folder, colors.success, colors.warning, colors.info, colors.danger = tcell.GetColor("#7dcfff"), tcell.GetColor("#9ece6a"), tcell.GetColor("#e0af68"), tcell.GetColor("#7aa2f7"), tcell.GetColor("#f7768e")
 		case "dracula":
@@ -105,12 +139,12 @@ func resolveThemeStyle(theme config.Theme, termColors terminal.DefaultColors) re
 	}
 	muted := base.Foreground(colors.muted)
 	accentStyle := base.Foreground(accent)
-	chrome := base.Background(mix(bg, fg, 5))
+	chrome := base.Background(chromeBG)
 	selected := base.Background(colors.selection)
 	termPalette := theme.Name == "terminal-default" || (theme.Name == "auto" && !termColors.Background.Valid())
 	if termPalette {
 		base = base.Foreground(tcell.ColorDefault).Background(tcell.ColorDefault)
-		colors.muted, colors.disabled, colors.border = tcell.ColorGray, tcell.ColorGray, tcell.ColorGray
+		colors.muted, colors.disabled, colors.border, colors.borderFocus = tcell.ColorGray, tcell.ColorGray, tcell.ColorGray, tcell.ColorBlue
 		colors.folder, colors.success, colors.warning, colors.info, colors.danger = tcell.ColorBlue, tcell.ColorGreen, tcell.ColorYellow, tcell.ColorBlue, tcell.ColorRed
 		colors.onAccent = tcell.ColorDefault
 		muted = base.Foreground(colors.muted)

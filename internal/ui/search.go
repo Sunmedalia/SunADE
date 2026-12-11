@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"dodo/internal/search"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/search"
-	"sunade/internal/text"
 )
 
 type searchOptions = search.Options

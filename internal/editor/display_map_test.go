@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 func TestWrapLineHandlesASCIIWideCJKAndTabs(t *testing.T) {

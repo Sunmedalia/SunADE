@@ -9,8 +9,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
 )
 
 // CommandRisk classifies shell command blast radius for deterministic approval policy.

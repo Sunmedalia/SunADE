@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
 )
 
 func helperClient(t *testing.T, message func(string)) *Client {
 	t.Helper()
-	t.Setenv("SUNBOOK_LSP_HELPER", "1")
+	t.Setenv("DODO_LSP_HELPER", "1")
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

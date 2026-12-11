@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"sunade/internal/agent/llm"
+	"dodo/internal/agent/llm"
 )
 
 // SessionNodeKind classifies nodes stored in the append-only session tree.
@@ -104,7 +104,7 @@ func defaultSessionBaseDir(baseDir string) string {
 	if err != nil || ucd == "" {
 		ucd = os.TempDir()
 	}
-	return filepath.Join(ucd, "SunADE", "agent-sessions")
+	return filepath.Join(ucd, "Dodo", "agent-sessions")
 }
 
 // SessionExists reports whether a persisted session file exists for sessionID.

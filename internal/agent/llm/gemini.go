@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 const defaultGeminiBaseURL = "https://generativelanguage.googleapis.com/v1beta"

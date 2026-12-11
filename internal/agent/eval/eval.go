@@ -1,5 +1,5 @@
 // Package eval provides a deterministic trajectory-replay and benchmark harness
-// to measure SunBook Native Agent reliability, edit accuracy, KV cache hit rate,
+// to measure Dodo Native Agent reliability, edit accuracy, KV cache hit rate,
 // compaction recovery, and guardrail behavior as measurable engineering artifacts.
 package eval
 
@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"sunade/internal/agent"
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
+	"dodo/internal/agent"
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 )
 
 // Scenario defines one self-contained coding benchmark task.
@@ -110,14 +110,14 @@ func RunSuite(ctx context.Context, scenarios []Scenario) SuiteReport {
 func runScenario(ctx context.Context, sc Scenario) ScenarioResult {
 	start := time.Now()
 	res := ScenarioResult{Name: sc.Name}
-	root, err := os.MkdirTemp("", "sunbook-agent-eval-*")
+	root, err := os.MkdirTemp("", "dodo-agent-eval-*")
 	if err != nil {
 		res.Error = err.Error()
 		return res
 	}
 	defer os.RemoveAll(root)
 
-	stateDir, err := os.MkdirTemp("", "sunbook-agent-eval-state-*")
+	stateDir, err := os.MkdirTemp("", "dodo-agent-eval-state-*")
 	if err != nil {
 		res.Error = err.Error()
 		return res

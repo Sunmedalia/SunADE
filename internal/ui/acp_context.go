@@ -7,11 +7,11 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent/skills"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/acp"
+	"dodo/internal/agent/skills"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 const (

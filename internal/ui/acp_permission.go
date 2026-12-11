@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
+	"dodo/internal/acp"
+	"dodo/internal/review"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
-	"sunade/internal/review"
-	"sunade/internal/text"
 )
 
 // acpPermissionOverlay is a high-priority overlay Layer displaying queued

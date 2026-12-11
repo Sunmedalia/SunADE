@@ -3,8 +3,8 @@ package ui
 import (
 	"time"
 
-	"sunade/internal/editor"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/text"
 )
 
 func (a *App) scheduleMaintenance(d *editor.Document) {

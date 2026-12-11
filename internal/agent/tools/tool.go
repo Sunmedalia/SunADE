@@ -11,9 +11,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/agent/llm"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/agent/llm"
 )
 
 const (
@@ -217,7 +217,7 @@ func AllowedInMode(t Tool, mode string, allowSubagent bool) bool {
 	}
 }
 
-// DefaultRegistry builds the standard SunBook IDE-native ACI toolset.
+// DefaultRegistry builds the standard Dodo IDE-native ACI toolset.
 func DefaultRegistry() *Registry {
 	return NewRegistry(
 		ReadFileTool{},

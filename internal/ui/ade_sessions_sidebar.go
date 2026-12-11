@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"strings"
 
+	"dodo/internal/acp"
+	"dodo/internal/agent/harness"
+	"dodo/internal/config"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
-	"sunade/internal/agent/harness"
-	"sunade/internal/config"
-	"sunade/internal/text"
 )
 
 type adeSessionRowKind uint8
@@ -934,7 +934,7 @@ func (a *App) adeSessionsForkSelected() {
 	}
 	if row.Kind != adeSessionRowNativeHistory || row.NativeSum == nil {
 		if row.Kind == adeSessionRowACPHistory {
-			a.notify("Fork is currently supported for SunADE Native sessions")
+			a.notify("Fork is currently supported for Dodo Native sessions")
 		}
 		return
 	}
@@ -1072,7 +1072,7 @@ func (a *App) adeSessionsDeleteSelected() {
 			Items: []item{
 				{
 					Label:  "Delete local record",
-					Detail: "Removes SunADE's locally saved transcript snapshot",
+					Detail: "Removes Dodo's locally saved transcript snapshot",
 					Action: func() {
 						if err := acp.DeleteSessionRecord(histDir, wsKey, rec.AgentID, rec.SessionID); err != nil {
 							a.notify("Delete failed: " + err.Error())

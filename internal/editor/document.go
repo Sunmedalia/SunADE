@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 var nextViewID atomic.Uint64

@@ -14,19 +14,19 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/remote/server"
-	"sunade/internal/workspace"
+	"dodo/internal/remote/server"
+	"dodo/internal/workspace"
 )
 
 func TestRemoteFormatHelperProcess(t *testing.T) {
-	if os.Getenv("SUNBOOK_REMOTE_FMT_HELPER") != "sleep_mark" {
+	if os.Getenv("DODO_REMOTE_FMT_HELPER") != "sleep_mark" {
 		return
 	}
-	if started := os.Getenv("SUNBOOK_REMOTE_FMT_STARTED"); started != "" {
+	if started := os.Getenv("DODO_REMOTE_FMT_STARTED"); started != "" {
 		_ = os.WriteFile(started, []byte(strconv.Itoa(os.Getpid())), 0o644)
 	}
 	time.Sleep(10 * time.Second)
-	if finished := os.Getenv("SUNBOOK_REMOTE_FMT_FINISHED"); finished != "" {
+	if finished := os.Getenv("DODO_REMOTE_FMT_FINISHED"); finished != "" {
 		_ = os.WriteFile(finished, []byte("finished"), 0o644)
 	}
 	os.Exit(0)
@@ -87,7 +87,7 @@ func TestRemoteFormatExternalEndToEndCancelKillsServerSubprocess(t *testing.T) {
 			Content:    "x = 1\n",
 			Command:    exe,
 			Args:       []string{"-test.run=^TestRemoteFormatHelperProcess$"},
-			Env:        map[string]string{"SUNBOOK_REMOTE_FMT_HELPER": "sleep_mark", "SUNBOOK_REMOTE_FMT_STARTED": startedFile, "SUNBOOK_REMOTE_FMT_FINISHED": finishedFile},
+			Env:        map[string]string{"DODO_REMOTE_FMT_HELPER": "sleep_mark", "DODO_REMOTE_FMT_STARTED": startedFile, "DODO_REMOTE_FMT_FINISHED": finishedFile},
 			TimeoutSec: 10,
 		})
 		done <- runErr
@@ -141,7 +141,7 @@ func TestRemoteFormatExternalEndToEndCancelKillsServerSubprocess(t *testing.T) {
 		Root:     workDir,
 		Filename: filepath.Join(workDir, "a.py"),
 		Content:  "x = 1\n",
-		Command:  "definitely-missing-sunade-fmt-xyz",
+		Command:  "definitely-missing-dodo-fmt-xyz",
 	})
 	if err != nil || !res.NotFound {
 		t.Fatalf("follow-up FormatExternal after cancel failed: (%+v, %v)", res, err)

@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/workspace"
 )
 
 const (
@@ -30,7 +30,7 @@ const (
 // MCPServerStatus captures the live connection state and capabilities of one MCP server.
 type MCPServerStatus struct {
 	ID                   string
-	Source               string // "global" | "workspace:.sunade/mcp.json" | "workspace:.sunbook/mcp.json" | "workspace:.mcp.json"
+	Source               string // "global" | "workspace:.dodo/mcp.json" | "workspace:.dodo/mcp.json" | "workspace:.mcp.json"
 	BindingScope         string // canonical workspace identity for workspace-declared servers
 	Config               config.MCPServerConfig
 	State                string
@@ -143,8 +143,8 @@ func NewMCPManager(reg *Registry, secretEnvNames []string, onChange func([]MCPSe
 	}
 }
 
-// DiscoverWorkspaceMCP reads project-level .mcp.json, .sunbook/mcp.json, and .sunade/mcp.json (in order,
-// with .sunade/mcp.json taking highest precedence). Callers must ONLY invoke this for trusted workspaces.
+// DiscoverWorkspaceMCP reads project-level .mcp.json, .dodo/mcp.json, and .dodo/mcp.json (in order,
+// with .dodo/mcp.json taking highest precedence). Callers must ONLY invoke this for trusted workspaces.
 func DiscoverWorkspaceMCP(ctx context.Context, backend workspace.Backend, root string, isRemote bool) []config.DiscoveredMCPServer {
 	if strings.TrimSpace(root) == "" {
 		return nil
@@ -175,7 +175,7 @@ func DiscoverWorkspaceMCP(ctx context.Context, backend workspace.Backend, root s
 
 	scope := canonicalWorkspaceMCPScope(backend, root, isRemote)
 	var batches [][]config.DiscoveredMCPServer
-	for _, rel := range []string{".mcp.json", ".sunbook/mcp.json", ".sunade/mcp.json"} {
+	for _, rel := range []string{".mcp.json", ".dodo/mcp.json"} {
 		data, ok := readRel(rel)
 		if !ok {
 			continue

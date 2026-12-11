@@ -39,11 +39,11 @@ func TestBuildVersionSYSOAndDeterministicOutput(t *testing.T) {
 			if !bytes.Contains(b1, utf16Null("VS_VERSION_INFO")) {
 				t.Fatal("missing VS_VERSION_INFO signature")
 			}
-			if !bytes.Contains(b1, utf16Null("SunADE")) {
-				t.Fatal("missing ProductName SunADE")
+			if !bytes.Contains(b1, utf16Null("Dodo")) {
+				t.Fatal("missing ProductName Dodo")
 			}
-			if !bytes.Contains(b1, utf16Null("sunade.exe")) {
-				t.Fatal("missing OriginalFilename sunade.exe")
+			if !bytes.Contains(b1, utf16Null("dodo.exe")) {
+				t.Fatal("missing OriginalFilename dodo.exe")
 			}
 			if !bytes.Contains(b1, utf16Null("0.5.5.0")) {
 				t.Fatal("missing FileVersion 0.5.5.0")

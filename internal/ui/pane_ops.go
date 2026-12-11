@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"sunade/internal/editor"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/text"
 )
 
 func (a *App) docOpenPaneCount(d *editor.Document) int {

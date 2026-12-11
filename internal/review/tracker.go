@@ -17,9 +17,9 @@ type selfWriteEntry struct {
 	expiresAt time.Time
 }
 
-// SelfWriteTracker records recent writes performed by SunBook itself (user Ctrl+S,
+// SelfWriteTracker records recent writes performed by Dodo itself (user Ctrl+S,
 // workspace replace, review reject auto-save) so fsnotify callbacks do not
-// misclassify SunBook's own saves as external AI agent edits.
+// misclassify Dodo's own saves as external AI agent edits.
 type SelfWriteTracker struct {
 	mu      sync.Mutex
 	ttl     time.Duration
@@ -36,7 +36,7 @@ func NewSelfWriteTracker(ttl time.Duration) *SelfWriteTracker {
 	}
 }
 
-// Record registers that SunBook just wrote content to path.
+// Record registers that Dodo just wrote content to path.
 func (t *SelfWriteTracker) Record(path string, content []byte) {
 	if t == nil || path == "" {
 		return
@@ -44,7 +44,7 @@ func (t *SelfWriteTracker) Record(path string, content []byte) {
 	t.RecordHash(path, sha256.Sum256(content))
 }
 
-// RecordHash registers a precomputed SHA-256 content hash written by SunBook.
+// RecordHash registers a precomputed SHA-256 content hash written by Dodo.
 func (t *SelfWriteTracker) RecordHash(path string, hash [32]byte) {
 	if t == nil || path == "" {
 		return
@@ -63,7 +63,7 @@ func (t *SelfWriteTracker) RecordHash(path string, hash [32]byte) {
 }
 
 // RecordPathWindow registers a short path-level self-write window for external
-// SunBook operations (such as git apply --reverse hunk discard) whose final
+// Dodo operations (such as git apply --reverse hunk discard) whose final
 // post-write bytes are not known in advance.
 func (t *SelfWriteTracker) RecordPathWindow(path string, window time.Duration) {
 	if t == nil || path == "" {
@@ -85,7 +85,7 @@ func (t *SelfWriteTracker) RecordPathWindow(path string, window time.Duration) {
 	t.mu.Unlock()
 }
 
-// IsSelfWrite reports whether diskHash at path matches a non-expired SunBook write.
+// IsSelfWrite reports whether diskHash at path matches a non-expired Dodo write.
 func (t *SelfWriteTracker) IsSelfWrite(path string, diskHash [32]byte) bool {
 	if t == nil || path == "" {
 		return false
@@ -101,7 +101,7 @@ func (t *SelfWriteTracker) IsSelfWrite(path string, diskHash [32]byte) bool {
 	return e.anyHash || e.hash == diskHash
 }
 
-// HasRecentWrite reports whether SunBook wrote to path within TTL (fast path before hashing).
+// HasRecentWrite reports whether Dodo wrote to path within TTL (fast path before hashing).
 func (t *SelfWriteTracker) HasRecentWrite(path string) bool {
 	if t == nil || path == "" {
 		return false

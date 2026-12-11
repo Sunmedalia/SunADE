@@ -13,8 +13,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"sunade/internal/remote/protocol"
-	"sunade/internal/workspace"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/workspace"
 )
 
 const (

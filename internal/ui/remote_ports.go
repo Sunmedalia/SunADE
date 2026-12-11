@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/clipboard"
-	"sunade/internal/config"
-	"sunade/internal/workspace"
+	"dodo/internal/clipboard"
+	"dodo/internal/config"
+	"dodo/internal/workspace"
 )
 
 const (
@@ -499,7 +499,7 @@ func (a *App) openPortsManagerModal() {
 	} else {
 		items = append(items, item{
 			Label:  "Remote Port Auto-Detection Unavailable",
-			Detail: "Update remote sunade-server for automatic port detection (manual forwarding still works)",
+			Detail: "Update remote dodo-server for automatic port detection (manual forwarding still works)",
 		})
 	}
 

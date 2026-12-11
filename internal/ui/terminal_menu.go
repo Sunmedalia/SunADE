@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 // The session list belongs to its header button, rather than the modal layer.

@@ -29,7 +29,7 @@ func TestReleaseSignPubkeySignAndVerifyRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	sumsPath := filepath.Join(dir, "SHA256SUMS")
 	sigPath := filepath.Join(dir, "SHA256SUMS.sig")
-	content := strings.Repeat("a", 64) + "  sunade_0.5.6_linux_amd64.tar.gz\n"
+	content := strings.Repeat("a", 64) + "  dodo_0.5.6_linux_amd64.tar.gz\n"
 	if err := os.WriteFile(sumsPath, []byte(content), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestReleaseSignCoSignProducesMultiSignatureFile(t *testing.T) {
 	dir := t.TempDir()
 	sumsPath := filepath.Join(dir, "SHA256SUMS")
 	sigPath := filepath.Join(dir, "SHA256SUMS.sig")
-	content := strings.Repeat("b", 64) + "  sunade_0.5.9_linux_amd64.tar.gz\n"
+	content := strings.Repeat("b", 64) + "  dodo_0.5.9_linux_amd64.tar.gz\n"
 	if err := os.WriteFile(sumsPath, []byte(content), 0644); err != nil {
 		t.Fatal(err)
 	}

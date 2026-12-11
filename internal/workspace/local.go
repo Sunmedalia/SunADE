@@ -17,16 +17,16 @@ import (
 	"sync"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
-	"sunade/internal/lsp"
-	"sunade/internal/search"
-	"sunade/internal/sysmetrics"
-	"sunade/internal/terminal"
-	"sunade/internal/toolmgr"
-	"sunade/internal/toolpath"
+	"dodo/internal/acp"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
+	"dodo/internal/lsp"
+	"dodo/internal/search"
+	"dodo/internal/sysmetrics"
+	"dodo/internal/terminal"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
 )
 
 // ErrFileReplaced indicates a guarded file operation failed because the target
@@ -34,7 +34,7 @@ import (
 var ErrFileReplaced = errors.New("file changed on disk; try again")
 
 // ErrUnsupported indicates a backend capability is not supported by the target
-// host (for example, an older remote sunbook-server daemon).
+// host (for example, an older remote dodo-server daemon).
 var ErrUnsupported = errors.New("operation unsupported by workspace backend")
 
 // LocalBackend executes all workspace operations directly on the local OS.
@@ -566,7 +566,7 @@ func WriteFileAtomic(path string, content []byte, mode os.FileMode) error {
 	if mode == 0 {
 		mode = 0644
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".sunbook-replace-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".dodo-replace-*")
 	if err != nil {
 		return err
 	}

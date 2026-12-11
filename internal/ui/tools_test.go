@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"sunade/internal/config"
-	"sunade/internal/toolmgr"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 )
 
 func TestMissingLSPNotificationAndHotReloadExtraPathsRetry(t *testing.T) {
@@ -46,7 +46,7 @@ func TestMissingLSPNotificationAndHotReloadExtraPathsRetry(t *testing.T) {
 	}
 
 	// Place a stub basedpyright-langserver (fallback) into a custom extraPaths dir
-	// and hot-reload config.json; SunBook should clear serverMissing and attempt start.
+	// and hot-reload config.json; Dodo should clear serverMissing and attempt start.
 	extraDir := filepath.Join(t.TempDir(), "custom-bin")
 	if err := os.MkdirAll(extraDir, 0755); err != nil {
 		t.Fatal(err)

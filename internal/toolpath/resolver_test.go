@@ -294,7 +294,7 @@ func TestFirstLaunchEnvPATHIncludesProbedRuntimeOnColdCache(t *testing.T) {
 	}
 	// Symlink a real binary (/bin/sh) as the probed runtime so #!/usr/bin/env works
 	// on both macOS and Linux (macOS disallows nested script shebangs).
-	runtimeName := "sunbook-test-probed-rt"
+	runtimeName := "dodo-test-probed-rt"
 	if err := os.Symlink("/bin/sh", filepath.Join(probedDir, runtimeName)); err != nil {
 		t.Fatal(err)
 	}
@@ -623,7 +623,7 @@ func TestValidateBatchExecForOS(t *testing.T) {
 	if err := ValidateBatchExecForOS("windows", `C:\Users\alice\AppData\Roaming\npm\prettier.cmd`, []string{"--stdin-filepath", `C:\Users\me\proj (1)\Foo (copy).ts`}); err != nil {
 		t.Fatalf("expected parenthesized formatter filepath to pass, got %v", err)
 	}
-	if err := ValidateBatchExecForOS("windows", `C:\tools\jdtls\bin\jdtls.bat`, []string{"-data", `C:\Users\My Name\AppData\Local\SunBook\lsp\jdtls\abc123`, "--jvm-arg=-Xmx2G"}); err != nil {
+	if err := ValidateBatchExecForOS("windows", `C:\tools\jdtls\bin\jdtls.bat`, []string{"-data", `C:\Users\My Name\AppData\Local\Dodo\lsp\jdtls\abc123`, "--jvm-arg=-Xmx2G"}); err != nil {
 		t.Fatalf("expected safe jdtls .bat args to pass, got %v", err)
 	}
 	// Native .exe is unaffected even when args contain cmd metacharacters.

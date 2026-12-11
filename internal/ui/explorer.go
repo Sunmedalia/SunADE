@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
+	"dodo/internal/search"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/search"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
 )
 
 // File indexing is lazy and independent of expanded directories. Filtering must

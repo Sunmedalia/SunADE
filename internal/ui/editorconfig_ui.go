@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/text"
 )
 
 const maxEditorConfigBytes = 64 * 1024

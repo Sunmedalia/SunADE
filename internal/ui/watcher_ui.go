@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
-	"sunade/internal/lsp"
-	"sunade/internal/workspace"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
+	"dodo/internal/lsp"
+	"dodo/internal/workspace"
 )
 
 const (
@@ -222,10 +222,10 @@ func (a *App) syncWatchDirs() {
 		}
 	}
 
-	// Tier 3: workspace root, .sunbook config directory (if present), and expanded Explorer directories.
+	// Tier 3: workspace root, .dodo config directory (if present), and expanded Explorer directories.
 	addDir(a.root)
 	if a.root != "" {
-		addDir(filepath.Join(a.root, ".sunbook"))
+		addDir(filepath.Join(a.root, ".dodo"))
 	}
 	if len(a.expanded) > 0 {
 		expDirs := make([]string, 0, len(a.expanded))
@@ -305,11 +305,11 @@ func (a *App) syncRemoteWatchDirs() {
 		}
 	}
 
-	// Tier 3 (Remote): workspace root, .sunbook config directory, and expanded Explorer directories.
+	// Tier 3 (Remote): workspace root, .dodo config directory, and expanded Explorer directories.
 	dirs := make([]string, 0, 2+len(a.expanded))
 	if rootClean != "" {
 		dirs = append(dirs, rootClean)
-		dirs = append(dirs, cleanWatchPath(a.pathJoin(rootClean, ".sunbook"), posix))
+		dirs = append(dirs, cleanWatchPath(a.pathJoin(rootClean, ".dodo"), posix))
 	}
 	if len(a.expanded) > 0 {
 		expDirs := make([]string, 0, len(a.expanded))
@@ -413,36 +413,26 @@ func (a *App) handleWatchBatch(batch workspace.WatchBatch) {
 	}
 
 	var (
-		wsRootMCP         string
-		wsRootMCPCanon    string
-		wsSunadeDir       string
-		wsSunadeDirCanon  string
-		wsSunadeMCP       string
-		wsSunadeMCPCanon  string
-		wsSunbookDir      string
-		wsSunbookDirCanon string
-		wsSunbookMCP      string
-		wsSunbookMCPCanon string
+		wsRootMCP      string
+		wsRootMCPCanon string
+		wsDodoDir      string
+		wsDodoDirCanon string
+		wsDodoMCP      string
+		wsDodoMCPCanon string
 	)
 	if rootClean != "" {
 		if posix {
 			wsRootMCP = stdpath.Join(rootClean, ".mcp.json")
-			wsSunadeDir = stdpath.Join(rootClean, ".sunade")
-			wsSunadeMCP = stdpath.Join(wsSunadeDir, "mcp.json")
-			wsSunbookDir = stdpath.Join(rootClean, ".sunbook")
-			wsSunbookMCP = stdpath.Join(wsSunbookDir, "mcp.json")
+			wsDodoDir = stdpath.Join(rootClean, ".dodo")
+			wsDodoMCP = stdpath.Join(wsDodoDir, "mcp.json")
 		} else {
 			wsRootMCP = filepath.Join(rootClean, ".mcp.json")
-			wsSunadeDir = filepath.Join(rootClean, ".sunade")
-			wsSunadeMCP = filepath.Join(wsSunadeDir, "mcp.json")
-			wsSunbookDir = filepath.Join(rootClean, ".sunbook")
-			wsSunbookMCP = filepath.Join(wsSunbookDir, "mcp.json")
+			wsDodoDir = filepath.Join(rootClean, ".dodo")
+			wsDodoMCP = filepath.Join(wsDodoDir, "mcp.json")
 			if !remote {
 				wsRootMCPCanon = canonicalFSPath(wsRootMCP)
-				wsSunadeDirCanon = canonicalFSPath(wsSunadeDir)
-				wsSunadeMCPCanon = canonicalFSPath(wsSunadeMCP)
-				wsSunbookDirCanon = canonicalFSPath(wsSunbookDir)
-				wsSunbookMCPCanon = canonicalFSPath(wsSunbookMCP)
+				wsDodoDirCanon = canonicalFSPath(wsDodoDir)
+				wsDodoMCPCanon = canonicalFSPath(wsDodoMCP)
 			}
 		}
 	}
@@ -504,11 +494,9 @@ func (a *App) handleWatchBatch(batch workspace.WatchBatch) {
 		}
 		if ev.Op&(workspace.WatchCreate|workspace.WatchWrite|workspace.WatchRemove|workspace.WatchRename) != 0 {
 			if matchesWatchTarget(clean, canon, wsRootMCP, wsRootMCPCanon) ||
-				matchesWatchTarget(clean, canon, wsSunadeMCP, wsSunadeMCPCanon) ||
-				matchesWatchTarget(clean, canon, wsSunbookMCP, wsSunbookMCPCanon) {
+				matchesWatchTarget(clean, canon, wsDodoMCP, wsDodoMCPCanon) {
 				refreshWorkspaceMCP = true
-			} else if matchesWatchTarget(clean, canon, wsSunadeDir, wsSunadeDirCanon) ||
-				matchesWatchTarget(clean, canon, wsSunbookDir, wsSunbookDirCanon) {
+			} else if matchesWatchTarget(clean, canon, wsDodoDir, wsDodoDirCanon) {
 				refreshWorkspaceMCP = true
 				resyncWatchDirs = true
 			}

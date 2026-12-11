@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/tools"
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/tools"
 )
 
 type replayStep struct {

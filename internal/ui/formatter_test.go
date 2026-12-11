@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 )
 
 func TestUIFormatterHelperProcess(t *testing.T) {
-	mode := os.Getenv("SUNBOOK_UI_FMT_HELPER")
+	mode := os.Getenv("DODO_UI_FMT_HELPER")
 	if mode == "" {
 		return
 	}
@@ -33,7 +33,7 @@ func TestUIFormatterHelperProcess(t *testing.T) {
 		_, _ = fmt.Fprintln(os.Stderr, "syntax boom")
 		os.Exit(1)
 	case "spy":
-		if marker := os.Getenv("SUNBOOK_UI_FMT_MARKER"); marker != "" {
+		if marker := os.Getenv("DODO_UI_FMT_MARKER"); marker != "" {
 			_ = os.WriteFile(marker, []byte("ran"), 0o644)
 		}
 		_, _ = io.WriteString(os.Stdout, strings.ToUpper(string(in)))
@@ -47,7 +47,7 @@ func helperFormatterConfig(t *testing.T, mode string, extraEnv map[string]string
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"SUNBOOK_UI_FMT_HELPER": mode}
+	env := map[string]string{"DODO_UI_FMT_HELPER": mode}
 	for k, v := range extraEnv {
 		env[k] = v
 	}
@@ -73,7 +73,7 @@ func TestExternalFormatterFirstAvailableChainConditionAndErrorNoFallback(t *test
 	}
 
 	// 1. first_available skips missing formatter #1 and runs formatter #2.
-	a.cfg.Formatters["missing_one"] = config.FormatterConfig{Command: "no-such-sunbook-fmt-xyz"}
+	a.cfg.Formatters["missing_one"] = config.FormatterConfig{Command: "no-such-dodo-fmt-xyz"}
 	a.cfg.Formatters["upper"] = upperCfg
 	a.cfg.Formatters["suffix"] = suffixCfg
 	a.cfg.Formatters["fail"] = failCfg
@@ -143,7 +143,7 @@ func TestExternalFormatterWorkspaceTrustGateAndLSPFallback(t *testing.T) {
 	if err := a.open(file); err != nil {
 		t.Fatal(err)
 	}
-	a.cfg.Formatters["spy"] = helperFormatterConfig(t, "spy", map[string]string{"SUNBOOK_UI_FMT_MARKER": marker})
+	a.cfg.Formatters["spy"] = helperFormatterConfig(t, "spy", map[string]string{"DODO_UI_FMT_MARKER": marker})
 	a.cfg.FormatByLang["python"] = config.FormatRule{
 		Formatters:  []string{"spy"},
 		Mode:        "first_available",
@@ -159,7 +159,7 @@ func TestExternalFormatterWorkspaceTrustGateAndLSPFallback(t *testing.T) {
 
 	// Re-trust workspace and verify missing external formatter falls back to LSP when lspFallback=fallback.
 	a.setReadOnly(false)
-	a.cfg.Formatters["missing"] = config.FormatterConfig{Command: "missing-sunbook-fmt-xyz"}
+	a.cfg.Formatters["missing"] = config.FormatterConfig{Command: "missing-dodo-fmt-xyz"}
 	a.cfg.FormatByLang["python"] = config.FormatRule{
 		Formatters:  []string{"missing"},
 		Mode:        "first_available",

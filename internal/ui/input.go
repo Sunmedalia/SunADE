@@ -6,10 +6,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"dodo/internal/editor"
+	"dodo/internal/text"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	"sunade/internal/text"
 )
 
 var zeroTime time.Time
@@ -155,10 +155,49 @@ func (a *App) key(e *tcell.EventKey) {
 		a.execute(id)
 		return
 	}
+	// tmux-style Ctrl+Space prefix chord handling across all panes (including Terminal & Agent).
+	if a.prefix == "ctrl+space" {
+		p := a.prefix
+		a.prefix = ""
+		if a.handleMuxPrefixChord(p, name) {
+			return
+		}
+		if name == "escape" {
+			return
+		}
+	}
+	if name == "ctrl+space" && a.focus != "editor" {
+		a.prefix = "ctrl+space"
+		a.notify("Ctrl+Space … (h/j/k/l nav · v/s split · z zoom · c tab · x close · b drawer)")
+		return
+	}
 	if a.inADEMode() {
-		if id := a.bindings[name]; id == "ade.cycleLayout" ||
-			id == "ade.switchLane1" || id == "ade.switchLane2" || id == "ade.switchLane3" ||
-			id == "ade.switchLane4" || id == "ade.switchLane5" || id == "ade.switchLane6" {
+		// Outside editor focus, Alt+h/left/right/up/down, Alt+Shift+h, and Alt+z
+		// drive mux navigation, resize, and zoom directly without clashing with
+		// editor LSP Hover / Signature Help / Word Wrap / Move Lines bindings.
+		if a.focus != "editor" {
+			switch name {
+			case "alt+h", "alt+left":
+				a.navigateMuxDir(muxDirLeft)
+				return
+			case "alt+right":
+				a.navigateMuxDir(muxDirRight)
+				return
+			case "alt+up":
+				a.navigateMuxDir(muxDirUp)
+				return
+			case "alt+down":
+				a.navigateMuxDir(muxDirDown)
+				return
+			case "alt+shift+h":
+				a.muxResizeDir(muxDirLeft)
+				return
+			case "alt+z":
+				a.toggleMuxZoom()
+				return
+			}
+		}
+		if id := a.bindings[name]; isMuxGlobalCommand(id) {
 			a.execute(id)
 			return
 		}
@@ -673,31 +712,49 @@ func (a *App) typeInput(s string) {
 }
 func (a *App) cycleFocus() {
 	if a.inADEMode() {
-		if a.focus == "acpInput" || a.focus == "acp" {
-			if a.ade.stageOpen {
-				a.focusADEStage()
-				return
-			}
-			if a.sidebar && a.sideRect.W > 0 {
-				a.focusSidebar()
-				return
-			}
-			a.focus = "acpInput"
-			return
-		}
-		if sidebarFocus(a.focus) {
-			a.focus = "acpInput"
-			return
-		}
-		// Currently inside Right Context Stage -> Sidebar (if visible) -> acpInput.
 		if a.focus == "agentReviewEdit" {
 			a.exitReviewInlineEdit()
+		}
+		ws := a.activeMuxWorkspace()
+		if sidebarFocus(a.focus) {
+			if ap := a.activeMuxPane(); ap != nil {
+				a.focusMuxPane(ap)
+			} else {
+				a.focus = "acpInput"
+			}
+			return
+		}
+		if ws != nil {
+			leaves := ws.leaves()
+			if len(leaves) > 1 {
+				cur := 0
+				for i, p := range leaves {
+					if p.ID == ws.ActivePaneID {
+						cur = i
+						break
+					}
+				}
+				if cur+1 < len(leaves) {
+					a.focusMuxPane(leaves[cur+1])
+					return
+				}
+				if a.sidebar && a.sideRect.W > 0 {
+					a.focusSidebar()
+					return
+				}
+				a.focusMuxPane(leaves[0])
+				return
+			}
 		}
 		if a.sidebar && a.sideRect.W > 0 {
 			a.focusSidebar()
 			return
 		}
-		a.focus = "acpInput"
+		if ap := a.activeMuxPane(); ap != nil {
+			a.focusMuxPane(ap)
+		} else {
+			a.focus = "acpInput"
+		}
 		a.syncTerminalFocus()
 		return
 	}
@@ -1287,6 +1344,9 @@ func (a *App) mouse(e *tcell.EventMouse) {
 	if a.drag == "terminalMenu" || a.drag == "pluginPopover" || a.drag == "acpDropdown" {
 		if !press {
 			a.drag = ""
+			if a.mux != nil {
+				a.mux.DragDivider = nil
+			}
 		}
 		return
 	}
@@ -1323,6 +1383,9 @@ func (a *App) mouse(e *tcell.EventMouse) {
 				a.hoverHint = hb.Hint
 				if fresh {
 					a.drag = ""
+					if a.mux != nil {
+						a.mux.DragDivider = nil
+					}
 					a.executePaneAction(hb.PaneID, hb.ID)
 					return
 				}
@@ -1331,6 +1394,9 @@ func (a *App) mouse(e *tcell.EventMouse) {
 				a.hoverHint = hb.Hint
 				if fresh {
 					a.drag = ""
+					if a.mux != nil {
+						a.mux.DragDivider = nil
+					}
 					if !hb.Disabled && a.buttonEnabled(hb.ID) {
 						if hb.PaneID != 0 {
 							if p := a.findPane(hb.PaneID); p != nil {
@@ -1390,6 +1456,9 @@ func (a *App) mouse(e *tcell.EventMouse) {
 		}
 		endedTermTab := a.termSelectDrag.tab
 		a.drag = ""
+		if a.mux != nil {
+			a.mux.DragDivider = nil
+		}
 		a.dragDivider = nil
 		a.clearTerminalSelectDrag()
 		switch endedDrag {
@@ -1416,6 +1485,8 @@ func (a *App) mouse(e *tcell.EventMouse) {
 		switch a.drag {
 		case "sidebar":
 			a.sidebarWidth = max(20, x-a.sideRect.X)
+		case "muxDivider":
+			a.dragMuxDivider(x, y)
 		case "acpDivider":
 			a.dragACPDivider(x)
 		case "adeStageDivider":
@@ -1458,9 +1529,11 @@ func (a *App) mouse(e *tcell.EventMouse) {
 		}
 		return
 	}
-	// Hover feedback for split dividers.
+	// Hover feedback for split dividers & mux chrome.
 	if !press && a.inADEMode() {
-		_ = a.adeHover(x, y)
+		if !a.muxHover(x, y) {
+			_ = a.adeHover(x, y)
+		}
 	}
 	if !press && !a.comparing() {
 		if div := a.dividerAt(x, y); div != nil {
@@ -1530,6 +1603,9 @@ func (a *App) mouse(e *tcell.EventMouse) {
 			return
 		}
 	}
+	if a.muxMouse(x, y, wheel, press, fresh, e.Modifiers()) {
+		return
+	}
 	if a.adeMouse(x, y, wheel, press, fresh) {
 		return
 	}
@@ -1544,7 +1620,7 @@ func (a *App) mouse(e *tcell.EventMouse) {
 		if hb, ok := a.hitboxes.HitTop(x, y, func(h Hitbox) bool { return h.Kind == hitPaneTab }); ok {
 			tab := paneTabHit{rect: hb.Rect, PaneID: hb.PaneID, Doc: hb.Doc, Special: hb.ID}
 			if tab.Special == "settings" {
-				a.hoverHint = "Settings · Manage SunADE preferences (click × or Ctrl+W to close)"
+				a.hoverHint = "Settings · Manage Dodo preferences (click × or Ctrl+W to close)"
 				if !fresh {
 					return
 				}

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
+	"dodo/internal/config"
+	"dodo/internal/editor"
 )
 
 func canonicalFolderPath(path string) string {
@@ -225,7 +225,7 @@ func (a *App) updateWindowTitle() {
 	if a.screen == nil {
 		return
 	}
-	prefix := "SunADE"
+	prefix := "Dodo"
 	title := prefix + " — " + a.pathBase(a.root)
 	if t := a.workspace().Target(); t.IsRemote {
 		title += " [SSH: " + t.Authority() + "]"

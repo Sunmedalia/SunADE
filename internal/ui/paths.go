@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"strings"
 
-	"sunade/internal/lsp"
-	"sunade/internal/workspace"
+	"dodo/internal/lsp"
+	"dodo/internal/workspace"
 )
 
 func (a *App) workspaceOS() string {

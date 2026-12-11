@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	gitservice "dodo/internal/git"
 	"github.com/gdamore/tcell/v3"
-	gitservice "sunade/internal/git"
 )
 
 func logRowPoint(t *testing.T, a *App, kind, path string) (int, int, int) {

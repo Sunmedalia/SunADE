@@ -210,9 +210,9 @@ func StartWithOptions(opts StartOptions) (*Session, error) {
 		}
 		env = append(env, v)
 	}
-	env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=SunBook")
+	env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=Dodo")
 	if !hasPiOSC52 {
-		// SunBook intercepts child OSC 52 writes and syncs them to the active
+		// Dodo intercepts child OSC 52 writes and syncs them to the active
 		// local/host clipboard (including daemon and web-terminal sessions).
 		env = append(env, "PI_CLIPBOARD_OSC52=1")
 	}
@@ -795,7 +795,7 @@ func (s *Session) Blur() {
 }
 
 // SetDefaultColors updates the VT emulator's default foreground and background
-// colors so OSC 10/11 queries from child TUIs match the active SunBook theme.
+// colors so OSC 10/11 queries from child TUIs match the active Dodo theme.
 func (s *Session) SetDefaultColors(fg, bg color.Color) {
 	if s == nil || s.VT == nil {
 		return

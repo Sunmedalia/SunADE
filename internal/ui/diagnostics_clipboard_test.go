@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/clipboard"
+	"dodo/internal/config"
+	"dodo/internal/lsp"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/tty"
-	"sunade/internal/clipboard"
-	"sunade/internal/config"
-	"sunade/internal/lsp"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
 )
 
 type osc52Screen struct {

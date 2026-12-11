@@ -8,10 +8,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 const (

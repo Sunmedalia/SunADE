@@ -15,19 +15,19 @@ import (
 	"syscall"
 	"time"
 
+	"dodo/internal/agent/llm"
+	"dodo/internal/clipboard"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/review"
+	"dodo/internal/syntax"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 	"github.com/gdamore/tcell/v3"
 	"github.com/odvcencio/gotreesitter"
-	"sunade/internal/agent/llm"
-	"sunade/internal/clipboard"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/review"
-	"sunade/internal/syntax"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
 )
 
 type rect struct{ X, Y, W, H int }
@@ -139,6 +139,7 @@ type App struct {
 	acp                                        *acpState
 	adeMux                                     *adeMuxState
 	ade                                        *adeState
+	mux                                        *muxManager
 	nativeProviderFactory                      func(id string, cfg config.LLMProviderConfig, apiKey, proxyURL string) (llm.Provider, error)
 	nativeModelsFetcher                        func(ctx context.Context, providerID string, cfg config.LLMProviderConfig, apiKey, proxyURL string) ([]llm.RemoteModel, error)
 	fetchedNativeModels                        map[string][]llm.RemoteModel
@@ -529,7 +530,7 @@ func (a *App) Run() error {
 		case <-reloadConfigCh:
 			a.reloadConfigFromDisk(true, true)
 		case <-shutdownCh:
-			a.shutdownFromDaemon("SunADE daemon stopped")
+			a.shutdownFromDaemon("Dodo daemon stopped")
 		case <-clientDisc:
 			a.detachClient("disconnect", "", 0, true)
 		case batch, ok := <-watchCh:
@@ -546,7 +547,7 @@ func (a *App) Run() error {
 			}
 		case <-sigs:
 			if a.daemon != nil {
-				a.shutdownFromDaemon("SunADE daemon stopped")
+				a.shutdownFromDaemon("Dodo daemon stopped")
 			} else {
 				a.confirmExit()
 			}
@@ -997,8 +998,19 @@ func (a *App) togglePanelMaximize() {
 			a.activePaneID = p.ID
 			a.focus = "terminal"
 		}
-	} else if a.maximizedPaneID == p.ID {
-		a.maximizedPaneID = 0
+		if ws := a.activeMuxWorkspace(); ws != nil {
+			if tp := ws.findPaneByKind(muxPaneTerminal); tp != nil {
+				ws.ZoomedPaneID = tp.ID
+				ws.ActivePaneID = tp.ID
+			}
+		}
+	} else {
+		if a.maximizedPaneID == p.ID {
+			a.maximizedPaneID = 0
+		}
+		if ws := a.activeMuxWorkspace(); ws != nil {
+			ws.ZoomedPaneID = 0
+		}
 	}
 	a.syncLegacyMirrors()
 	a.invalidate()

@@ -3,7 +3,7 @@ package ui
 import (
 	"time"
 
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 // gitState owns Source Control status, branches, commit message & filter UI,

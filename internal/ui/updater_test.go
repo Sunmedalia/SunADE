@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
+	"dodo/internal/terminal"
+	"dodo/internal/updater"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
-	"sunade/internal/terminal"
-	"sunade/internal/updater"
 )
 
 func makeUIReleaseArchive(t *testing.T, goos string, payload []byte) ([]byte, string) {
@@ -36,7 +36,7 @@ func makeUIReleaseArchive(t *testing.T, goos string, payload []byte) ([]byte, st
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	if err := tw.WriteHeader(&tar.Header{Name: "sunade", Typeflag: tar.TypeReg, Mode: 0755, Size: int64(len(full))}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Name: "dodo", Typeflag: tar.TypeReg, Mode: 0755, Size: int64(len(full))}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tw.Write(full); err != nil {
@@ -61,12 +61,12 @@ func TestAppUpdaterSettingsEntryAndTwoPaneModal(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	a, _ := testAppAt(t, root, cfgPath)
 
-	binPath := filepath.Join(t.TempDir(), "sunade")
+	binPath := filepath.Join(t.TempDir(), "dodo")
 	if err := os.WriteFile(binPath, []byte("old-0.5.5"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	_, hash := makeUIReleaseArchive(t, "linux", []byte("new-0.5.6"))
-	sums := fmt.Sprintf("%s  sunade_0.5.6_linux_amd64.tar.gz\n", hash)
+	sums := fmt.Sprintf("%s  dodo_0.5.6_linux_amd64.tar.gz\n", hash)
 	notes := "### Highlights\n\n- Built-in online self-updater with gh-proxy fallback."
 
 	a.updater.goos = "linux"
@@ -77,7 +77,7 @@ func TestAppUpdaterSettingsEntryAndTwoPaneModal(t *testing.T) {
 			switch r.URL.String() {
 			case updater.DefaultRepoURL + "/releases/latest/download/SHA256SUMS":
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(sums)), Header: make(http.Header), Request: r}, nil
-			case "https://raw.githubusercontent.com/Sunmedalia/SunADE/v0.5.6/docs/releases/v0.5.6.md":
+			case "https://raw.githubusercontent.com/Sunmedalia/Dodo/v0.5.6/docs/releases/v0.5.6.md":
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(notes)), Header: make(http.Header), Request: r}, nil
 			default:
 				return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header), Request: r}, nil
@@ -105,10 +105,10 @@ func TestAppUpdaterSettingsEntryAndTwoPaneModal(t *testing.T) {
 	}
 	a.draw()
 	if a.modal == nil || a.modal.appUpdate() == nil || a.modal.appUpdate().DetailRect.W == 0 {
-		t.Fatalf("expected two-pane SunADE Update modal on 110x32 screen, got %+v", a.modal)
+		t.Fatalf("expected two-pane Dodo Update modal on 110x32 screen, got %+v", a.modal)
 	}
 	dump := fullScreenDump(a)
-	for _, want := range []string{"SunADE Update", "SunADE Online Update", "v0.5.6", "Update available", "Direct GitHub", "Release Notes (v0.5.6)", "Proxy: Auto", "Refresh"} {
+	for _, want := range []string{"Dodo Update", "Dodo Online Update", "v0.5.6", "Update available", "Direct GitHub", "Release Notes (v0.5.6)", "Proxy: Auto", "Refresh"} {
 		if !strings.Contains(dump, want) {
 			t.Fatalf("update modal missing %q:\n%s", want, dump)
 		}
@@ -124,12 +124,12 @@ func TestAppUpdaterUntrustedProxyBlocksInstallAndSignedProxySucceeds(t *testing.
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	a, _ := testAppAt(t, root, cfgPath)
 
-	binPath := filepath.Join(t.TempDir(), "sunade")
+	binPath := filepath.Join(t.TempDir(), "dodo")
 	if err := os.WriteFile(binPath, []byte("old-0.5.5"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	archive, hash := makeUIReleaseArchive(t, "linux", []byte("signed-0.5.6"))
-	sums := fmt.Sprintf("%s  sunade_0.5.6_linux_amd64.tar.gz\n", hash)
+	sums := fmt.Sprintf("%s  dodo_0.5.6_linux_amd64.tar.gz\n", hash)
 
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -160,7 +160,7 @@ func TestAppUpdaterUntrustedProxyBlocksInstallAndSignedProxySucceeds(t *testing.
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(sums)), Header: make(http.Header), Request: r}, nil
 			case strings.HasSuffix(u, "SHA256SUMS.sig"):
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(sig)), Header: make(http.Header), Request: r}, nil
-			case strings.HasSuffix(u, "sunade_0.5.6_linux_amd64.tar.gz"):
+			case strings.HasSuffix(u, "dodo_0.5.6_linux_amd64.tar.gz"):
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(archive)), ContentLength: int64(len(archive)), Header: make(http.Header), Request: r}, nil
 			default:
 				return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header), Request: r}, nil
@@ -232,12 +232,12 @@ func TestAppUpdaterRefreshAndErrorDisableStaleInstall(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	a, _ := testAppAt(t, root, cfgPath)
 
-	binPath := filepath.Join(t.TempDir(), "sunade")
+	binPath := filepath.Join(t.TempDir(), "dodo")
 	if err := os.WriteFile(binPath, []byte("old-0.5.5"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	_, hash := makeUIReleaseArchive(t, "linux", []byte("new-0.5.6"))
-	sums := fmt.Sprintf("%s  sunade_0.5.6_linux_amd64.tar.gz\n", hash)
+	sums := fmt.Sprintf("%s  dodo_0.5.6_linux_amd64.tar.gz\n", hash)
 
 	var mu sync.Mutex
 	mode := "ok" // "ok" -> "block" -> "404"
@@ -341,12 +341,12 @@ func TestAppUpdaterApplyReplacesBinaryAndStopsOnlyIdleOlderDaemons(t *testing.T)
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	a, _ := testAppAt(t, root, cfgPath)
 
-	binPath := filepath.Join(t.TempDir(), "sunade")
+	binPath := filepath.Join(t.TempDir(), "dodo")
 	if err := os.WriteFile(binPath, []byte("old-0.5.5"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	archive, hash := makeUIReleaseArchive(t, "linux", []byte("updated-0.5.6-bytes"))
-	sums := fmt.Sprintf("%s  sunade_0.5.6_linux_amd64.tar.gz\n", hash)
+	sums := fmt.Sprintf("%s  dodo_0.5.6_linux_amd64.tar.gz\n", hash)
 
 	a.updater.goos = "linux"
 	a.updater.goarch = "amd64"
@@ -357,7 +357,7 @@ func TestAppUpdaterApplyReplacesBinaryAndStopsOnlyIdleOlderDaemons(t *testing.T)
 			switch r.URL.String() {
 			case updater.DefaultRepoURL + "/releases/latest/download/SHA256SUMS":
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(sums)), Header: make(http.Header), Request: r}, nil
-			case updater.DefaultRepoURL + "/releases/download/v0.5.6/sunade_0.5.6_linux_amd64.tar.gz":
+			case updater.DefaultRepoURL + "/releases/download/v0.5.6/dodo_0.5.6_linux_amd64.tar.gz":
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(archive)), ContentLength: int64(len(archive)), Header: make(http.Header), Request: r}, nil
 			default:
 				return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header), Request: r}, nil
@@ -541,7 +541,7 @@ func TestAppUpdaterNarrowModalAndReleaseNotesViewer(t *testing.T) {
 		Route:           updater.RouteDirect,
 		ChecksumTrusted: true,
 		Platforms: map[string]updater.PlatformAsset{
-			"linux/amd64": {OS: "linux", Arch: "amd64", Filename: "sunade_0.5.6_linux_amd64.tar.gz", SHA256: strings.Repeat("a", 64)},
+			"linux/amd64": {OS: "linux", Arch: "amd64", Filename: "dodo_0.5.6_linux_amd64.tar.gz", SHA256: strings.Repeat("a", 64)},
 		},
 	}
 
@@ -564,11 +564,11 @@ func TestAppUpdaterNarrowModalAndReleaseNotesViewer(t *testing.T) {
 		t.Fatalf("expected release notes modal, got %+v", a.modal)
 	}
 	if a.modal.Cancel == nil {
-		t.Fatal("expected Esc Cancel callback to return to SunADE Update modal")
+		t.Fatal("expected Esc Cancel callback to return to Dodo Update modal")
 	}
 	a.modal.Cancel()
-	if a.modal == nil || a.modal.Title != "SunADE Update" {
-		t.Fatalf("expected Esc to return to SunADE Update modal, got %+v", a.modal)
+	if a.modal == nil || a.modal.Title != "Dodo Update" {
+		t.Fatalf("expected Esc to return to Dodo Update modal, got %+v", a.modal)
 	}
 }
 
@@ -581,14 +581,14 @@ func TestAppUpdaterInstallOfficialSameVersionRefusesDowngradingNewerDiskBinary(t
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	a, _ := testAppAt(t, root, cfgPath)
 
-	binPath := filepath.Join(t.TempDir(), "sunade")
+	binPath := filepath.Join(t.TempDir(), "dodo")
 	newerDisk := append([]byte{0x7f, 'E', 'L', 'F'}, []byte("disk-0.5.7"+updater.FormatStaticBinaryMetadata("0.5.7", "release"))...)
 	if err := os.WriteFile(binPath, newerDisk, 0755); err != nil {
 		t.Fatal(err)
 	}
 
 	archive56, hash56 := makeUIReleaseArchive(t, "linux", []byte("official-0.5.6"+updater.FormatStaticBinaryMetadata("0.5.6", "release")))
-	sums56 := fmt.Sprintf("%s  sunade_0.5.6_linux_amd64.tar.gz\n", hash56)
+	sums56 := fmt.Sprintf("%s  dodo_0.5.6_linux_amd64.tar.gz\n", hash56)
 
 	a.updater.goos = "linux"
 	a.updater.goarch = "amd64"
@@ -599,7 +599,7 @@ func TestAppUpdaterInstallOfficialSameVersionRefusesDowngradingNewerDiskBinary(t
 			switch r.URL.String() {
 			case updater.DefaultRepoURL + "/releases/latest/download/SHA256SUMS":
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(sums56)), Header: make(http.Header), Request: r}, nil
-			case updater.DefaultRepoURL + "/releases/download/v0.5.6/sunade_0.5.6_linux_amd64.tar.gz":
+			case updater.DefaultRepoURL + "/releases/download/v0.5.6/dodo_0.5.6_linux_amd64.tar.gz":
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(archive56)), ContentLength: int64(len(archive56)), Header: make(http.Header), Request: r}, nil
 			default:
 				return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header), Request: r}, nil

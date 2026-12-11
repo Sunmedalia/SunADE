@@ -5,10 +5,10 @@ import (
 	"sort"
 	"strings"
 
+	"dodo/internal/config"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
-	"sunade/internal/config"
-	"sunade/internal/text"
 )
 
 const (

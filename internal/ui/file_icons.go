@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"sunade/internal/config"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/text"
 
 	"github.com/gdamore/tcell/v3"
 )

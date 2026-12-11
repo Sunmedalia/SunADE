@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 func TestGitCommitRevealsNewHeadInLog(t *testing.T) {

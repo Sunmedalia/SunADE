@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
 )
 
 func (a *App) branchManager() {

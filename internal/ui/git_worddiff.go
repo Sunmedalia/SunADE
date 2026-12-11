@@ -1,8 +1,8 @@
 package ui
 
 import (
+	"dodo/internal/review"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/review"
 )
 
 // byteSpan aliases review.ByteSpan so git_compare and agent_review share the exact

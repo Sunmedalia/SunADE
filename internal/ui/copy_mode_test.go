@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	gitservice "sunade/internal/git"
-	"sunade/internal/text"
 )
 
 func dragMouse(a *App, x1, y1, x2, y2 int) {
@@ -74,13 +74,13 @@ func TestCopyModeToggleKeepsMouseEnabledPerWindowAndTUIClickable(t *testing.T) {
 		t.Fatalf("status bar missing COPY MODE badge: %q", statusBarRowText(a))
 	}
 
-	// Other TUI elements remain clickable: activity bar Explorer toggle, divider drag, and status bar COPY MODE badge.
+	// Other TUI elements remain clickable: top bar Drawer toggle, divider drag, and status bar COPY MODE badge.
 	prevSidebar := a.sidebar
-	clickCommand(t, a, "activity.explorer")
+	clickCommand(t, a, "view.sidebar")
 	if a.sidebar == prevSidebar {
-		t.Fatal("activity bar Explorer button was not clickable in Copy Mode")
+		t.Fatal("top bar Drawer toggle button was not clickable in Copy Mode")
 	}
-	clickCommand(t, a, "activity.explorer")
+	clickCommand(t, a, "view.sidebar")
 	a.draw()
 
 	// Drag sidebar divider to verify split/layout dividers remain interactive.

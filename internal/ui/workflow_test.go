@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"dodo/internal/config"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
 )
 
 func selectExplorerEntry(t *testing.T, a *App, path string) {
@@ -368,7 +368,7 @@ func (mockWorkflowLSPServer) Handle(ctx context.Context, c *jsonrpc2.Conn, r *js
 }
 
 func TestUIWorkflowLSPHelper(t *testing.T) {
-	if os.Getenv("SUNBOOK_UI_WORKFLOW_LSP") != "1" {
+	if os.Getenv("DODO_UI_WORKFLOW_LSP") != "1" {
 		return
 	}
 	ctx := context.Background()
@@ -445,7 +445,7 @@ func TestSplitPickerLivePreviewWideNarrowCacheAndLSP(t *testing.T) {
 	a.key(tcell.NewEventKey(tcell.KeyEsc, "", 0))
 
 	// 2. Go to Symbol and Find References render live split preview with target line.
-	t.Setenv("SUNBOOK_UI_WORKFLOW_LSP", "1")
+	t.Setenv("DODO_UI_WORKFLOW_LSP", "1")
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

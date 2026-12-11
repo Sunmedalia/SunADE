@@ -5,11 +5,11 @@ import (
 	"sort"
 	"strings"
 
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/text"
 )
 
 const (
@@ -27,9 +27,9 @@ var fontShowcaseCodeLines = []string{
 	"}",
 }
 
-const fontShowcaseMarkdown = `# SunADE 字体展示 · Typography
+const fontShowcaseMarkdown = `# Dodo 字体展示 · Typography
 
-Mix **Bold**, *Italic*, ` + "`code`" + `, ~~strike~~ & [docs link](https://sunbook.dev) · 中文混排 ✨
+Mix **Bold**, *Italic*, ` + "`code`" + `, ~~strike~~ & [docs link](https://dodo.dev) · 中文混排 ✨
 
 > 清晰的层级让代码与文档更易专注阅读`
 

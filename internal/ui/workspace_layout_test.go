@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
 )
 
 func layoutDocs(t *testing.T, a *App) []*editor.Document {

@@ -31,7 +31,7 @@ const (
 	DefaultADEWorktreeBaseDir = ".worktrees"
 )
 
-// ADEConfig configures SunBook's Agent Development Environment (ADE) mode and
+// ADEConfig configures Dodo's Agent Development Environment (ADE) mode and
 // multi-lane multiplexing defaults.
 type ADEConfig struct {
 	DefaultStage        string  `json:"defaultStage,omitempty"`        // "overview" (default) | "review" | "code" | "terminal"

@@ -7,10 +7,10 @@ import (
 	"runtime"
 	"strings"
 
+	"dodo/internal/config"
+	"dodo/internal/text"
+	"dodo/internal/updater"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
-	"sunade/internal/text"
-	"sunade/internal/updater"
 )
 
 const appUpdateSplitMinWidth = 86
@@ -245,7 +245,7 @@ func (a *App) checkForAppUpdates() {
 	u := a.appUpdaterClient()
 	a.updater.execDisplay, a.updater.preflightErr = u.InspectExecutablePath()
 	a.showAppUpdateModal()
-	a.notify("Checking GitHub Releases for SunADE updates…")
+	a.notify("Checking GitHub Releases for Dodo updates…")
 	go func() {
 		defer cancel()
 		rel, err := u.CheckLatest(ctx)
@@ -262,7 +262,7 @@ func (a *App) checkForAppUpdates() {
 				if ownModal {
 					a.showAppUpdateModal()
 				}
-				a.notify("SunADE update check failed: " + err.Error())
+				a.notify("Dodo update check failed: " + err.Error())
 				return
 			}
 			a.updater.errMsg = ""
@@ -273,9 +273,9 @@ func (a *App) checkForAppUpdates() {
 				a.showAppUpdateModal()
 			} else if rel.HasUpdateFrom(currentBuildInfo.Version) {
 				if rel.ChecksumTrusted {
-					a.notify(fmt.Sprintf("SunADE %s available (via %s); F1 → SunADE: Check for Updates…", rel.Tag, rel.Route.Label()))
+					a.notify(fmt.Sprintf("Dodo %s available (via %s); F1 → Dodo: Check for Updates…", rel.Tag, rel.Route.Label()))
 				} else {
-					a.notify(fmt.Sprintf("SunADE %s detected via %s (unverified checksum; install blocked)", rel.Tag, rel.Route.Label()))
+					a.notify(fmt.Sprintf("Dodo %s detected via %s (unverified checksum; install blocked)", rel.Tag, rel.Route.Label()))
 				}
 			}
 		})
@@ -305,7 +305,7 @@ func (a *App) toggleAppUpdateProxy() {
 
 func (a *App) applyAppUpdate(allowSameVersion bool) {
 	if a.updater.applying {
-		a.notify("A SunADE update is already in progress")
+		a.notify("A Dodo update is already in progress")
 		return
 	}
 	if a.updater.applied != nil {
@@ -332,12 +332,12 @@ func (a *App) applyAppUpdate(allowSameVersion bool) {
 	cur := currentBuildInfo.Version
 	cmp := updater.CompareSemver(rel.Version, cur)
 	if cmp < 0 || (cmp == 0 && !allowSameVersion) {
-		a.notify("SunADE is already up to date (" + rel.Tag + ")")
+		a.notify("Dodo is already up to date (" + rel.Tag + ")")
 		return
 	}
 	goos, goarch := a.appUpdatePlatform()
 	if _, ok := rel.AssetFor(goos, goarch); !ok {
-		a.notify(fmt.Sprintf("SunADE %s has no prebuilt binary for %s/%s", rel.Tag, goos, goarch))
+		a.notify(fmt.Sprintf("Dodo %s has no prebuilt binary for %s/%s", rel.Tag, goos, goarch))
 		return
 	}
 	u := a.appUpdaterClient()
@@ -363,7 +363,7 @@ func (a *App) applyAppUpdate(allowSameVersion bool) {
 	a.updater.errMsg = ""
 	a.updater.progress = updater.Progress{Stage: updater.StageDownloading, Total: -1}
 	a.showAppUpdateModal()
-	a.notify(fmt.Sprintf("Updating SunADE to %s…", rel.Tag))
+	a.notify(fmt.Sprintf("Updating Dodo to %s…", rel.Tag))
 
 	go func() {
 		defer cancel()
@@ -392,13 +392,13 @@ func (a *App) applyAppUpdate(allowSameVersion bool) {
 			if err != nil {
 				if errors.Is(err, context.Canceled) {
 					a.updater.errMsg = "Update cancelled"
-					a.notify("SunADE update cancelled")
+					a.notify("Dodo update cancelled")
 				} else {
 					a.updater.errMsg = err.Error()
 					if errors.Is(err, updater.ErrTargetChanged) {
 						a.updater.releaseFresh = false
 					}
-					a.notify("SunADE update failed: " + err.Error())
+					a.notify("Dodo update failed: " + err.Error())
 				}
 				if ownModal {
 					a.showAppUpdateModal()
@@ -412,7 +412,7 @@ func (a *App) applyAppUpdate(allowSameVersion bool) {
 			if ownModal {
 				a.showAppUpdateModal()
 			}
-			a.notify(fmt.Sprintf("Updated SunADE v%s → v%s via %s · restart to use new version", res.FromVersion, res.ToVersion, res.Route.Label()))
+			a.notify(fmt.Sprintf("Updated Dodo v%s → v%s via %s · restart to use new version", res.FromVersion, res.ToVersion, res.Route.Label()))
 		})
 	}()
 }
@@ -526,7 +526,7 @@ func (a *App) appUpdateProgressLabel() string {
 	case updater.StageReplacing:
 		return "◌ Replacing executable atomically…"
 	default:
-		return "◌ Updating SunADE…"
+		return "◌ Updating Dodo…"
 	}
 }
 
@@ -603,7 +603,7 @@ func (a *App) showAppUpdateModal() {
 		quitLabel := "Quit completely now"
 		quitDetail := "apply v" + res.ToVersion
 		if a.daemon == nil {
-			quitLabel = "Quit SunADE now"
+			quitLabel = "Quit Dodo now"
 		}
 		items = append(items, item{
 			Label:     quitLabel,
@@ -637,9 +637,9 @@ func (a *App) showAppUpdateModal() {
 			BadgeKind: "muted",
 		})
 		body = []string{
-			fmt.Sprintf("Updated SunADE: v%s → v%s (%s)", res.FromVersion, res.ToVersion, res.Route.Label()),
+			fmt.Sprintf("Updated Dodo: v%s → v%s (%s)", res.FromVersion, res.ToVersion, res.Route.Label()),
 			"Binary: " + res.TargetPath,
-			"Restart SunADE to launch v" + res.ToVersion + ".",
+			"Restart Dodo to launch v" + res.ToVersion + ".",
 		}
 		if len(older) > 0 {
 			body = append(body, fmt.Sprintf("%d older background daemon(s) running (%d idle).", len(older), len(idleOlder)))
@@ -726,7 +726,7 @@ func (a *App) showAppUpdateModal() {
 	}
 
 	m := &modal{
-		Title:    "SunADE Update",
+		Title:    "Dodo Update",
 		Subtitle: a.appUpdateSubtitle(),
 		Items:    items,
 		Body:     body,
@@ -743,7 +743,7 @@ func (a *App) showAppReleaseNotes(tag, notes string) {
 	lines := strings.Split(strings.ReplaceAll(notes, "\r\n", "\n"), "\n")
 	a.setModal(&modal{
 		Title:    "Release Notes · " + tag,
-		Subtitle: "github.com/Sunmedalia/SunADE",
+		Subtitle: "github.com/Sunmedalia/Dodo",
 		Body:     lines,
 		Hint:     "↑/↓ scroll · ←/→ pan · Esc back",
 		Cancel:   a.showAppUpdateModal,
@@ -779,7 +779,7 @@ func (a *App) triggerAppUpdatePrimaryAction() {
 		a.applyAppUpdate(true)
 		return
 	}
-	a.notify("SunADE is already up to date (" + a.updater.release.Tag + ")")
+	a.notify("Dodo is already up to date (" + a.updater.release.Tag + ")")
 }
 
 func (a *App) appUpdateKey(m *modal, _ *tcell.EventKey, name string) bool {
@@ -901,7 +901,7 @@ func (a *App) drawAppUpdatePreview(m *modal, r rect) {
 	if icon == "" {
 		icon = "↑"
 	}
-	headerTitle := iconWithLabel(icon, "SunADE Online Update")
+	headerTitle := iconWithLabel(icon, "Dodo Online Update")
 	a.put(r.X+1, r.Y, titleMax, fitLabel(headerTitle, titleMax), headerStyle.Foreground(a.accent.GetForeground()).Bold(true))
 	if verW < r.W-4 {
 		a.put(r.X+r.W-1-verW, r.Y, verW, verPill, headerStyle.Background(a.colors.raised).Foreground(a.base.GetForeground()).Bold(true))
@@ -976,14 +976,14 @@ func (a *App) drawAppUpdatePreview(m *modal, r rect) {
 		}
 		lines = append(lines, detailLine{style: a.base})
 	} else if a.updater.applied != nil {
-		for _, dl := range wrapText("The new SunADE binary has been verified and atomically installed. Quit and re-run sunade to launch the updated version.", descW) {
+		for _, dl := range wrapText("The new Dodo binary has been verified and atomically installed. Quit and re-run dodo to launch the updated version.", descW) {
 			lines = append(lines, detailLine{value: dl, style: a.base})
 		}
 		lines = append(lines, detailLine{style: a.base})
 	} else if fresh && !rel.ChecksumTrusted {
 		reason := rel.UntrustedReason
 		if reason == "" {
-			reason = "SHA256SUMS could not be verified directly from GitHub or with a SunADE release signature."
+			reason = "SHA256SUMS could not be verified directly from GitHub or with a Dodo release signature."
 		}
 		for _, dl := range wrapText(reason, descW) {
 			lines = append(lines, detailLine{value: dl, style: a.base.Foreground(a.colors.danger)})

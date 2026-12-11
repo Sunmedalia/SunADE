@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 
 	"github.com/gdamore/tcell/v3"
 )
@@ -63,7 +63,7 @@ func startGatedNativeSession(t *testing.T) (*App, *uiGatedProvider) {
 	a.nativeProviderFactory = func(_ string, _ config.LLMProviderConfig, _, _ string) (llm.Provider, error) {
 		return prov, nil
 	}
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 	if a.acp == nil || a.acp.nativeSession == nil {
 		t.Fatalf("native session not started")
 	}

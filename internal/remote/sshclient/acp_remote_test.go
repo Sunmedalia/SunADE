@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/acp"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/remote/server"
+	"dodo/internal/terminal"
+	"dodo/internal/workspace"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/acp"
-	"sunade/internal/remote/protocol"
-	"sunade/internal/remote/server"
-	"sunade/internal/terminal"
-	"sunade/internal/workspace"
 )
 
 type pipeAddr string
@@ -94,7 +94,7 @@ func (h helperStdio) Write(p []byte) (int, error) { return h.w.Write(p) }
 func (h helperStdio) Close() error                { _ = h.w.Close(); return h.r.Close() }
 
 func TestHelperRemoteACPSubprocess(t *testing.T) {
-	if os.Getenv("SUNBOOK_TEST_REMOTE_ACP_HELPER") != "1" {
+	if os.Getenv("DODO_TEST_REMOTE_ACP_HELPER") != "1" {
 		return
 	}
 	_, _ = os.Stderr.WriteString("remote-acp-stderr-ready\n")
@@ -174,7 +174,7 @@ func TestRemoteBackendStartACPEndToEnd(t *testing.T) {
 		AgentID: "remote-helper",
 		Command: exe,
 		Args:    []string{"-test.run=^TestHelperRemoteACPSubprocess$"},
-		Env:     map[string]string{"SUNBOOK_TEST_REMOTE_ACP_HELPER": "1"},
+		Env:     map[string]string{"DODO_TEST_REMOTE_ACP_HELPER": "1"},
 		Root:    t.TempDir(),
 	}, host)
 	if err != nil {
@@ -272,8 +272,8 @@ func TestRemoteBackendACPSecurityEnvDisconnectAndUnsupported(t *testing.T) {
 		exitDone := make(chan struct{})
 		sess, err := rb.StartTerminalWithOptions(ctx, terminal.StartOptions{
 			Shell:  "/bin/sh",
-			Args:   []string{"-c", `printf "VAL=%s" "$SUNBOOK_REMOTE_ACP_TEST_VAR"`},
-			Env:    []string{"SUNBOOK_REMOTE_ACP_TEST_VAR=remote-ok-42"},
+			Args:   []string{"-c", `printf "VAL=%s" "$DODO_REMOTE_ACP_TEST_VAR"`},
+			Env:    []string{"DODO_REMOTE_ACP_TEST_VAR=remote-ok-42"},
 			Dir:    t.TempDir(),
 			Width:  80,
 			Height: 24,
@@ -308,7 +308,7 @@ func TestRemoteBackendACPSecurityEnvDisconnectAndUnsupported(t *testing.T) {
 		AgentID: "remote-disconnect",
 		Command: exe,
 		Args:    []string{"-test.run=^TestHelperRemoteACPSubprocess$"},
-		Env:     map[string]string{"SUNBOOK_TEST_REMOTE_ACP_HELPER": "1"},
+		Env:     map[string]string{"DODO_TEST_REMOTE_ACP_HELPER": "1"},
 		Root:    t.TempDir(),
 	}, &remoteTestHost{})
 	if err != nil {

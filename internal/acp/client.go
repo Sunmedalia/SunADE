@@ -300,8 +300,8 @@ func startClient(
 		ProtocolVersion:    ProtocolVersion,
 		ClientCapabilities: opts.Capabilities,
 		ClientInfo: &ClientInfo{
-			Name:    "sunade",
-			Title:   "SunADE",
+			Name:    "dodo",
+			Title:   "Dodo",
 			Version: opts.ClientVersion,
 		},
 	}

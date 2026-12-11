@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/workspace"
+	"dodo/internal/acp"
+	"dodo/internal/workspace"
 )
 
 var (
@@ -85,7 +85,7 @@ type CommandResult struct {
 }
 
 // HostEnv decouples internal/agent from internal/ui so the exact same harness
-// runs inside SunBook TUI, over Remote-SSH, in headless CLI, ACP server mode,
+// runs inside Dodo TUI, over Remote-SSH, in headless CLI, ACP server mode,
 // and deterministic eval tests.
 type HostEnv interface {
 	WorkspaceRoot() string

@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
+	"dodo/internal/lsp"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/lsp"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
 )
 
 func screenRowText(a *App, y int) string {
@@ -294,11 +294,13 @@ func TestRefinedCompletionPopupBorderShadowIconsAndDetails(t *testing.T) {
 	}
 	a.draw()
 
-	// Find the top-left rounded corner '╭' of the completion popup.
-	w, h := a.screen.Size()
+	// Find the top-left rounded corner '╭' of the completion popup inside editorArea
+	// (ignoring the outer rounded mux pane border).
+	w, _ := a.screen.Size()
+	edArea := a.editorArea
 	boxX, boxY, boxW := -1, -1, 0
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := edArea.Y; y < edArea.Y+edArea.H; y++ {
+		for x := edArea.X; x < edArea.X+edArea.W; x++ {
 			if ch, _, _ := a.screen.Get(x, y); ch == "╭" {
 				boxX, boxY = x, y
 				break

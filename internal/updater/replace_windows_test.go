@@ -58,7 +58,7 @@ func waitForFile(t *testing.T, path string, timeout time.Duration) {
 func TestWindowsUpdaterHelperProcess(t *testing.T) {
 	for i, arg := range os.Args {
 		if arg == SwapHelperArg && i+1 < len(os.Args) {
-			if delay := os.Getenv("SUNBOOK_WIN_SWAP_DELAY_MS"); delay != "" {
+			if delay := os.Getenv("DODO_WIN_SWAP_DELAY_MS"); delay != "" {
 				if d, err := time.ParseDuration(delay + "ms"); err == nil && d > 0 {
 					time.Sleep(d)
 				}
@@ -70,13 +70,13 @@ func TestWindowsUpdaterHelperProcess(t *testing.T) {
 		}
 	}
 
-	mode := os.Getenv("SUNBOOK_WIN_HELPER")
+	mode := os.Getenv("DODO_WIN_HELPER")
 	switch mode {
 	case "":
 		return
 	case "hold-lock":
-		target := os.Getenv("SUNBOOK_WIN_TARGET")
-		ready := os.Getenv("SUNBOOK_WIN_READY")
+		target := os.Getenv("DODO_WIN_TARGET")
+		ready := os.Getenv("DODO_WIN_READY")
 		_ = withTargetLock(context.Background(), target, func() error {
 			_ = os.WriteFile(ready, []byte("locked"), 0600)
 			// Use time.Sleep instead of select{} so the Go runtime deadlock
@@ -86,17 +86,17 @@ func TestWindowsUpdaterHelperProcess(t *testing.T) {
 		})
 		os.Exit(0)
 	case "stay-alive":
-		ready := os.Getenv("SUNBOOK_WIN_READY")
+		ready := os.Getenv("DODO_WIN_READY")
 		if ready != "" {
 			_ = os.WriteFile(ready, []byte("alive"), 0600)
 		}
 		time.Sleep(time.Hour)
 		os.Exit(0)
 	case "parent-launch-and-stall":
-		target := os.Getenv("SUNBOOK_WIN_TARGET")
-		staged := os.Getenv("SUNBOOK_WIN_STAGED")
-		ready := os.Getenv("SUNBOOK_WIN_READY")
-		helperExe := os.Getenv("SUNBOOK_WIN_HELPER_EXE")
+		target := os.Getenv("DODO_WIN_TARGET")
+		staged := os.Getenv("DODO_WIN_STAGED")
+		ready := os.Getenv("DODO_WIN_READY")
+		helperExe := os.Getenv("DODO_WIN_HELPER_EXE")
 		restore := setSwapHelperCommandForTest(helperExe, []string{"-test.run=^TestWindowsUpdaterHelperProcess$", "--", SwapHelperArg})
 		defer restore()
 		afterHelperStartHook = func(_ *exec.Cmd, _ string) {
@@ -121,8 +121,8 @@ func startRunningTargetExe(t *testing.T, targetPath string) (*exec.Cmd, func()) 
 
 	cmd := exec.Command(targetPath, "-test.run=^TestWindowsUpdaterHelperProcess$")
 	cmd.Env = append(os.Environ(),
-		"SUNBOOK_WIN_HELPER=stay-alive",
-		"SUNBOOK_WIN_READY="+ready,
+		"DODO_WIN_HELPER=stay-alive",
+		"DODO_WIN_READY="+ready,
 	)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start running target exe %s: %v", targetPath, err)
@@ -144,14 +144,14 @@ func TestWindowsLockFileExReleasedOnAbruptProcessKill(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	target := filepath.Join(dir, "sunade.exe")
+	target := filepath.Join(dir, "dodo.exe")
 	ready := filepath.Join(dir, "lock-ready")
 
 	cmd := exec.Command(self, "-test.run=^TestWindowsUpdaterHelperProcess$")
 	cmd.Env = append(os.Environ(),
-		"SUNBOOK_WIN_HELPER=hold-lock",
-		"SUNBOOK_WIN_TARGET="+target,
-		"SUNBOOK_WIN_READY="+ready,
+		"DODO_WIN_HELPER=hold-lock",
+		"DODO_WIN_TARGET="+target,
+		"DODO_WIN_READY="+ready,
 	)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start lock holder: %v", err)
@@ -195,9 +195,9 @@ func TestWindowsReplaceRunningExecutableWithDetachedHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	target := filepath.Join(dir, "sunade.exe")
-	staged := filepath.Join(dir, ".sunade-update-new.exe")
-	trailer := []byte("SUNBOOK_NEW_VERSION_TRAILER_V2")
+	target := filepath.Join(dir, "dodo.exe")
+	staged := filepath.Join(dir, ".dodo-update-new.exe")
+	trailer := []byte("DODO_NEW_VERSION_TRAILER_V2")
 
 	_, stopTarget := startRunningTargetExe(t, target)
 	copyFile(t, self, staged, trailer)
@@ -232,7 +232,7 @@ func TestWindowsReplaceRunningExecutableWithDetachedHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".sunade.exe.old.") {
+		if strings.HasPrefix(entry.Name(), ".dodo.exe.old.") {
 			t.Fatalf("stale backup %s remained after old process exited", entry.Name())
 		}
 	}
@@ -243,12 +243,12 @@ func TestWindowsSwapInterruptedBetweenRenamesRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trailer := []byte("SUNBOOK_RECOVERED_V2_TRAILER")
+	trailer := []byte("DODO_RECOVERED_V2_TRAILER")
 
 	t.Run("completes replacement when verified staged binary exists", func(t *testing.T) {
 		dir := t.TempDir()
-		target := filepath.Join(dir, "sunade.exe")
-		staged := filepath.Join(dir, ".sunade-update-rec1.exe")
+		target := filepath.Join(dir, "dodo.exe")
+		staged := filepath.Join(dir, ".dodo-update-rec1.exe")
 		_, stopTarget := startRunningTargetExe(t, target)
 		defer stopTarget()
 		copyFile(t, self, staged, trailer)
@@ -291,8 +291,8 @@ func TestWindowsSwapInterruptedBetweenRenamesRecovers(t *testing.T) {
 
 	t.Run("restores backup when staged binary is missing after interruption", func(t *testing.T) {
 		dir := t.TempDir()
-		target := filepath.Join(dir, "sunade.exe")
-		staged := filepath.Join(dir, ".sunade-update-rec2.exe")
+		target := filepath.Join(dir, "dodo.exe")
+		staged := filepath.Join(dir, ".dodo-update-rec2.exe")
 		_, stopTarget := startRunningTargetExe(t, target)
 		defer stopTarget()
 		origSum, err := sha256FileHex(target)
@@ -333,10 +333,10 @@ func TestWindowsDetachedSwapHelperSurvivesParentKill(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	target := filepath.Join(dir, "sunade.exe")
-	staged := filepath.Join(dir, ".sunade-update-detached.exe")
+	target := filepath.Join(dir, "dodo.exe")
+	staged := filepath.Join(dir, ".dodo-update-detached.exe")
 	ready := filepath.Join(dir, "parent-helper-started")
-	trailer := []byte("SUNBOOK_DETACHED_HELPER_V2")
+	trailer := []byte("DODO_DETACHED_HELPER_V2")
 
 	_, stopTarget := startRunningTargetExe(t, target)
 	defer stopTarget()
@@ -344,12 +344,12 @@ func TestWindowsDetachedSwapHelperSurvivesParentKill(t *testing.T) {
 
 	parent := exec.Command(self, "-test.run=^TestWindowsUpdaterHelperProcess$")
 	parent.Env = append(os.Environ(),
-		"SUNBOOK_WIN_HELPER=parent-launch-and-stall",
-		"SUNBOOK_WIN_HELPER_EXE="+self,
-		"SUNBOOK_WIN_TARGET="+target,
-		"SUNBOOK_WIN_STAGED="+staged,
-		"SUNBOOK_WIN_READY="+ready,
-		"SUNBOOK_WIN_SWAP_DELAY_MS=250",
+		"DODO_WIN_HELPER=parent-launch-and-stall",
+		"DODO_WIN_HELPER_EXE="+self,
+		"DODO_WIN_TARGET="+target,
+		"DODO_WIN_STAGED="+staged,
+		"DODO_WIN_READY="+ready,
+		"DODO_WIN_SWAP_DELAY_MS=250",
 	)
 	if err := parent.Start(); err != nil {
 		t.Fatalf("start parent updater process: %v", err)
@@ -381,8 +381,8 @@ func TestWindowsDetachedSwapHelperSurvivesParentKill(t *testing.T) {
 
 func TestWindowsSwapPropagatesRollbackError(t *testing.T) {
 	dir := t.TempDir()
-	target := filepath.Join(dir, "sunade.exe")
-	staged := filepath.Join(dir, ".sunade-update-rb.exe")
+	target := filepath.Join(dir, "dodo.exe")
+	staged := filepath.Join(dir, ".dodo-update-rb.exe")
 	if err := os.WriteFile(target, []byte("old-exe"), 0755); err != nil {
 		t.Fatal(err)
 	}

@@ -15,21 +15,21 @@ import (
 	"sync/atomic"
 	"time"
 
+	"dodo/internal/acp"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
+	"dodo/internal/lsp"
+	"dodo/internal/remote/askpass"
+	"dodo/internal/remote/mux"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/search"
+	"dodo/internal/sysmetrics"
+	"dodo/internal/terminal"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/acp"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
-	"sunade/internal/lsp"
-	"sunade/internal/remote/askpass"
-	"sunade/internal/remote/mux"
-	"sunade/internal/remote/protocol"
-	"sunade/internal/search"
-	"sunade/internal/sysmetrics"
-	"sunade/internal/terminal"
-	"sunade/internal/toolmgr"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
 )
 
 var ErrRemoteDisconnected = errors.New("remote SSH connection lost")
@@ -67,7 +67,7 @@ func (h clientRPCHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *
 }
 
 // RemoteBackend implements workspace.Backend over a multiplexed JSON-RPC 2.0
-// session connected to a remote SunADE Server daemon.
+// session connected to a remote Dodo Server daemon.
 type RemoteBackend struct {
 	runner *sshRunner
 	logs   *LogBuffer
@@ -1254,7 +1254,7 @@ func (r *RemoteBackend) FormatExternal(ctx context.Context, req workspace.Format
 			}
 			return workspace.FormatResult{Output: out, Changed: out != req.Content, ExitCode: 0}, nil
 		}
-		return workspace.FormatResult{}, fmt.Errorf("remote sunade server does not support generic formatters; restart or upgrade remote server: %w", workspace.ErrUnsupported)
+		return workspace.FormatResult{}, fmt.Errorf("remote dodo server does not support generic formatters; restart or upgrade remote server: %w", workspace.ErrUnsupported)
 	}
 	return res, err
 }
@@ -1504,7 +1504,7 @@ func (r *RemoteBackend) ResolveTool(ctx context.Context, req toolpath.ResolveReq
 	var res protocol.ResolveToolResult
 	if err := r.rpc(ctx, protocol.MethodHostResolveTool, protocol.ResolveToolParams{Request: req}, &res); err != nil {
 		if errors.Is(err, workspace.ErrUnsupported) {
-			// Graceful fallback for older remote sunade --server versions.
+			// Graceful fallback for older remote dodo --server versions.
 			p, lookErr := r.LookPath(ctx, req.Primary.Command)
 			if lookErr != nil {
 				return toolpath.Resolution{}, &toolpath.NotFoundError{Primary: req.Primary.Command}

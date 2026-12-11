@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 type gitLogRow struct {

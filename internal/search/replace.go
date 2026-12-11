@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 const MaxReplaceFileBytes = 16 << 20

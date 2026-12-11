@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/text"
 )
 
 func TestFindLiveFloatingBarNavigationAndRepeat(t *testing.T) {

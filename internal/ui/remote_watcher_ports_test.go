@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
+	"dodo/internal/remote/mux"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/remote/server"
+	"dodo/internal/remote/sshcfg"
+	"dodo/internal/remote/sshclient"
+	"dodo/internal/workspace"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/remote/mux"
-	"sunade/internal/remote/protocol"
-	"sunade/internal/remote/server"
-	"sunade/internal/remote/sshcfg"
-	"sunade/internal/remote/sshclient"
-	"sunade/internal/workspace"
 )
 
 func TestParsePortForwardInput(t *testing.T) {

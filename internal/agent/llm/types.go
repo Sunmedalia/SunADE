@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 // Sentinel error categories used by the Harness to decide recovery strategies

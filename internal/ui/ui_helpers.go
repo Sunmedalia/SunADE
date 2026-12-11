@@ -4,10 +4,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"dodo/internal/config"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 	"github.com/rivo/uniseg"
-	"sunade/internal/config"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
 )
 
 type terminalInspectSnapshot struct {

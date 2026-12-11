@@ -6,12 +6,12 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	gitservice "sunade/internal/git"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
 )
 
 func isSafeBMPNerdRune(r rune) bool {
@@ -257,7 +257,7 @@ func TestTwoToneButtonsPUASpacingAndDynamicExplorerHeader(t *testing.T) {
 	a.cfg.CompactUI = false
 	a.draw()
 
-	// 1. Compact PUA button ("app.commands") leaves right cell blank to prevent clipping proportional Nerd Font glyphs.
+	// 1. Minimalist top workspace bar renders clean flat pill for app.commands without legacy bevels.
 	var moreBtn button
 	for _, b := range a.buttons {
 		if b.Y == 0 && b.Command == "app.commands" {
@@ -265,15 +265,15 @@ func TestTwoToneButtonsPUASpacingAndDynamicExplorerHeader(t *testing.T) {
 		}
 	}
 	if moreBtn.W == 0 {
-		t.Fatalf("missing top toolbar More button: %+v", moreBtn)
+		t.Fatalf("missing top bar Command Palette pill: %+v", moreBtn)
 	}
 	moreLeft, _, _ := a.screen.Get(moreBtn.X, 0)
 	moreRight, _, _ := a.screen.Get(moreBtn.X+moreBtn.W-1, 0)
-	if moreLeft != "▏" || moreRight != " " {
-		t.Fatalf("compact PUA button edges = (%q, %q), want ('▏', ' ')", moreLeft, moreRight)
+	if moreLeft != " " || moreRight != " " {
+		t.Fatalf("flat pill padding edges = (%q, %q), want (' ', ' ')", moreLeft, moreRight)
 	}
 
-	// 2. Unicode mode keeps right bevel on compact buttons.
+	// 2. Unicode mode keeps clean flat pill edges as well.
 	a.cfg.ActivityIcons = "unicode"
 	a.draw()
 	for _, b := range a.buttons {
@@ -282,8 +282,8 @@ func TestTwoToneButtonsPUASpacingAndDynamicExplorerHeader(t *testing.T) {
 		}
 	}
 	uRight, _, _ := a.screen.Get(moreBtn.X+moreBtn.W-1, 0)
-	if uRight != "▕" {
-		t.Fatalf("unicode compact button lost right bevel: %q", uRight)
+	if uRight != " " {
+		t.Fatalf("unicode pill lost right padding: %q", uRight)
 	}
 
 	// 5. Dynamic Explorer header never overlaps across all action modes and sidebar widths.
@@ -403,7 +403,7 @@ func TestSettingsIconLivePreviewScrollCancelAndThemes(t *testing.T) {
 			t.Fatalf("action icon preview missing %q:\n%s", want, dump)
 		}
 	}
-	for _, themeName := range []string{"sunbook", "github-light", "terminal-default"} {
+	for _, themeName := range []string{"dodo", "github-light", "terminal-default"} {
 		preset, _ := config.FindTheme(themeName)
 		a.applyTheme(preset.Theme)
 		for idx := 0; idx < len(a.modal.Visible); idx++ {
@@ -417,32 +417,32 @@ func TestSettingsIconLivePreviewScrollCancelAndThemes(t *testing.T) {
 	}
 }
 
-func TestSunbookIconsEnvOverrideAppliesOverSavedConfigWithoutBreakingPreview(t *testing.T) {
+func TestDodoIconsEnvOverrideAppliesOverSavedConfigWithoutBreakingPreview(t *testing.T) {
 	a, mt := testApp(t)
 	a.cfg.FileIcons = "expressive"
 	a.cfg.ActivityIcons = "nerd"
 	a.iconCaps = terminal.DetectIconCapabilities(func(k string) string {
-		if k == "SUNADE_ICONS" {
+		if k == "DODO_ICONS" {
 			return "ascii"
 		}
 		return ""
 	}, "darwin")
 
 	if got, _ := a.fileIcon("main.go", false, false); got != "Go" {
-		t.Fatalf("expected SUNADE_ICONS=ascii to override saved expressive file icons to Go, got %q", got)
+		t.Fatalf("expected DODO_ICONS=ascii to override saved expressive file icons to Go, got %q", got)
 	}
 	if got := a.actionIcon("view.showTerminal", "Terminal"); got != ">_" {
-		t.Fatalf("expected SUNADE_ICONS=ascii to override saved nerd action icons to >_, got %q", got)
+		t.Fatalf("expected DODO_ICONS=ascii to override saved nerd action icons to >_, got %q", got)
 	}
 	if got := a.actionIcon("file.open", "Open"); got != "O" {
-		t.Fatalf("expected SUNADE_ICONS=ascii to override saved nerd file.open to O, got %q", got)
+		t.Fatalf("expected DODO_ICONS=ascii to override saved nerd file.open to O, got %q", got)
 	}
 	// Settings live preview still accurately renders concrete themes like Nerd Font or Expressive.
 	if got, _ := a.fileIconForMode("expressive", "main.go", false, false); got != "🐹" {
-		t.Fatalf("previewing expressive under SUNADE_ICONS=ascii failed: got %q", got)
+		t.Fatalf("previewing expressive under DODO_ICONS=ascii failed: got %q", got)
 	}
 	if got := a.actionIconForMode("nerd", "file.open", "Open"); got != "\uf07c" {
-		t.Fatalf("previewing nerd under SUNADE_ICONS=ascii failed: got %q", got)
+		t.Fatalf("previewing nerd under DODO_ICONS=ascii failed: got %q", got)
 	}
 
 	pickers := []struct {
@@ -460,7 +460,7 @@ func TestSunbookIconsEnvOverrideAppliesOverSavedConfigWithoutBreakingPreview(t *
 			picker.open()
 			a.draw()
 			dump := fullScreenDump(a)
-			for _, want := range []string{picker.effective + " via SUNADE_ICONS=ascii", "Enter saves"} {
+			for _, want := range []string{picker.effective + " via DODO_ICONS=ascii", "Enter saves"} {
 				if !strings.Contains(dump, want) {
 					t.Fatalf("picker at %dx%d is missing %q:\n%s", size.X, size.Y, want, dump)
 				}
@@ -480,13 +480,13 @@ func TestSunbookIconsEnvOverrideAppliesOverSavedConfigWithoutBreakingPreview(t *
 		}
 	}
 
-	// Clearing SUNADE_ICONS restores the saved explicit settings.
+	// Clearing DODO_ICONS restores the saved explicit settings.
 	a.iconCaps = terminal.DetectIconCapabilities(func(string) string { return "" }, "darwin")
 	if got, _ := a.fileIcon("main.go", false, false); got != "🐹" {
-		t.Fatalf("unsetting SUNADE_ICONS did not restore expressive file icon: got %q", got)
+		t.Fatalf("unsetting DODO_ICONS did not restore expressive file icon: got %q", got)
 	}
 	if got := a.actionIcon("file.open", "Open"); got != "\uf07c" {
-		t.Fatalf("unsetting SUNADE_ICONS did not restore nerd action icon: got %q", got)
+		t.Fatalf("unsetting DODO_ICONS did not restore nerd action icon: got %q", got)
 	}
 }
 

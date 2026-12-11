@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"sunade/internal/workspace"
+	"dodo/internal/workspace"
 )
 
 type linuxProcTCPEntry struct {

@@ -6,9 +6,9 @@ import (
 	"time"
 	"unicode"
 
+	"dodo/internal/terminal"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/terminal"
 )
 
 type termPos struct {

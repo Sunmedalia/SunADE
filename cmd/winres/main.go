@@ -1,5 +1,5 @@
 // Command winres generates a deterministic Windows COFF .syso object file
-// containing an RT_VERSION (VS_VERSIONINFO) resource for sunade.exe using only
+// containing an RT_VERSION (VS_VERSIONINFO) resource for dodo.exe using only
 // the Go standard library.
 package main
 
@@ -53,10 +53,10 @@ func run(args []string) error {
 	ver := fs.String("version", "", "semantic version X.Y.Z or vX.Y.Z")
 	arch := fs.String("arch", "amd64", "target GOARCH (amd64 or arm64)")
 	out := fs.String("out", "", "output .syso path")
-	productName := fs.String("product", "SunADE", "ProductName metadata")
-	description := fs.String("description", "SunADE Terminal Code Editor", "FileDescription metadata")
-	company := fs.String("company", "SunADE Contributors", "CompanyName metadata")
-	originalName := fs.String("original-filename", "sunade.exe", "OriginalFilename metadata")
+	productName := fs.String("product", "Dodo", "ProductName metadata")
+	description := fs.String("description", "Dodo Terminal Code Editor", "FileDescription metadata")
+	company := fs.String("company", "Dodo Contributors", "CompanyName metadata")
+	originalName := fs.String("original-filename", "dodo.exe", "OriginalFilename metadata")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

@@ -10,7 +10,7 @@ import (
 	"os/exec"
 	"time"
 
-	"sunade/internal/remote/protocol"
+	"dodo/internal/remote/protocol"
 )
 
 func findLsofBinary() string {

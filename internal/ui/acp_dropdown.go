@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"dodo/internal/acp"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
-	"sunade/internal/text"
 )
 
 type acpDropdownItem struct {

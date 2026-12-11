@@ -3,7 +3,7 @@ package ui
 import (
 	"time"
 
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 // Activity bar icons route through actionIcon so Nerd Font, Unicode, and ASCII

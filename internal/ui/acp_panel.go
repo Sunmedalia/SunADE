@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"dodo/internal/acp"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
-	"sunade/internal/text"
 )
 
 type composerVisualLine struct {
@@ -145,6 +145,354 @@ func acpComposerFooterHeight(st *acpState, panelW, panelH int) int {
 		return 2
 	}
 	return 1
+}
+
+// layoutACPSubRectsModern lays out an Agent pane inside a rounded muxPane frame:
+// the pane title & status already live in the top frame border, so headerRect is
+// eliminated (0 rows), reclaiming 2 full rows per pane. When compactUnfocused is
+// true (unfocused pane in a multi-pane split), the composer collapses to 1 sleek
+// status/draft row so maximum vertical space goes to the transcript stream.
+func (a *App) layoutACPSubRectsModern(st *acpState, compactUnfocused bool) {
+	r := st.panelRect
+	if r.W <= 0 || r.H < 4 {
+		st.headerRect, st.bodyRect, st.activityRect, st.composerRect, st.inputRect = rect{}, rect{}, rect{}, rect{}, rect{}
+		return
+	}
+	st.headerRect = rect{}
+	if compactUnfocused {
+		st.activityRect = rect{}
+		bodyH := max(1, r.H-1)
+		st.bodyRect = rect{r.X, r.Y, r.W, bodyH}
+		st.composerRect = rect{r.X, r.Y + bodyH, r.W, 1}
+		st.inputRect = st.composerRect
+		return
+	}
+
+	inW := max(4, r.W-4)
+	vis := wrapComposerInput(st.input, inW)
+	minInputLines := 1
+	if r.H >= 12 {
+		minInputLines = 2
+	}
+	inputLines := max(minInputLines, min(6, len(vis)))
+	chipsH := 0
+	if len(a.activeACPChips()) > 0 {
+		chipsH = 1
+	}
+	sepH := 0
+	if r.H >= 8 {
+		sepH = 1 // subtle hairline divider above composer
+	}
+	footerH := acpComposerFooterHeight(st, r.W, r.H)
+	composerH := sepH + inputLines + chipsH + footerH
+	if composerH > r.H/2 {
+		composerH = max(sepH+minInputLines+chipsH+footerH, r.H/2)
+	}
+	activityH := 0
+	lanePerms := acpLanePendingPermCount(st)
+	if (st.turnActive || (lanePerms > 0 && st.permMinimized)) && r.H >= 8 {
+		activityH = 1
+	}
+	bodyH := max(1, r.H-activityH-composerH)
+	st.bodyRect = rect{r.X, r.Y, r.W, bodyH}
+	if activityH > 0 {
+		st.activityRect = rect{r.X, st.bodyRect.Y + st.bodyRect.H, r.W, 1}
+	} else {
+		st.activityRect = rect{}
+	}
+	st.composerRect = rect{r.X, st.bodyRect.Y + st.bodyRect.H + activityH, r.W, composerH}
+	st.inputRect = rect{st.composerRect.X + 3, st.composerRect.Y + sepH + chipsH, max(1, st.composerRect.W-4), max(1, composerH-sepH-chipsH-footerH)}
+}
+
+func (a *App) drawACPPanelModern(lane *adeLane, isActive, compactUnfocused bool) {
+	if a.acp == nil || !a.acp.open || a.acp.panelRect.W <= 0 {
+		return
+	}
+	st := a.acp
+	r := st.panelRect
+	copyPaneID := 0
+	if lane != nil {
+		copyPaneID = lane.ID
+	}
+	st.blockHits = st.blockHits[:0]
+	st.chipHits = st.chipHits[:0]
+	st.quickHits = st.quickHits[:0]
+	st.mentionRect = rect{}
+
+	a.fill(r, a.base)
+	ascii := a.effectiveActivityIcons() == "ascii"
+	permCountHere := acpLanePendingPermCount(st)
+
+	// --- Transcript Body ---
+	br := st.bodyRect
+	contentW := max(1, br.W-2)
+	if br.W > 2 {
+		contentW = max(1, br.W-3)
+	}
+	type renderedRow struct {
+		line     markdownLine
+		block    *acpTranscriptBlock
+		blockIdx int
+		rowInBlk int
+		meta     acpBlockRowMeta
+	}
+	var allRows []renderedRow
+	if len(st.blocks) == 0 {
+		for _, wl := range a.renderACPWelcomeLines(st, contentW) {
+			allRows = append(allRows, renderedRow{line: wl, blockIdx: -1})
+		}
+	} else {
+		for bi, blk := range st.blocks {
+			bLines, bMetas := a.renderACPBlockLinesWithMeta(blk, contentW)
+			for ri, ml := range bLines {
+				var meta acpBlockRowMeta
+				if ri < len(bMetas) {
+					meta = bMetas[ri]
+				}
+				allRows = append(allRows, renderedRow{line: ml, block: blk, blockIdx: bi, rowInBlk: ri, meta: meta})
+			}
+		}
+	}
+	st.totalLines = len(allRows)
+	h := fnv.New64a()
+	var buf8 [8]byte
+	putU64 := func(v uint64) {
+		buf8[0] = byte(v)
+		buf8[1] = byte(v >> 8)
+		buf8[2] = byte(v >> 16)
+		buf8[3] = byte(v >> 24)
+		buf8[4] = byte(v >> 32)
+		buf8[5] = byte(v >> 40)
+		buf8[6] = byte(v >> 48)
+		buf8[7] = byte(v >> 56)
+		_, _ = h.Write(buf8[:])
+	}
+	putU64(uint64(contentW))
+	putU64(uint64(len(allRows)))
+	for _, rr := range allRows {
+		for _, run := range rr.line {
+			_, _ = h.Write([]byte(run.Text))
+		}
+		_, _ = h.Write([]byte{'\n'})
+	}
+	sig := h.Sum64()
+	if sig != st.renderedSig || contentW != st.renderedWidth || len(allRows) != len(st.renderedLines) {
+		lines := make([]markdownLine, len(allRows))
+		for i, rr := range allRows {
+			lines[i] = rr.line
+		}
+		st.renderedLines = lines
+		st.renderedWidth = contentW
+		st.renderedSig = sig
+		st.renderedSeq++
+	}
+	maxTop := max(0, st.totalLines-br.H)
+	if st.autoFollow {
+		st.scrollTop = maxTop
+	} else {
+		st.scrollTop = max(0, min(st.scrollTop, maxTop))
+	}
+
+	var curHit *acpBlockHit
+	for rowIdx := 0; rowIdx < br.H && st.scrollTop+rowIdx < len(allRows); rowIdx++ {
+		rr := allRows[st.scrollTop+rowIdx]
+		y := br.Y + rowIdx
+		rowBg := a.base
+		if isActive && a.focus == "acp" && rr.blockIdx >= 0 && rr.blockIdx == st.selectedBlock && rr.rowInBlk == 0 {
+			rowBg = a.base.Background(a.colors.selection)
+			a.fill(rect{br.X + 1, y, contentW, 1}, rowBg)
+		}
+		a.drawMarkdownLine(br.X+1, y, contentW, rr.line, rowBg)
+		if rr.block != nil && rr.meta.action != "" {
+			if curHit == nil || curHit.Block != rr.block || curHit.Action != rr.meta.action || curHit.Path != rr.meta.path || curHit.Line != rr.meta.line {
+				st.blockHits = append(st.blockHits, acpBlockHit{
+					Y0: y, Y1: y, Block: rr.block, Action: rr.meta.action, Path: rr.meta.path, Line: rr.meta.line,
+				})
+				curHit = &st.blockHits[len(st.blockHits)-1]
+			} else {
+				curHit.Y1 = y
+			}
+		} else {
+			curHit = nil
+		}
+	}
+	a.highlightACPSelectionFor(st, copyPaneID)
+	if !st.autoFollow && st.scrollTop < maxTop && br.H > 1 {
+		notice := " ↓ New output (End) "
+		nw := text.Width(notice, 4)
+		if nw < br.W-2 {
+			a.put(br.X+br.W-nw-2, br.Y+br.H-1, nw, notice, a.chrome.Background(a.colors.raised).Foreground(a.accent.GetForeground()))
+		}
+	}
+	a.drawContentScrollbarForPane(br, &st.scrollTop, st.totalLines, "acp", 0, copyPaneID)
+
+	// --- Compact 1-row footer for unfocused panes in multi-pane splits ---
+	if compactUnfocused {
+		cr := st.composerRect
+		if cr.H > 0 {
+			a.fill(cr, a.chrome)
+			var line string
+			lineSt := a.chrome.Foreground(a.colors.muted)
+			switch {
+			case permCountHere > 0:
+				icon := "⚠"
+				if ascii {
+					icon = "!"
+				}
+				line = fmt.Sprintf(" %s Permission pending (%d) · Ctrl+K P", icon, permCountHere)
+				lineSt = a.chrome.Foreground(a.colors.warning).Bold(true)
+			case st.turnActive:
+				line = " " + formatACPActivityBar(st, ascii)
+				lineSt = a.chrome.Foreground(a.accent.GetForeground())
+			case strings.TrimSpace(st.input) != "":
+				draft, _, _ := strings.Cut(strings.TrimSpace(st.input), "\n")
+				line = " › " + draft
+				lineSt = a.chrome.Foreground(a.base.GetForeground())
+			default:
+				line = " › Click or Alt+hjkl to focus…"
+			}
+			a.put(cr.X, cr.Y, cr.W, fitLabel(line, cr.W), lineSt)
+		}
+		return
+	}
+
+	// --- Live Activity Bar / Minimized Permission Banner ---
+	if st.activityRect.H > 0 {
+		ar := st.activityRect
+		actBg := a.chrome.Background(a.colors.raised)
+		if a.usesTerminalPalette() {
+			actBg = a.chrome
+		}
+		a.fill(ar, actBg)
+		if permCountHere > 0 && st.permMinimized {
+			icon := "⚠"
+			if ascii {
+				icon = "!"
+			}
+			banner := fmt.Sprintf("%s Permission pending (%d) · Click to review (Ctrl+K P)", icon, permCountHere)
+			a.put(ar.X+1, ar.Y, max(1, ar.W-2), fitLabel(banner, max(1, ar.W-2)), actBg.Foreground(a.colors.warning).Bold(true))
+			st.quickHits = append(st.quickHits, acpQuickPillHit{
+				X0: ar.X, X1: ar.X + ar.W, Y: ar.Y,
+				Command: "acp.permission",
+				Hint:    "Reopen pending permission approval (Ctrl+K P)",
+			})
+		} else {
+			summary := formatACPActivityBar(st, ascii)
+			cancelHint := "Esc Stop"
+			chW := text.Width(cancelHint, 4)
+			leftW := max(4, ar.W-chW-3)
+			a.put(ar.X+1, ar.Y, leftW, fitLabel(summary, leftW), actBg.Foreground(a.accent.GetForeground()).Bold(true))
+			if ar.W > chW+6 {
+				a.put(ar.X+ar.W-chW-1, ar.Y, chW, cancelHint, actBg.Foreground(a.colors.muted))
+			}
+		}
+	}
+
+	// --- Modern Minimal Composer ---
+	cr := st.composerRect
+	if cr.H <= 0 {
+		return
+	}
+	a.fill(cr, a.base)
+	sepH := 0
+	if r.H >= 8 {
+		sepH = 1
+		ruleChar := "─"
+		if ascii {
+			ruleChar = "-"
+		}
+		a.put(cr.X, cr.Y, cr.W, strings.Repeat(ruleChar, cr.W), a.base.Foreground(a.colors.border))
+	}
+
+	// Optional Context Chips Row
+	chips := a.activeACPChips()
+	chipsY := cr.Y + sepH
+	if len(chips) > 0 && chipsY < cr.Y+cr.H {
+		cx := cr.X + 1
+		for _, ch := range chips {
+			tag := " " + ch.Label + " × "
+			tw := text.Width(tag, 4)
+			if cx+tw > cr.X+cr.W-1 {
+				break
+			}
+			chipFg := a.accent.GetForeground()
+			switch ch.Kind {
+			case "skill":
+				chipFg = a.colors.info
+			case "mcp_resource":
+				chipFg = a.colors.folder
+			case "diagnostics":
+				chipFg = a.colors.warning
+			}
+			chipStyle := a.base.Background(a.colors.raised).Foreground(chipFg)
+			a.put(cx, chipsY, tw, tag, chipStyle)
+			st.chipHits = append(st.chipHits, acpChipHit{X0: cx, X1: cx + tw, Y: chipsY, Chip: ch})
+			cx += tw + 1
+		}
+	}
+
+	// Prompt input area with crisp left rail + › caret
+	ir := st.inputRect
+	inputBg := a.base.Background(a.colors.inset)
+	railStyle := a.base.Foreground(a.colors.border)
+	promptGlyph := "›"
+	if ascii {
+		promptGlyph = ">"
+	}
+	if isActive && a.focus == "acpInput" {
+		railStyle = a.accent.Bold(true)
+	}
+	for row := 0; row < ir.H; row++ {
+		a.put(cr.X+1, ir.Y+row, 1, "▎", railStyle)
+		if row == 0 {
+			a.put(cr.X+2, ir.Y+row, 1, promptGlyph, railStyle)
+		} else {
+			a.put(cr.X+2, ir.Y+row, 1, " ", inputBg)
+		}
+	}
+	a.fill(ir, inputBg)
+	cursorAllowed := isActive && a.focus == "acpInput" && a.modal == nil && !(acpPermissionOverlay{}).Active(a) && !(acpDropdownOverlay{}).Active(a)
+	if st.input == "" {
+		a.put(ir.X, ir.Y, ir.W, fitLabel(acpComposerPlaceholder(st), ir.W), inputBg.Foreground(a.colors.muted))
+	} else {
+		vis := wrapComposerInput(st.input, ir.W)
+		curRow, curCol := composerCursorVisualPos(vis, st.input, st.inputCursor)
+		if curRow < st.inputScroll {
+			st.inputScroll = curRow
+		}
+		if curRow >= st.inputScroll+ir.H {
+			st.inputScroll = curRow - ir.H + 1
+		}
+		if st.inputScroll > max(0, len(vis)-ir.H) {
+			st.inputScroll = max(0, len(vis)-ir.H)
+		}
+		for i := 0; i < ir.H && st.inputScroll+i < len(vis); i++ {
+			a.put(ir.X, ir.Y+i, ir.W, vis[st.inputScroll+i].text, inputBg)
+		}
+		if cursorAllowed {
+			visRow := curRow - st.inputScroll
+			if visRow >= 0 && visRow < ir.H {
+				visCol := min(ir.W-1, curCol)
+				a.screen.ShowCursor(ir.X+visCol, ir.Y+visRow)
+			}
+		}
+	}
+	if st.input == "" && cursorAllowed {
+		a.screen.ShowCursor(ir.X, ir.Y)
+	}
+
+	// Single-row compact control & telemetry footer
+	footerH := acpComposerFooterHeight(st, r.W, r.H)
+	if footerH == 2 {
+		a.drawACPComposerFooter(st, rect{cr.X + 1, cr.Y + cr.H - 2, max(1, cr.W-2), 1}, ascii, false)
+		a.drawACPNativeTelemetryInline(st, cr.X+1, cr.Y+cr.H-1, max(1, cr.W-2), ascii)
+	} else {
+		a.drawACPComposerFooter(st, rect{cr.X + 1, cr.Y + cr.H - 1, max(1, cr.W-2), 1}, ascii, true)
+	}
+
+	if isActive && st.mentionOpen && len(st.mentionItems) > 0 {
+		a.drawACPMentionPopup(st)
+	}
 }
 
 func (a *App) layoutACPSubRects(st *acpState) {
@@ -322,7 +670,7 @@ func (a *App) drawACPPanelWithLane(lane *adeLane, isActive bool) {
 		addBtn("Opts", "acp.configOption", "Configure ACP session options (Model / Effort / Config)", false)
 	}
 	if isNativeAgentID(st.agentID) {
-		addBtn("Cfg", "agent.configureNative", "Open SunADE Native Agent Control Center", false)
+		addBtn("Cfg", "agent.configureNative", "Open Dodo Native Agent Control Center", false)
 
 		skLbl := "Skills"
 		if n := a.agentEnabledSkillCount(); n > 0 {
@@ -508,11 +856,18 @@ func (a *App) drawACPPanelWithLane(lane *adeLane, isActive bool) {
 	ir := st.inputRect
 	inputBg := a.base.Background(a.colors.inset)
 	railStyle := a.chrome.Foreground(a.colors.border)
+	railGlyph := "▎"
+	if ascii {
+		railGlyph = "|"
+	}
 	if isActive && a.focus == "acpInput" {
 		railStyle = a.accent.Background(a.chrome.GetBackground()).Bold(true)
+		if !ascii {
+			railGlyph = "┃"
+		}
 	}
 	for row := 0; row < ir.H; row++ {
-		a.put(cr.X+1, ir.Y+row, 1, "▎", railStyle)
+		a.put(cr.X+1, ir.Y+row, 1, railGlyph, railStyle)
 	}
 	a.fill(ir, inputBg)
 	cursorAllowed := isActive && a.focus == "acpInput" && a.modal == nil && !(acpPermissionOverlay{}).Active(a) && !(acpDropdownOverlay{}).Active(a)
@@ -581,9 +936,9 @@ func formatACPActivityBar(st *acpState, ascii bool) string {
 // Native Agent is running.
 func acpComposerPlaceholder(st *acpState) string {
 	if st.turnActive && st.nativeSession != nil && st.state != acp.StateCancelling {
-		return "Steer agent (Enter) · Queue follow-up (Alt+Enter)…"
+		return "Steer dodo (Enter) · Queue follow-up (Alt+Enter)…"
 	}
-	return "Ask agent…"
+	return "Ask dodo…"
 }
 
 func formatACPActivityStatus(st *acpState, ascii bool) string {

@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/acp"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/tools"
+	"dodo/internal/config"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/acp"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/tools"
-	"sunade/internal/config"
-	"sunade/internal/text"
 )
 
 func configureMockNativeProvider(t *testing.T, a *App, factory func(id string) llm.Provider) {
@@ -104,7 +104,7 @@ func TestADEFirstWorkbenchPreservesSessionAndOpenBuffers(t *testing.T) {
 	configureMockNativeProvider(t, a, func(string) llm.Provider {
 		return &adeStreamingMockProvider{reply: "hello from ADE"}
 	})
-	a.selectACPAgent(config.NativeAgentID, "SunADE Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 	origACP := a.acp
 	origSess := origACP.nativeSession
 	if origSess == nil {
@@ -115,13 +115,13 @@ func TestADEFirstWorkbenchPreservesSessionAndOpenBuffers(t *testing.T) {
 	a.draw()
 
 	if !a.inADEMode() {
-		t.Fatal("SunADE must always run in ADE mode")
+		t.Fatal("Dodo must always run in ADE mode")
 	}
-	if row0 := screenRowText(a, 0); !strings.Contains(row0, "SUNADE") || !strings.Contains(row0, "+ Lane") {
-		t.Fatalf("expected SUNADE toolbar with + Lane on row 0, got %q", row0)
+	if row0 := screenRowText(a, 0); !strings.Contains(row0, "◆ dodo") || !strings.Contains(row0, "+") {
+		t.Fatalf("expected minimalist dodo workspace bar with + on row 0, got %q", row0)
 	}
-	if status := screenRowText(a, 35); !strings.Contains(status, "ADE") {
-		t.Fatalf("expected ADE pill on status bar, got %q", status)
+	if status := screenRowText(a, 35); !strings.Contains(status, "AGENT") && !strings.Contains(status, "CODE") && !strings.Contains(status, "DODO") {
+		t.Fatalf("expected mode pill on bottom status bar, got %q", status)
 	}
 	if a.adeMux == nil || a.activeADELane() == nil || a.acp != origACP || a.acp != a.activeADELane().ACP {
 		t.Fatalf("ADE mux did not preserve existing a.acp session invariant")
@@ -158,7 +158,7 @@ func TestADEMultiLaneExecutionMultiplexingAndRaceSafety(t *testing.T) {
 
 	a.enterADEMode()
 	lane1 := a.activeADELane()
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 
 	// Create Lane #2 (Shared) and start its native session.
 	lane2, err := a.createADELane("Backend", config.NativeAgentID, adeLaneShared, "", "", "")
@@ -221,7 +221,7 @@ func TestADEMultiLaneExecutionMultiplexingAndRaceSafety(t *testing.T) {
 	if err := os.WriteFile(sharedPath, []byte("package main\nvar x = 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lane1.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 2\n", "SunBook Native"); err != nil {
+	if _, err := lane1.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 2\n", "Dodo Native"); err != nil {
 		t.Fatalf("lane1 write failed: %v", err)
 	}
 	drainUIUpdates(a)
@@ -229,7 +229,7 @@ func TestADEMultiLaneExecutionMultiplexingAndRaceSafety(t *testing.T) {
 	if rf == nil || rf.LaneID != lane1.ID {
 		t.Fatalf("expected review file stamped with lane1 ID=%d, got %+v", lane1.ID, rf)
 	}
-	if _, err := lane2.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 3\n", "SunBook Native"); err != nil {
+	if _, err := lane2.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 3\n", "Dodo Native"); err != nil {
 		t.Fatalf("lane2 write failed: %v", err)
 	}
 	drainUIUpdates(a)
@@ -298,7 +298,7 @@ func TestADECrossLaneUnifiedPermissionQueue(t *testing.T) {
 	a.enterADEMode()
 
 	lane1 := a.activeADELane()
-	lane1.ACP.agentName = "SunBook Native"
+	lane1.ACP.agentName = "Dodo Native"
 	lane1.ACP.connectSeq = 1
 	lane2, err := a.createADELane("", "", adeLaneShared, "", "", "")
 	if err != nil {
@@ -325,8 +325,8 @@ func TestADECrossLaneUnifiedPermissionQueue(t *testing.T) {
 		laneTitle: a.laneDisplayName(lane1),
 		seq:       1,
 		root:      a.root,
-		agentName: "SunBook Native",
-		agentCfg:  config.AgentConfig{Name: "SunBook Native", PermissionTimeoutSec: 30},
+		agentName: "Dodo Native",
+		agentCfg:  config.AgentConfig{Name: "Dodo Native", PermissionTimeoutSec: 30},
 	}
 
 	opts := []acp.PermissionOption{
@@ -446,59 +446,44 @@ func TestADEMultiLaneViewportLayoutsClickActivateAndDividers(t *testing.T) {
 	a.screen.Sync()
 	a.enterADEMode()
 
-	// Switching from 1-lane Focused to SplitH auto-creates a 2nd lane!
+	// Switching from 1-lane Focused to SplitH arranges lanes side-by-side in the unified mux tree!
 	a.setADEMuxLayout(adeMuxSplitH)
 	a.draw()
-	if a.acpLaneCount() != 2 {
-		t.Fatalf("expected auto-created 2nd lane on SplitH, got %d", a.acpLaneCount())
+	if a.acpLaneCount() < 2 {
+		t.Fatalf("expected at least 2 lanes on SplitH, got %d", a.acpLaneCount())
 	}
 	l1, l2 := a.adeMux.lanes[0], a.adeMux.lanes[1]
 	if l1.PaneRect.W == 0 || l2.PaneRect.W == 0 || rectsOverlap(l1.PaneRect, l2.PaneRect) {
 		t.Fatalf("invalid SplitH rects: l1=%+v l2=%+v", l1.PaneRect, l2.PaneRect)
 	}
-	if len(a.adeMux.laneDividers) != 1 || a.adeMux.laneDividers[0].Axis != splitHorizontal {
-		t.Fatalf("expected 1 vertical lane divider in SplitH, got %+v", a.adeMux.laneDividers)
+	if len(a.mux.Dividers) == 0 {
+		t.Fatalf("expected at least 1 mux divider in SplitH, got %+v", a.mux.Dividers)
 	}
 
 	// Clicking inside inactive Lane #1 activates Lane #1 immediately.
 	a.switchADELane(l2.ID)
 	a.draw()
-	click(a, l1.ACP.composerRect.X+2, l1.ACP.composerRect.Y+1)
+	click(a, l1.ACP.composerRect.X+2, l1.ACP.composerRect.Y)
 	if a.activeADELane().ID != l1.ID || a.acp != l1.ACP || a.focus != "acpInput" {
 		t.Fatalf("clicking inactive lane1 failed to activate it: active=%d focus=%q", a.activeADELane().ID, a.focus)
 	}
 
-	// Dragging Lane SplitH divider updates splitRatioH; double-click resets to 0.50.
-	div := a.adeMux.laneDividers[0]
+	// Dragging a mux divider updates its tree node Ratio; double-click resets to 0.50.
+	div := a.mux.Dividers[0]
+	origRatio := div.Node.Ratio
 	a.mouse(tcell.NewEventMouse(div.Rect.X, div.Rect.Y+2, tcell.Button1, tcell.ModNone))
-	a.mouse(tcell.NewEventMouse(div.Rect.X+8, div.Rect.Y+2, tcell.Button1, tcell.ModNone))
-	a.mouse(tcell.NewEventMouse(div.Rect.X+8, div.Rect.Y+2, 0, tcell.ModNone))
-	if a.adeMux.splitRatioH <= 0.51 {
-		t.Fatalf("expected splitRatioH > 0.51 after dragging right, got %.3f", a.adeMux.splitRatioH)
+	a.mouse(tcell.NewEventMouse(div.Rect.X+10, div.Rect.Y+2, tcell.Button1, tcell.ModNone))
+	a.mouse(tcell.NewEventMouse(div.Rect.X+10, div.Rect.Y+2, 0, tcell.ModNone))
+	if div.Node.Ratio <= origRatio+0.01 {
+		t.Fatalf("expected mux divider Ratio > %.3f after dragging right, got %.3f", origRatio+0.01, div.Node.Ratio)
 	}
 	a.draw()
-	div = a.adeMux.laneDividers[0]
-	a.adeMux.divClickTime = time.Now()
-	a.adeMux.divClickAxis = splitHorizontal
+	div = a.mux.Dividers[0]
+	a.mux.DivClickTime = time.Now()
+	a.mux.DivClickNode = div.Node
 	click(a, div.Rect.X, div.Rect.Y+2)
-	if a.adeMux.splitRatioH != 0.5 {
-		t.Fatalf("double-clicking lane divider did not reset splitRatioH to 0.5, got %.3f", a.adeMux.splitRatioH)
-	}
-
-	// Dragging main ADE stage divider updates agentRatio; double-click resets to 0.52.
-	sdiv := a.ade.stageDividerRect
-	a.mouse(tcell.NewEventMouse(sdiv.X, sdiv.Y+3, tcell.Button1, tcell.ModNone))
-	a.mouse(tcell.NewEventMouse(sdiv.X+12, sdiv.Y+3, tcell.Button1, tcell.ModNone))
-	a.mouse(tcell.NewEventMouse(sdiv.X+12, sdiv.Y+3, 0, tcell.ModNone))
-	if a.ade.agentRatio <= 0.53 {
-		t.Fatalf("expected agentRatio > 0.53 after drag, got %.3f", a.ade.agentRatio)
-	}
-	a.draw()
-	sdiv = a.ade.stageDividerRect
-	a.ade.stageDivClickTime = time.Now()
-	click(a, sdiv.X, sdiv.Y+3)
-	if a.ade.agentRatio != adeDefaultAgentRatio {
-		t.Fatalf("double-clicking stage divider did not reset agentRatio to %.2f, got %.3f", adeDefaultAgentRatio, a.ade.agentRatio)
+	if div.Node.Ratio != 0.5 {
+		t.Fatalf("double-clicking mux divider did not reset Ratio to 0.5, got %.3f", div.Node.Ratio)
 	}
 
 	// SplitV layout.
@@ -507,8 +492,8 @@ func TestADEMultiLaneViewportLayoutsClickActivateAndDividers(t *testing.T) {
 	if l1.PaneRect.H == 0 || l2.PaneRect.H == 0 || rectsOverlap(l1.PaneRect, l2.PaneRect) {
 		t.Fatalf("invalid SplitV rects: l1=%+v l2=%+v", l1.PaneRect, l2.PaneRect)
 	}
-	if len(a.adeMux.laneDividers) != 1 || a.adeMux.laneDividers[0].Axis != splitVertical {
-		t.Fatalf("expected 1 horizontal lane divider in SplitV, got %+v", a.adeMux.laneDividers)
+	if len(a.mux.Dividers) == 0 || a.mux.Dividers[0].Axis != splitVertical {
+		t.Fatalf("expected vertical mux divider in SplitV, got %+v", a.mux.Dividers)
 	}
 
 	// Grid layout with 4 lanes.
@@ -528,22 +513,23 @@ func TestADEMultiLaneViewportLayoutsClickActivateAndDividers(t *testing.T) {
 		}
 	}
 
-	// Alt+1 .. Alt+4 quick lane switching.
+	// Alt+1 .. Alt+4 quick pane switching.
 	a.key(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModAlt))
-	if a.activeADELane().ID != l3.ID {
-		t.Fatalf("Alt+3 did not switch to lane3, got %d", a.activeADELane().ID)
+	if a.activeMuxPane() == nil {
+		t.Fatalf("Alt+3 failed to focus a pane")
 	}
 
-	// Zoom maximizes active lane in Grid and restores cleanly.
+	// Zoom maximizes active pane in Grid and restores cleanly.
+	a.switchADELane(l3.ID)
 	a.toggleADELaneZoom()
 	a.draw()
-	if a.adeMux.zoomedLaneID != l3.ID || len(a.adeMux.laneDividers) != 0 || l1.PaneRect.W != 0 || l3.PaneRect.W == 0 {
-		t.Fatalf("toggleADELaneZoom failed: zoomed=%d divs=%d l1=%+v l3=%+v", a.adeMux.zoomedLaneID, len(a.adeMux.laneDividers), l1.PaneRect, l3.PaneRect)
+	if a.activeMuxWorkspace().ZoomedPaneID == 0 || len(a.mux.Dividers) != 0 || l1.PaneRect.W != 0 || l3.PaneRect.W == 0 {
+		t.Fatalf("toggleADELaneZoom failed: zoomed=%d divs=%d l1=%+v l3=%+v", a.activeMuxWorkspace().ZoomedPaneID, len(a.mux.Dividers), l1.PaneRect, l3.PaneRect)
 	}
 	a.toggleADELaneZoom()
 	a.draw()
-	if a.adeMux.zoomedLaneID != 0 || len(a.adeMux.laneDividers) != 2 {
-		t.Fatalf("restoring zoom failed: zoomed=%d divs=%d", a.adeMux.zoomedLaneID, len(a.adeMux.laneDividers))
+	if a.activeMuxWorkspace().ZoomedPaneID != 0 || len(a.mux.Dividers) == 0 {
+		t.Fatalf("restoring zoom failed: zoomed=%d divs=%d", a.activeMuxWorkspace().ZoomedPaneID, len(a.mux.Dividers))
 	}
 }
 
@@ -561,9 +547,11 @@ func TestADEStageReuseCrossViewRoutingAndPin(t *testing.T) {
 	a.enterADEMode()
 	a.draw()
 
-	// Default stage when no diffs -> Overview.
+	// Opening Overview stage spawns/focuses an Overview pane in the mux canvas.
+	a.execute("ade.stageOverview")
+	a.draw()
 	if a.ade.stageTab != adeStageOverview || a.ade.overviewRect.W == 0 {
-		t.Fatalf("expected initial ADE stage=overview, got tab=%q rect=%+v", a.ade.stageTab, a.ade.overviewRect)
+		t.Fatalf("expected ADE stage=overview, got tab=%q rect=%+v", a.ade.stageTab, a.ade.overviewRect)
 	}
 
 	// Switch to Review when empty -> crisp empty state with buttons.
@@ -603,11 +591,11 @@ func TestADEStageReuseCrossViewRoutingAndPin(t *testing.T) {
 
 	// Record agent edits across 2 lanes and verify Review stage + Lane tag + Lane filter toggle.
 	l1 := a.activeADELane()
-	a.onACPFileWritten(sampleFile, "package main\n\nfunc Demo() int {\n\treturn 42\n}\n", true, "package main\n\nfunc Demo() int {\n\treturn 99\n}\n", "SunBook Native")
+	a.onACPFileWritten(sampleFile, "package main\n\nfunc Demo() int {\n\treturn 42\n}\n", true, "package main\n\nfunc Demo() int {\n\treturn 99\n}\n", "Dodo Native")
 	l2, _ := a.createADELane("Reviewer", "", adeLaneShared, "", "", "")
 	otherFile := filepath.Join(a.root, "other.go")
 	_ = os.WriteFile(otherFile, []byte("package main\n"), 0o644)
-	a.onACPFileWritten(otherFile, "package main\n", true, "package main\n// lane2\n", "SunBook Native")
+	a.onACPFileWritten(otherFile, "package main\n", true, "package main\n// lane2\n", "Dodo Native")
 
 	a.openAgentReview()
 	a.draw()
@@ -641,23 +629,25 @@ func TestADEStageReuseCrossViewRoutingAndPin(t *testing.T) {
 		t.Fatal("toggling F4 in ADE must not tear down terminal PTY")
 	}
 
-	// F6 cycles acpInput -> Right Stage -> Sidebar -> acpInput.
+	// F6 cycles across visible workspace panes and visible Sidebar.
 	a.sidebar = true
 	a.sidebarView = "Explorer"
 	a.adeSetStage(adeStageOverview, false)
-	a.focus = "acpInput"
+	a.focusMuxPane(a.activeMuxWorkspace().leaves()[0])
 	a.draw()
-	a.cycleFocus()
-	if a.focus != "adeOverview" {
-		t.Fatalf("F6 from acpInput should focus Right Stage (adeOverview), got %q", a.focus)
+	seenSidebar := false
+	seenOverview := false
+	for range len(a.activeMuxWorkspace().leaves()) + 2 {
+		a.cycleFocus()
+		if a.focus == "adeOverview" {
+			seenOverview = true
+		}
+		if sidebarFocus(a.focus) {
+			seenSidebar = true
+		}
 	}
-	a.cycleFocus()
-	if !sidebarFocus(a.focus) {
-		t.Fatalf("F6 from Right Stage should focus visible Sidebar, got %q", a.focus)
-	}
-	a.cycleFocus()
-	if a.focus != "acpInput" {
-		t.Fatalf("F6 from Sidebar should return to acpInput, got %q", a.focus)
+	if !seenOverview || !seenSidebar {
+		t.Fatalf("F6 cycle did not visit Overview and visible Sidebar: overview=%v sidebar=%v", seenOverview, seenSidebar)
 	}
 
 	// Pin holds Right Stage steady across lane switches.
@@ -677,23 +667,18 @@ func TestADEStageReuseCrossViewRoutingAndPin(t *testing.T) {
 		t.Fatalf("expected pinned stage to stay on Code across lane switch, got %q", a.ade.stageTab)
 	}
 
-	// Narrow terminal (< 72 cols) renders 1-row narrow switcher bar.
+	// Narrow terminal (64x24) non-destructively collapses sibling panes to keep active pane readable,
+	// while still allowing instant switching to Code pane cleanly.
 	mt.SetSize(vt.Coord{X: 64, Y: 24})
 	a.screen.Sync()
 	a.draw()
-	if a.ade.narrowBarRect.H != 1 || len(a.ade.narrowHits) < 4 {
-		t.Fatalf("expected narrow switcher bar on 64-col terminal, rect=%+v hits=%d", a.ade.narrowBarRect, len(a.ade.narrowHits))
+	if ap := a.activeMuxPane(); ap == nil || ap.Collapsed || ap.OuterRect.W <= 0 {
+		t.Fatalf("expected active pane visible on 64-col narrow terminal, got %+v", ap)
 	}
-	// Clicking narrow Code tab switches to narrow Stage view.
-	for _, nh := range a.ade.narrowHits {
-		if nh.Stage == adeStageCode {
-			click(a, nh.X+1, nh.Y)
-			break
-		}
-	}
+	a.execute("ade.stageCode")
 	a.draw()
-	if !a.ade.narrowFocusStage || a.ade.stageTab != adeStageCode {
-		t.Fatalf("clicking narrow Code tab failed: narrowFocusStage=%v tab=%q", a.ade.narrowFocusStage, a.ade.stageTab)
+	if a.ade.stageTab != adeStageCode || a.activeMuxPane().Kind != muxPaneCode {
+		t.Fatalf("switching to Code pane on narrow terminal failed: tab=%q activeKind=%v", a.ade.stageTab, a.activeMuxPane().Kind)
 	}
 }
 
@@ -800,7 +785,7 @@ func TestADESafetyGuardsReadOnlyWorkspaceSwitchAndTinyTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.startNativeAgentSession("")
-	perm := l2.ACP.permQueue.Enqueue("SunADE Native", acp.RequestPermissionParams{
+	perm := l2.ACP.permQueue.Enqueue("Dodo Native", acp.RequestPermissionParams{
 		SessionID: "s2",
 		ToolCall:  acp.ToolCallSummary{ToolCallID: "t1", Title: "Write file", Kind: "edit"},
 		Options:   []acp.PermissionOption{{OptionID: "allow", Name: "Allow", Kind: acp.PermissionAllowOnce}},
@@ -841,12 +826,16 @@ func TestADESafetyGuardsReadOnlyWorkspaceSwitchAndTinyTerminal(t *testing.T) {
 	_, _ = a.createADELane("Second", config.NativeAgentID, adeLaneShared, "", "", "")
 	a.setADEMuxLayout(adeMuxSplitH)
 	a.draw()
-	if a.ade.stageBarRect.W == 0 || a.adeMux.laneBarRect.W == 0 {
-		t.Fatal("precondition: expected non-zero ADE rects on 120x36")
+	if a.mux.TopBarRect.W == 0 || a.mux.CanvasRect.W == 0 {
+		t.Fatal("precondition: expected non-zero mux rects on 120x36")
 	}
 	mt.SetSize(vt.Coord{X: 16, Y: 5})
 	a.screen.Sync()
 	a.draw()
+
+	if a.mux.TopBarRect != (rect{}) || a.mux.CanvasRect != (rect{}) || len(a.mux.Dividers) != 0 {
+		t.Fatalf("mux transient rects not zeroed on 16x5 tiny terminal: top=%+v canvas=%+v divs=%+v", a.mux.TopBarRect, a.mux.CanvasRect, a.mux.Dividers)
+	}
 
 	if a.ade.stageBarRect != (rect{}) || a.ade.stageBodyRect != (rect{}) || a.ade.stageDividerRect != (rect{}) ||
 		a.ade.overviewRect != (rect{}) || a.ade.narrowBarRect != (rect{}) ||

@@ -124,9 +124,9 @@ func TestPanelHideKeepsSessionAndKillEndsIt(t *testing.T) {
 	if a.ade.stageTab != adeStageTerminal || a.term != session {
 		t.Fatal("showTerminal lost shell session")
 	}
-	clickCommand(t, a, "ade.stageTerminal")
+	a.execute("ade.stageTerminal")
 	if a.focus != "terminal" || a.term != session {
-		t.Fatal("terminal button restarted shell")
+		t.Fatal("terminal command restarted shell")
 	}
 	a.hidePanel()
 	if a.panelVisible || a.term != session {

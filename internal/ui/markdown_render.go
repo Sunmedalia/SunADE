@@ -9,6 +9,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"dodo/internal/config"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/gdamore/tcell/v3"
@@ -19,9 +22,6 @@ import (
 	extast "github.com/yuin/goldmark/extension/ast"
 	mdtext "github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
-	"sunade/internal/config"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
 )
 
 type markdownRole uint32

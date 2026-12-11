@@ -9,16 +9,16 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
-	"sunade/internal/lsp"
-	"sunade/internal/search"
-	"sunade/internal/sysmetrics"
-	"sunade/internal/terminal"
-	"sunade/internal/toolmgr"
-	"sunade/internal/toolpath"
+	"dodo/internal/acp"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
+	"dodo/internal/lsp"
+	"dodo/internal/search"
+	"dodo/internal/sysmetrics"
+	"dodo/internal/terminal"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
 )
 
 // SearchCacheInvalidator is an optional Backend extension implemented by
@@ -254,7 +254,7 @@ type FormatResult struct {
 	NotFound bool   `json:"notFound,omitempty"`
 }
 
-// Backend defines every host-side capability required by the SunBook UI.
+// Backend defines every host-side capability required by the Dodo UI.
 type Backend interface {
 	Target() Target
 	ConnState() ConnState

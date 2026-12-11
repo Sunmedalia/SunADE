@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"dodo/internal/agent/harness"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/agent/harness"
-	"sunade/internal/text"
 )
 
 const agentSplitModalMinWidth = 84

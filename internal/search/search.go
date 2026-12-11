@@ -1,6 +1,6 @@
 // Package search implements workspace text search (preferring ripgrep with a
 // pure-Go fallback) and workspace file indexing. It is shared by both local
-// workspaces and the remote SunBook server.
+// workspaces and the remote Dodo server.
 package search
 
 import (
@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/toolpath"
+	"dodo/internal/toolpath"
 )
 
 const Limit = 2000

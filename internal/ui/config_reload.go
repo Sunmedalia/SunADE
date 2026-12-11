@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
+	"dodo/internal/config"
+	"dodo/internal/editor"
 )
 
 // reloadConfigFromDisk reloads config.json (and its sibling plugin-settings file)

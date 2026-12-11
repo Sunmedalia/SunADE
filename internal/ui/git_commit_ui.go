@@ -3,8 +3,8 @@ package ui
 import (
 	"strings"
 
+	"dodo/internal/text"
 	"github.com/rivo/uniseg"
-	"sunade/internal/text"
 )
 
 type gitMessageLine struct{ Start, End int }

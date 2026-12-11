@@ -1,5 +1,5 @@
 // Package toolmgr provides a configurable, isolated managed tool catalog and
-// installer (inspired by Zed and Mason) for SunBook. Tools are installed into
+// installer (inspired by Zed and Mason) for Dodo. Tools are installed into
 // <toolsRoot>/packages/<id> and exposed via atomic symlinks in <toolsRoot>/bin
 // without modifying the user's system $PATH.
 package toolmgr
@@ -36,7 +36,7 @@ type Strategy struct {
 	SHA256        map[string]string `json:"sha256,omitempty"`
 }
 
-// Recipe defines a single installable tool in SunBook's managed catalog.
+// Recipe defines a single installable tool in Dodo's managed catalog.
 type Recipe struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
@@ -69,7 +69,7 @@ var (
 	platformPattern   = regexp.MustCompile(`^[a-z0-9]+/[a-z0-9]+$`)
 )
 
-// BuiltinRecipes returns SunBook's default curated installation catalog.
+// BuiltinRecipes returns Dodo's default curated installation catalog.
 func BuiltinRecipes() []Recipe {
 	return []Recipe{
 		{

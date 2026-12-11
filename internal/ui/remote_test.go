@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
+	"dodo/internal/remote/askpass"
+	"dodo/internal/remote/server"
+	"dodo/internal/remote/sshcfg"
+	"dodo/internal/remote/sshclient"
+	"dodo/internal/workspace"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/remote/askpass"
-	"sunade/internal/remote/server"
-	"sunade/internal/remote/sshcfg"
-	"sunade/internal/remote/sshclient"
-	"sunade/internal/workspace"
 )
 
 func newRemoteTestScreen(t *testing.T, w, h int) tcell.Screen {
@@ -63,23 +63,8 @@ Host gpu-node
 	}
 	defer a.Close()
 
-	// Local mode shows bottom-left >< badge and clicking opens Remote-SSH menu.
+	// Local mode keeps the bottom bar uncluttered; remote.menu command opens Remote-SSH modal.
 	a.draw()
-	_, h := s.Size()
-	statusLine := screenRowText(a, h-1)
-	if !strings.Contains(statusLine, "><") {
-		t.Fatalf("status bar missing local remote badge: %q", statusLine)
-	}
-	var remoteBtn *button
-	for i := range a.buttons {
-		if a.buttons[i].Command == "remote.menu" {
-			remoteBtn = &a.buttons[i]
-			break
-		}
-	}
-	if remoteBtn == nil {
-		t.Fatal("remote.menu status bar button not registered")
-	}
 	a.execute("remote.menu")
 	if a.modal == nil || a.modal.Title != "Remote-SSH" {
 		t.Fatalf("expected Remote-SSH menu modal, got %+v", a.modal)

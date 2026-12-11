@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 func TestWorkspaceFormatHelperProcess(t *testing.T) {
-	mode := os.Getenv("SUNBOOK_WS_FMT_HELPER")
+	mode := os.Getenv("DODO_WS_FMT_HELPER")
 	if mode == "" {
 		return
 	}
@@ -55,7 +55,7 @@ func TestLocalBackendFormatExternalSuccessAndCustomExitCode(t *testing.T) {
 		Content:    "hello\n",
 		Command:    exe,
 		Args:       baseArgs,
-		Env:        map[string]string{"SUNBOOK_WS_FMT_HELPER": "upper"},
+		Env:        map[string]string{"DODO_WS_FMT_HELPER": "upper"},
 		TimeoutSec: 5,
 	})
 	if err != nil {
@@ -71,7 +71,7 @@ func TestLocalBackendFormatExternalSuccessAndCustomExitCode(t *testing.T) {
 		Content:   "abc",
 		Command:   exe,
 		Args:      baseArgs,
-		Env:       map[string]string{"SUNBOOK_WS_FMT_HELPER": "exit2"},
+		Env:       map[string]string{"DODO_WS_FMT_HELPER": "exit2"},
 		ExitCodes: []int{0, 2},
 	})
 	if err != nil || res2.Output != "ABC" || res2.ExitCode != 2 {
@@ -84,7 +84,7 @@ func TestLocalBackendFormatExternalSuccessAndCustomExitCode(t *testing.T) {
 		Content: "",
 		Command: exe,
 		Args:    append(append([]string(nil), baseArgs...), "--", "$(id);echo_pwn"),
-		Env:     map[string]string{"SUNBOOK_WS_FMT_HELPER": "literal"},
+		Env:     map[string]string{"DODO_WS_FMT_HELPER": "literal"},
 	})
 	if err != nil || res3.Output != "$(id);echo_pwn" {
 		t.Fatalf("expected literal arg without shell expansion, got (%+v, %v)", res3, err)
@@ -104,7 +104,7 @@ func TestLocalBackendFormatExternalNotFoundTimeoutCancelAndValidation(t *testing
 	res, err := b.FormatExternal(context.Background(), FormatRequest{
 		Root:    dir,
 		Content: "x",
-		Command: "definitely-nonexistent-sunbook-formatter-xyz",
+		Command: "definitely-nonexistent-dodo-formatter-xyz",
 	})
 	if err != nil || !res.NotFound {
 		t.Fatalf("expected NotFound=true and nil err, got (%+v, %v)", res, err)
@@ -136,7 +136,7 @@ func TestLocalBackendFormatExternalNotFoundTimeoutCancelAndValidation(t *testing
 		Content:    "x",
 		Command:    exe,
 		Args:       baseArgs,
-		Env:        map[string]string{"SUNBOOK_WS_FMT_HELPER": "sleep"},
+		Env:        map[string]string{"DODO_WS_FMT_HELPER": "sleep"},
 		TimeoutSec: 1,
 	}); err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("expected timeout error, got %v", err)
@@ -154,7 +154,7 @@ func TestLocalBackendFormatExternalNotFoundTimeoutCancelAndValidation(t *testing
 		Content:    "x",
 		Command:    exe,
 		Args:       baseArgs,
-		Env:        map[string]string{"SUNBOOK_WS_FMT_HELPER": "sleep"},
+		Env:        map[string]string{"DODO_WS_FMT_HELPER": "sleep"},
 		TimeoutSec: 10,
 	})
 	if !errors.Is(err, context.Canceled) {

@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"dodo/internal/config"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
 )
 
 func lspScreenRowText(a *App, y, x0, x1 int) string {
@@ -240,19 +240,19 @@ func (s mockLSPNavServer) Handle(ctx context.Context, c *jsonrpc2.Conn, r *jsonr
 }
 
 func TestUILSPNavHelper(t *testing.T) {
-	if os.Getenv("SUNBOOK_UI_LSP_NAV_HELPER") != "1" {
+	if os.Getenv("DODO_UI_LSP_NAV_HELPER") != "1" {
 		return
 	}
 	ctx := context.Background()
-	c := jsonrpc2.NewConn(ctx, jsonrpc2.NewBufferedStream(testStdio{os.Stdin, os.Stdout}, jsonrpc2.VSCodeObjectCodec{}), mockLSPNavServer{root: os.Getenv("SUNBOOK_UI_LSP_NAV_ROOT")})
+	c := jsonrpc2.NewConn(ctx, jsonrpc2.NewBufferedStream(testStdio{os.Stdin, os.Stdout}, jsonrpc2.VSCodeObjectCodec{}), mockLSPNavServer{root: os.Getenv("DODO_UI_LSP_NAV_ROOT")})
 	<-c.DisconnectNotify()
 	os.Exit(0)
 }
 
 func startMockNavLSP(t *testing.T, a *App) *lsp.Client {
 	t.Helper()
-	t.Setenv("SUNBOOK_UI_LSP_NAV_HELPER", "1")
-	t.Setenv("SUNBOOK_UI_LSP_NAV_ROOT", a.root)
+	t.Setenv("DODO_UI_LSP_NAV_HELPER", "1")
+	t.Setenv("DODO_UI_LSP_NAV_ROOT", a.root)
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -393,8 +393,8 @@ func TestSignatureHelpFloatingBarOverloadsAndAutoTrigger(t *testing.T) {
 	a.applyTheme(preset.Theme)
 	a.draw()
 	assertTerminalBackgrounds(t, a)
-	sunbookTheme, _ := config.FindTheme("sunbook")
-	a.applyTheme(sunbookTheme.Theme)
+	dodoTheme, _ := config.FindTheme("dodo")
+	a.applyTheme(dodoTheme.Theme)
 
 	// Esc dismisses signature bar.
 	a.key(tcell.NewEventKey(tcell.KeyEsc, "", 0))
@@ -660,7 +660,7 @@ func TestHardConstraintsToolbarCommandsAndSettingsPreserved(t *testing.T) {
 		t.Fatalf("first command = %+v, want file.new", a.commands[0])
 	}
 
-	// 2. Top toolbar button order must remain unchanged.
+	// 2. Minimalist top bar exposes Help, Settings, Command Palette, Drawer, and New Workspace pills.
 	a.draw()
 	var topButtons []string
 	for _, b := range a.buttons {
@@ -668,13 +668,13 @@ func TestHardConstraintsToolbarCommandsAndSettingsPreserved(t *testing.T) {
 			topButtons = append(topButtons, b.Command)
 		}
 	}
-	wantPrefix := []string{"app.commands", "app.help", "ade.newLane", "acp.chooseAgent", "review.open", "ade.stageTerminal", "agent.skills", "agent.mcp", "agent.configureNative"}
+	wantPrefix := []string{"app.help", "app.settings", "app.commands", "view.sidebar", "mux.newWorkspace"}
 	if len(topButtons) != len(wantPrefix) {
-		t.Fatalf("top toolbar buttons = %v, want %v", topButtons, wantPrefix)
+		t.Fatalf("top workspace bar buttons = %v, want %v", topButtons, wantPrefix)
 	}
 	for i := range wantPrefix {
 		if topButtons[i] != wantPrefix[i] {
-			t.Fatalf("toolbar button %d = %q, want %q (all: %v)", i, topButtons[i], wantPrefix[i], topButtons)
+			t.Fatalf("top bar button %d = %q, want %q (all: %v)", i, topButtons[i], wantPrefix[i], topButtons)
 		}
 	}
 

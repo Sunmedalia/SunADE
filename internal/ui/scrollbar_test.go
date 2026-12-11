@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	gitservice "dodo/internal/git"
 	"github.com/gdamore/tcell/v3"
-	gitservice "sunade/internal/git"
 )
 
 func findContentBar(t *testing.T, a *App, kind string, group int) contentScrollbar {

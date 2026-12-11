@@ -8,10 +8,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"dodo/internal/editor"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 	"github.com/rivo/uniseg"
-	"sunade/internal/editor"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
 )
 
 func fitLabel(s string, width int) string {

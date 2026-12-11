@@ -9,10 +9,10 @@ import (
 	"sync"
 	"unsafe"
 
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
 )
 
 const (
@@ -42,6 +42,8 @@ type terminalTab struct {
 	selectMode        bool
 	selectCursor      termPos
 	selection         termSelection
+	muxWSID           int
+	muxPaneID         int
 }
 
 type scrollbackAnchor struct {
@@ -314,9 +316,45 @@ func (a *App) startSessionForTab(tab *terminalTab, dir string) (*terminal.Sessio
 	return a.startSessionForTabInRect(tab, dir, a.panelRect)
 }
 
+func (a *App) muxEnvForTerminalTab(tab *terminalTab) []string {
+	var env []string
+	if a.daemon != nil {
+		if a.daemon.SelfID != "" {
+			env = append(env, "DODO_DAEMON_ID="+a.daemon.SelfID)
+		}
+		if a.daemon.SocketPath != "" {
+			env = append(env, "DODO_DAEMON_SOCK="+a.daemon.SocketPath)
+		}
+	}
+	if tab != nil {
+		if tab.muxWSID > 0 {
+			env = append(env, fmt.Sprintf("DODO_WORKSPACE_ID=%d", tab.muxWSID))
+		}
+		if tab.muxPaneID > 0 {
+			env = append(env, fmt.Sprintf("DODO_PANE_ID=%%%d", tab.muxPaneID))
+		}
+	}
+	return env
+}
+
 func (a *App) startSessionForTabInRect(tab *terminalTab, dir string, r rect) (*terminal.Session, error) {
 	if r.W <= 0 || r.H <= 0 {
 		r = a.panelRect
+	}
+	w, h := r.W, r.H
+	if w <= 1 || h <= 1 {
+		sw, sh := 100, 30
+		if a.screen != nil {
+			if cw, ch := a.screen.Size(); cw > 10 && ch > 6 {
+				sw, sh = cw, ch
+			}
+		}
+		if w <= 1 {
+			w = max(80, sw-2)
+		}
+		if h <= 1 {
+			h = max(24, sh-4)
+		}
 	}
 	fg, bg := a.terminalThemeColors()
 	if dir == "" {
@@ -339,9 +377,10 @@ func (a *App) startSessionForTabInRect(tab *terminalTab, dir string, r rect) (*t
 	s, err := a.workspace().StartTerminalWithOptions(a.ctx, terminal.StartOptions{
 		Shell:           a.effectiveShell(),
 		Args:            args,
+		Env:             a.muxEnvForTerminalTab(tab),
 		Dir:             dir,
-		Width:           max(1, r.W),
-		Height:          max(1, r.H),
+		Width:           max(1, w),
+		Height:          max(1, h),
 		ScrollbackLines: a.cfg.TerminalScrollback,
 		DefaultFG:       fg,
 		DefaultBG:       bg,
@@ -708,12 +747,56 @@ func (a *App) newTerminalInPane(p *pane, dir string) {
 		ade := a.ensureADE()
 		ade.stageOpen = true
 		ade.stageTab = adeStageTerminal
+		if ws := a.activeMuxWorkspace(); ws != nil {
+			if existing := ws.findPaneByKind(muxPaneTerminal); existing == nil {
+				mp := a.newMuxPane(muxPaneTerminal, nil)
+				mp.TermPane = p
+				if ap := ws.activePane(); ap != nil {
+					axis := splitHorizontal
+					if len(ws.leaves()) >= 2 {
+						axis = splitVertical
+					}
+					ws.Root.splitLeaf(ap.ID, axis, mp, 0.5)
+				} else {
+					ws.Root = &muxNode{Pane: mp}
+				}
+				ws.ActivePaneID = mp.ID
+				a.syncLegacyADEFromMux()
+			} else if existing.TermPane == nil {
+				existing.TermPane = p
+			}
+		}
 	}
 	a.activePaneID = p.ID
 	a.layout()
 	a.termSeq++
 	tab := &terminalTab{id: a.termSeq, cwd: dir}
-	s, err := a.startSessionForTabInRect(tab, dir, p.BodyRect)
+	if a.mux != nil {
+		for _, ws := range a.mux.Workspaces {
+			if ws == nil {
+				continue
+			}
+			for _, mp := range ws.leaves() {
+				if mp != nil && mp.Kind == muxPaneTerminal && mp.TermPane == p {
+					tab.muxWSID = ws.ID
+					tab.muxPaneID = mp.ID
+					break
+				}
+			}
+			if tab.muxPaneID > 0 {
+				break
+			}
+		}
+	}
+	termRect := p.BodyRect
+	if termRect.W <= 1 || termRect.H <= 1 {
+		if a.mux != nil && tab.muxPaneID > 0 {
+			if _, mp := a.mux.findPaneLocation(tab.muxPaneID); mp != nil && mp.InnerRect.W > 1 && mp.InnerRect.H > 1 {
+				termRect = mp.InnerRect
+			}
+		}
+	}
+	s, err := a.startSessionForTabInRect(tab, dir, termRect)
 	if err != nil {
 		tab.closed = true
 		a.showError(err)
@@ -765,6 +848,25 @@ func (a *App) restartTerminal(tab *terminalTab) {
 		ade := a.ensureADE()
 		ade.stageOpen = true
 		ade.stageTab = adeStageTerminal
+		if ws := a.activeMuxWorkspace(); ws != nil {
+			if existing := ws.findPaneByKind(muxPaneTerminal); existing == nil {
+				mp := a.newMuxPane(muxPaneTerminal, nil)
+				mp.TermPane = p
+				if ap := ws.activePane(); ap != nil {
+					axis := splitHorizontal
+					if len(ws.leaves()) >= 2 {
+						axis = splitVertical
+					}
+					ws.Root.splitLeaf(ap.ID, axis, mp, 0.5)
+				} else {
+					ws.Root = &muxNode{Pane: mp}
+				}
+				ws.ActivePaneID = mp.ID
+				a.syncLegacyADEFromMux()
+			} else if existing.TermPane == nil {
+				existing.TermPane = p
+			}
+		}
 	}
 	a.activePaneID = p.ID
 	a.layout()

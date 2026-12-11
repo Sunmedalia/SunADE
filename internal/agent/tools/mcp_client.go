@@ -17,9 +17,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/config"
 )
 
 const maxMCPStderrBytes = 32 * 1024
@@ -210,7 +210,7 @@ func ConnectMCPWithOptions(ctx context.Context, serverID string, cfg config.MCPS
 		"protocolVersion": mcpProtocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo": map[string]any{
-			"name":    "sunade-native-agent",
+			"name":    "dodo-native-agent",
 			"version": "1.0.0",
 		},
 	})
@@ -866,7 +866,7 @@ func unwrapJSONRPCResult(raw []byte) (json.RawMessage, error) {
 	return env.Result, nil
 }
 
-// MCPToolAdapter wraps one remote MCP tool as a standard SunBook Harness Tool.
+// MCPToolAdapter wraps one remote MCP tool as a standard Dodo Harness Tool.
 type MCPToolAdapter struct {
 	Client *MCPClient
 	Desc   MCPToolDescriptor

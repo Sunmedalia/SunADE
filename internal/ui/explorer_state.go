@@ -4,7 +4,7 @@ import (
 	"context"
 	"os"
 
-	"sunade/internal/editor"
+	"dodo/internal/editor"
 )
 
 // explorerState owns Explorer tree rows, filtering, fuzzy file indexing,

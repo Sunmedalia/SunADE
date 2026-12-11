@@ -277,7 +277,7 @@ type WorkspaceCache struct {
 	treeMisses atomic.Uint64
 }
 
-// NewWorkspaceCache constructs a WorkspaceCache honoring SUNADE_NO_SEARCH_CACHE.
+// NewWorkspaceCache constructs a WorkspaceCache honoring DODO_NO_SEARCH_CACHE.
 func NewWorkspaceCache() *WorkspaceCache {
 	disabled := isSearchCacheDisabledEnv()
 	return NewWorkspaceCacheWithCapacity(!disabled, defaultMaxCacheContentBytes)
@@ -302,7 +302,7 @@ func NewWorkspaceCacheWithCapacity(enabled bool, maxContentBytes int) *Workspace
 }
 
 func isSearchCacheDisabledEnv() bool {
-	v := strings.TrimSpace(os.Getenv("SUNADE_NO_SEARCH_CACHE"))
+	v := strings.TrimSpace(os.Getenv("DODO_NO_SEARCH_CACHE"))
 	return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
 }
 

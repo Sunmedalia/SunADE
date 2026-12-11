@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/config"
+	"dodo/internal/text"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/text"
 )
 
 type stdio struct {
@@ -40,7 +40,7 @@ func (s *fakeServer) Handle(ctx context.Context, c *jsonrpc2.Conn, r *jsonrpc2.R
 	switch r.Method {
 	case "initialize":
 		var sync any = 1
-		if os.Getenv("SUNBOOK_LSP_SYNC") == "2" {
+		if os.Getenv("DODO_LSP_SYNC") == "2" {
 			sync = map[string]any{"openClose": true, "change": 2}
 		}
 		result = map[string]any{"capabilities": map[string]any{"positionEncoding": "utf-16", "completionProvider": map[string]any{}, "definitionProvider": true, "documentFormattingProvider": true, "textDocumentSync": sync}}
@@ -90,7 +90,7 @@ func (s *fakeServer) Handle(ctx context.Context, c *jsonrpc2.Conn, r *jsonrpc2.R
 	}
 }
 func TestServerHelper(t *testing.T) {
-	if os.Getenv("SUNBOOK_LSP_HELPER") != "1" {
+	if os.Getenv("DODO_LSP_HELPER") != "1" {
 		return
 	}
 	ctx := context.Background()
@@ -99,7 +99,7 @@ func TestServerHelper(t *testing.T) {
 	os.Exit(0)
 }
 func TestStdioLifecycleDiagnosticsAndCancellation(t *testing.T) {
-	t.Setenv("SUNBOOK_LSP_HELPER", "1")
+	t.Setenv("DODO_LSP_HELPER", "1")
 	exe, e := os.Executable()
 	if e != nil {
 		t.Fatal(e)
@@ -183,10 +183,10 @@ func TestPositionAndResponseShapes(t *testing.T) {
 }
 
 // Optional integration suite. It uses user-installed tools and never downloads
-// anything. Set SUNBOOK_LSP_INTEGRATION=1 to run all three language servers.
+// anything. Set DODO_LSP_INTEGRATION=1 to run all three language servers.
 func TestRealServers(t *testing.T) {
-	if os.Getenv("SUNBOOK_LSP_INTEGRATION") != "1" {
-		t.Skip("set SUNBOOK_LSP_INTEGRATION=1 with language servers installed")
+	if os.Getenv("DODO_LSP_INTEGRATION") != "1" {
+		t.Skip("set DODO_LSP_INTEGRATION=1 with language servers installed")
 	}
 	cases := []struct {
 		key, name, source string
@@ -441,7 +441,7 @@ func TestRangeChangesMergeAndFullTextReplaces(t *testing.T) {
 }
 
 func TestIncrementalSyncKeepsServerInStep(t *testing.T) {
-	t.Setenv("SUNBOOK_LSP_SYNC", "2")
+	t.Setenv("DODO_LSP_SYNC", "2")
 	c := helperClient(t, func(string) {})
 	if !c.incremental {
 		t.Fatal("options-form textDocumentSync change kind was not detected")
@@ -493,8 +493,8 @@ func TestIncrementalSyncKeepsServerInStep(t *testing.T) {
 // Optional: after random edits, undo and multi-cursor renames sent as ranges,
 // each server must report the same symbols as a fresh full-text open.
 func TestRealServersIncrementalSync(t *testing.T) {
-	if os.Getenv("SUNBOOK_LSP_INTEGRATION") != "1" {
-		t.Skip("set SUNBOOK_LSP_INTEGRATION=1 with language servers installed")
+	if os.Getenv("DODO_LSP_INTEGRATION") != "1" {
+		t.Skip("set DODO_LSP_INTEGRATION=1 with language servers installed")
 	}
 	for _, tc := range []struct{ key, name, source, function string }{
 		{"go", "main.go", "package main\n\n// 中文 😀\nfunc main() {}\n", "func f%d() { _ = \"😀 中文 é\" }\n"},

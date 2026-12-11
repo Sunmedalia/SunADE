@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
 )
 
 type recordingTermBackend struct {
@@ -208,7 +208,7 @@ func TestTerminalSelectModeCopiesFromAltScreenMouseReportingAgent(t *testing.T) 
 	click(a, r.X+2, r.Y+1)
 	click(a, r.X+2, r.Y+1)
 	if !a.terminalActive.selection.Active {
-		t.Fatal("double-click in Select Mode did not create SunBook selection")
+		t.Fatal("double-click in Select Mode did not create Dodo selection")
 	}
 	if got := extractTerminalSelection(a.terminalActive); got != "hello_pi_token" {
 		t.Fatalf("double-click in Select Mode selected %q, want %q", got, "hello_pi_token")

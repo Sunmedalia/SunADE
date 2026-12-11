@@ -5,9 +5,9 @@ import (
 	"strings"
 	"sync"
 
+	"dodo/internal/text"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/odvcencio/gotreesitter"
-	"sunade/internal/text"
 )
 
 // MaxFileBytes bounds incremental Tree-sitter parsing (higher than Chroma's 2 MiB limit).
@@ -968,7 +968,7 @@ func cleanSymbolName(s string) string {
 }
 
 // captureToken maps Tree-sitter capture names onto Chroma TokenTypes so all
-// SunBook color themes and terminal-default palettes apply consistently.
+// Dodo color themes and terminal-default palettes apply consistently.
 func captureToken(name string) (chroma.TokenType, bool) {
 	if name == "" || name[0] == '_' || name == "none" || name == "spell" || name == "nospell" {
 		return chroma.Text, false

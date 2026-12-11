@@ -10,7 +10,7 @@ import (
 )
 
 func withTargetLock(ctx context.Context, targetPath string, fn func() error) error {
-	lockPath := filepath.Join(filepath.Dir(targetPath), ".sunade-update-"+filepath.Base(targetPath)+".lock")
+	lockPath := filepath.Join(filepath.Dir(targetPath), ".dodo-update-"+filepath.Base(targetPath)+".lock")
 	for {
 		if err := ctx.Err(); err != nil {
 			return err

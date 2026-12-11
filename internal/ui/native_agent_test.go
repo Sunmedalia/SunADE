@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/tools"
-	"sunade/internal/config"
-	"sunade/internal/review"
+	"dodo/internal/acp"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/tools"
+	"dodo/internal/config"
+	"dodo/internal/review"
 )
 
 type uiMockProvider struct {
@@ -128,8 +128,8 @@ func TestNativeAgentUnifiedPanelEditReviewAndRewind(t *testing.T) {
 		return mockProv, nil
 	}
 
-	// Select SunBook Native in unified Agent Panel.
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	// Select Dodo Native in unified Agent Panel.
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 	if a.acp == nil || a.acp.nativeSession == nil || a.acp.state != acp.StateReady {
 		t.Fatalf("expected native session ready, got %+v", a.acp)
 	}
@@ -187,7 +187,7 @@ func TestNativeAgentConfigureModalSavesSecretAndSwitchesMode(t *testing.T) {
 	a.cfg.NativeAgent = config.DefaultNativeAgentConfig()
 
 	a.configureNativeAgent()
-	if a.modal == nil || !strings.Contains(a.modal.Title, "Configure SunADE Native Agent") {
+	if a.modal == nil || !strings.Contains(a.modal.Title, "Configure Dodo Native Agent") {
 		t.Fatalf("expected configure modal, got %+v", a.modal)
 	}
 

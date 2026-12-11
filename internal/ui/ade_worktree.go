@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 type adeWorktreeEntry struct {

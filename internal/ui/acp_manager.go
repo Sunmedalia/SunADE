@@ -15,17 +15,17 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/skills"
-	"sunade/internal/agent/tools"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/review"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
+	"dodo/internal/acp"
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/skills"
+	"dodo/internal/agent/tools"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/review"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 )
 
 const (
@@ -379,7 +379,7 @@ func (a *App) syncNativeAgentIdleMetadata() {
 
 func (a *App) resolveInitialAgent() (string, string, config.AgentConfig) {
 	if a.cfg.DefaultAgent == config.NativeAgentID && a.cfg.NativeAgent.IsEnabled() {
-		return config.NativeAgentID, "SunADE Native", config.AgentConfig{}
+		return config.NativeAgentID, "Dodo Native", config.AgentConfig{}
 	}
 	agents := a.cfg.Agents
 	if len(agents) == 0 {
@@ -391,7 +391,7 @@ func (a *App) resolveInitialAgent() (string, string, config.AgentConfig) {
 		}
 	}
 	if a.cfg.NativeAgent.IsEnabled() {
-		return config.NativeAgentID, "SunADE Native", config.AgentConfig{}
+		return config.NativeAgentID, "Dodo Native", config.AgentConfig{}
 	}
 	resolved := acp.ResolveAgents(agents)
 	if len(resolved) > 0 {
@@ -469,6 +469,13 @@ func (a *App) openACPPanel() {
 	st := a.ensureACP()
 	st.open = true
 	a.focus = "acpInput"
+	if a.mux != nil {
+		if al := a.activeADELane(); al != nil {
+			if _, mp := a.mux.findLaneLocation(al.ID); mp != nil {
+				a.focusMuxPane(mp)
+			}
+		}
+	}
 	a.invalidate()
 }
 
@@ -509,7 +516,7 @@ func (a *App) chooseACPAgent() {
 			items := make([]item, 0, len(probed)+2)
 			if a.cfg.NativeAgent.IsEnabled() {
 				pid, pcfg, mod := config.ResolveActiveNativeProvider(a.cfg.NativeAgent, a.cfg.AgentSecrets)
-				nLabel := "SunADE Native (Built-in)"
+				nLabel := "Dodo Native (Built-in)"
 				if st.agentID == config.NativeAgentID {
 					nLabel += " (selected)"
 				}
@@ -528,11 +535,11 @@ func (a *App) chooseACPAgent() {
 					Label:  nLabel,
 					Detail: nDetail,
 					Action: func() {
-						a.selectACPAgent(config.NativeAgentID, "SunADE Native", config.AgentConfig{})
+						a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 					},
 				})
 				items = append(items, item{
-					Label:  "Configure SunADE Native Agent…",
+					Label:  "Configure Dodo Native Agent…",
 					Detail: "Provider, Model, API Key (0600), Reasoning, Sandbox & Connection Test",
 					Action: a.configureNativeAgent,
 				})
@@ -758,7 +765,7 @@ func (a *App) startACPSession(resume bool) {
 					a.acp.state = acp.StateError
 					a.acp.lastError = err.Error()
 					if errors.Is(err, workspace.ErrUnsupported) {
-						a.acp.lastError = "Remote sunade-server does not support ACP yet; reconnect/update remote server"
+						a.acp.lastError = "Remote dodo-server does not support ACP yet; reconnect/update remote server"
 					}
 					a.appendACPSystemBlock("Failed to start " + agName + ": " + a.acp.lastError)
 					a.touchADELaneActivity(st, true)
@@ -1842,7 +1849,7 @@ func (b *acpHostBridge) ReadTextFile(ctx context.Context, req acp.ReadTextFilePa
 		}
 	}
 
-	// Prefer live in-memory buffer when the document is open in SunBook (includes unsaved edits).
+	// Prefer live in-memory buffer when the document is open in Dodo (includes unsaved edits).
 	type memSnap struct {
 		found   bool
 		content string
@@ -2634,7 +2641,7 @@ func (a *App) agentSkillsConfigDir() string {
 		return filepath.Dir(a.cfg.FilePath)
 	}
 	if ucd, err := os.UserConfigDir(); err == nil && ucd != "" {
-		return filepath.Join(ucd, "SunADE")
+		return filepath.Join(ucd, "Dodo")
 	}
 	return ""
 }
@@ -2693,7 +2700,7 @@ func (a *App) invalidateWorkspaceMCPCache(triggerRefresh bool) {
 }
 
 // onWorkspaceMCPFilesChanged responds to file watcher create/write/remove/rename
-// events (and watcher overflow) affecting workspace .mcp.json or .sunbook/mcp.json.
+// events (and watcher overflow) affecting workspace .mcp.json or .dodo/mcp.json.
 func (a *App) onWorkspaceMCPFilesChanged() {
 	if a.acp == nil {
 		return
@@ -2710,7 +2717,7 @@ func (a *App) onWorkspaceMCPFilesChanged() {
 	a.invalidateWorkspaceMCPCache(true)
 }
 
-// refreshWorkspaceMCPCacheAsync reads workspace .mcp.json / .sunbook/mcp.json off the UI
+// refreshWorkspaceMCPCacheAsync reads workspace .mcp.json / .dodo/mcp.json off the UI
 // goroutine and caches both empty and populated results so redraws never block on disk/SSH RPCs.
 func (a *App) refreshWorkspaceMCPCacheAsync() {
 	st := a.ensureACP()

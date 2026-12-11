@@ -13,18 +13,12 @@ import (
 	"strings"
 )
 
-// NativeAgentID is the reserved agent identifier for SunADE's built-in Go agent harness.
-const NativeAgentID = "sunade-native"
+// NativeAgentID is the reserved agent identifier for Dodo's built-in Go agent harness.
+const NativeAgentID = "dodo-native"
 
-// IsNativeAgentID reports whether id refers to the built-in Go agent harness
-// (accepting both "sunade-native" and legacy "sunbook-native").
+// IsNativeAgentID reports whether id refers to Dodo's built-in Go agent harness.
 func IsNativeAgentID(id string) bool {
-	switch strings.ToLower(strings.TrimSpace(id)) {
-	case NativeAgentID, "sunbook-native":
-		return true
-	default:
-		return false
-	}
+	return strings.EqualFold(strings.TrimSpace(id), NativeAgentID)
 }
 
 // ModelConfig optionally describes context limits and pricing overrides for a model.
@@ -41,7 +35,7 @@ type ModelConfig struct {
 	SupportsTools          *bool   `json:"supportsTools,omitempty"`
 }
 
-// LLMProviderConfig configures one LLM API provider for SunBook's Native Agent.
+// LLMProviderConfig configures one LLM API provider for Dodo's Native Agent.
 // API keys are intentionally excluded from config.json; use APIKeyEnv or the
 // owner-only .agent-secrets.json sidecar file.
 type LLMProviderConfig struct {
@@ -206,7 +200,7 @@ func (u AgentUIConfig) EffectiveShowTimestamps() bool {
 	return u.ShowTimestamps == nil || *u.ShowTimestamps
 }
 
-// NativeAgentConfig configures SunBook's built-in Go Agent Harness.
+// NativeAgentConfig configures Dodo's built-in Go Agent Harness.
 type NativeAgentConfig struct {
 	Enabled                  *bool                        `json:"enabled,omitempty"`
 	DefaultProvider          string                       `json:"defaultProvider,omitempty"`
@@ -382,7 +376,7 @@ func DefaultNativeAgentProviders() map[string]LLMProviderConfig {
 	}
 }
 
-// DefaultNativeAgentConfig returns default settings for SunBook's built-in Native Agent.
+// DefaultNativeAgentConfig returns default settings for Dodo's built-in Native Agent.
 func DefaultNativeAgentConfig() NativeAgentConfig {
 	return NativeAgentConfig{
 		DefaultMode:         "auto",
@@ -653,7 +647,7 @@ func ValidateMCPServerConfig(id string, m MCPServerConfig) error {
 // DiscoveredMCPServer represents an MCP server declaration together with its config source.
 type DiscoveredMCPServer struct {
 	ID           string
-	Source       string // "global" | "workspace:.sunade/mcp.json" | "workspace:.sunbook/mcp.json" | "workspace:.mcp.json"
+	Source       string // "global" | "workspace:.dodo/mcp.json" | "workspace:.dodo/mcp.json" | "workspace:.mcp.json"
 	BindingScope string // canonical workspace identity for non-global entries (empty for global)
 	Config       MCPServerConfig
 	Error        string
@@ -977,7 +971,7 @@ func IsLocalFolderTrusted(trustedFolders []string, dir string) bool {
 	return false
 }
 
-// ParseMCPConfigFile parses a project-level .mcp.json or .sunbook/mcp.json file.
+// ParseMCPConfigFile parses a project-level .mcp.json or .dodo/mcp.json file.
 // It accepts standard {"mcpServers": {...}} (and falls back to {"servers": {...}}).
 func ParseMCPConfigFile(data []byte, source string) ([]DiscoveredMCPServer, error) {
 	var raw struct {

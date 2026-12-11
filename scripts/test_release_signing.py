@@ -51,11 +51,11 @@ class ReleaseSigningTests(unittest.TestCase):
         self.assertIn("  publish:", workflow)
         package_block = workflow.split("  package:", 1)[1].split("  publish:", 1)[0]
         publish_block = workflow.split("  publish:", 1)[1]
-        self.assertNotIn("SUNADE_RELEASE_SIGNING_KEY", package_block)
-        self.assertNotIn("SUNADE_RELEASE_COSIGN_KEY", package_block)
+        self.assertNotIn("DODO_RELEASE_SIGNING_KEY", package_block)
+        self.assertNotIn("DODO_RELEASE_COSIGN_KEY", package_block)
         self.assertIn("scripts/release_signing.py validate", package_block)
-        self.assertIn("SUNADE_RELEASE_SIGNING_KEY", publish_block)
-        self.assertIn("SUNADE_RELEASE_COSIGN_KEY", publish_block)
+        self.assertIn("DODO_RELEASE_SIGNING_KEY", publish_block)
+        self.assertIn("DODO_RELEASE_COSIGN_KEY", publish_block)
         self.assertIn("scripts/release_signing.py sign-release", publish_block)
         self.assertIn("scripts/release_signing.py verify-assets", publish_block)
 
@@ -74,7 +74,7 @@ class ReleaseSigningTests(unittest.TestCase):
             {"signingEnabled": True, "publicKeyHex": k1, "additionalPublicKeysHex": [], "coSignPublicKeyHex": "bad"},
             {"signingEnabled": True, "publicKeyHex": k1, "extraKey": True},
         ]
-        with tempfile.TemporaryDirectory(prefix="sunade-sign-cfg-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="dodo-sign-cfg-") as tmp:
             for idx, payload in enumerate(invalid_cases):
                 cfg_path = Path(tmp) / f"bad-{idx}.json"
                 cfg_path.write_text(json.dumps(payload), encoding="utf-8")
@@ -102,11 +102,11 @@ class ReleaseSigningTests(unittest.TestCase):
     def test_sign_release_guards_missing_and_mismatched_keys(self) -> None:
         pub1, seed1 = _generate_keypair()
         pub2, seed2 = _generate_keypair()
-        with tempfile.TemporaryDirectory(prefix="sunade-sign-guard-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="dodo-sign-guard-") as tmp:
             tmp_path = Path(tmp)
             sums = tmp_path / "SHA256SUMS"
             sig = tmp_path / "SHA256SUMS.sig"
-            sums.write_text(f"{'0' * 64}  sunade_0.5.6_linux_amd64.tar.gz\n", encoding="utf-8")
+            sums.write_text(f"{'0' * 64}  dodo_0.5.6_linux_amd64.tar.gz\n", encoding="utf-8")
 
             # 1. Disabled config skips signing and removes any stale signature.
             disabled_cfg = tmp_path / "disabled.json"
@@ -128,7 +128,7 @@ class ReleaseSigningTests(unittest.TestCase):
                     str(sig),
                 ],
                 cwd=REPO_ROOT,
-                env={k: v for k, v in os.environ.items() if k != "SUNADE_RELEASE_SIGNING_KEY"},
+                env={k: v for k, v in os.environ.items() if k != "DODO_RELEASE_SIGNING_KEY"},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -155,7 +155,7 @@ class ReleaseSigningTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            env_missing = {k: v for k, v in os.environ.items() if k != "SUNADE_RELEASE_SIGNING_KEY"}
+            env_missing = {k: v for k, v in os.environ.items() if k != "DODO_RELEASE_SIGNING_KEY"}
             proc_missing = subprocess.run(
                 [
                     sys.executable,
@@ -179,7 +179,7 @@ class ReleaseSigningTests(unittest.TestCase):
             self.assertFalse(sig.exists())
 
             # 3. Enabled config aborts when secret does not match pinned publicKeyHex.
-            env_mismatch = dict(env_missing, SUNADE_RELEASE_SIGNING_KEY=seed2)
+            env_mismatch = dict(env_missing, DODO_RELEASE_SIGNING_KEY=seed2)
             proc_mismatch = subprocess.run(
                 [
                     sys.executable,
@@ -203,7 +203,7 @@ class ReleaseSigningTests(unittest.TestCase):
             self.assertFalse(sig.exists())
 
             # 4. Enabled config succeeds with matching secret and passes verify-assets.
-            env_match = dict(env_missing, SUNADE_RELEASE_SIGNING_KEY=seed1)
+            env_match = dict(env_missing, DODO_RELEASE_SIGNING_KEY=seed1)
             proc_ok = subprocess.run(
                 [
                     sys.executable,
@@ -227,7 +227,7 @@ class ReleaseSigningTests(unittest.TestCase):
             release_signing.verify_assets(enabled_cfg, sums, sig, repo_root=REPO_ROOT)
 
             # Tampering SHA256SUMS makes verify-assets fail.
-            sums.write_text(f"{'1' * 64}  sunade_0.5.6_linux_amd64.tar.gz\n", encoding="utf-8")
+            sums.write_text(f"{'1' * 64}  dodo_0.5.6_linux_amd64.tar.gz\n", encoding="utf-8")
             with self.assertRaises(RuntimeError):
                 release_signing.verify_assets(enabled_cfg, sums, sig, repo_root=REPO_ROOT)
 
@@ -236,11 +236,11 @@ class ReleaseSigningTests(unittest.TestCase):
         pub_new, seed_new = _generate_keypair()
         _, seed_wrong = _generate_keypair()
 
-        with tempfile.TemporaryDirectory(prefix="sunade-cosign-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="dodo-cosign-") as tmp:
             tmp_path = Path(tmp)
             sums = tmp_path / "SHA256SUMS"
             sig = tmp_path / "SHA256SUMS.sig"
-            sums.write_text(f"{'2' * 64}  sunade_0.5.9_linux_amd64.tar.gz\n", encoding="utf-8")
+            sums.write_text(f"{'2' * 64}  dodo_0.5.9_linux_amd64.tar.gz\n", encoding="utf-8")
 
             # Rotation window config: new key is primary, retiring old key co-signs.
             cosign_cfg = tmp_path / "cosign.json"
@@ -258,10 +258,10 @@ class ReleaseSigningTests(unittest.TestCase):
             base_env = {
                 k: v
                 for k, v in os.environ.items()
-                if k not in ("SUNADE_RELEASE_SIGNING_KEY", "SUNADE_RELEASE_COSIGN_KEY")
+                if k not in ("DODO_RELEASE_SIGNING_KEY", "DODO_RELEASE_COSIGN_KEY")
             }
 
-            # Missing SUNADE_RELEASE_COSIGN_KEY aborts release.
+            # Missing DODO_RELEASE_COSIGN_KEY aborts release.
             proc_missing = subprocess.run(
                 [
                     sys.executable,
@@ -275,16 +275,16 @@ class ReleaseSigningTests(unittest.TestCase):
                     str(sig),
                 ],
                 cwd=REPO_ROOT,
-                env=dict(base_env, SUNADE_RELEASE_SIGNING_KEY=seed_new),
+                env=dict(base_env, DODO_RELEASE_SIGNING_KEY=seed_new),
                 capture_output=True,
                 text=True,
                 check=False,
             )
             self.assertNotEqual(proc_missing.returncode, 0)
-            self.assertIn("SUNADE_RELEASE_COSIGN_KEY", proc_missing.stderr)
+            self.assertIn("DODO_RELEASE_COSIGN_KEY", proc_missing.stderr)
             self.assertFalse(sig.exists())
 
-            # Mismatched SUNADE_RELEASE_COSIGN_KEY aborts release.
+            # Mismatched DODO_RELEASE_COSIGN_KEY aborts release.
             proc_wrong = subprocess.run(
                 [
                     sys.executable,
@@ -300,8 +300,8 @@ class ReleaseSigningTests(unittest.TestCase):
                 cwd=REPO_ROOT,
                 env=dict(
                     base_env,
-                    SUNADE_RELEASE_SIGNING_KEY=seed_new,
-                    SUNADE_RELEASE_COSIGN_KEY=seed_wrong,
+                    DODO_RELEASE_SIGNING_KEY=seed_new,
+                    DODO_RELEASE_COSIGN_KEY=seed_wrong,
                 ),
                 capture_output=True,
                 text=True,
@@ -327,8 +327,8 @@ class ReleaseSigningTests(unittest.TestCase):
                 cwd=REPO_ROOT,
                 env=dict(
                     base_env,
-                    SUNADE_RELEASE_SIGNING_KEY=seed_new,
-                    SUNADE_RELEASE_COSIGN_KEY=seed_old,
+                    DODO_RELEASE_SIGNING_KEY=seed_new,
+                    DODO_RELEASE_COSIGN_KEY=seed_old,
                 ),
                 capture_output=True,
                 text=True,
@@ -352,7 +352,7 @@ class ReleaseSigningTests(unittest.TestCase):
 
         k1 = "1" * 64
         k2 = "2" * 64
-        with tempfile.TemporaryDirectory(prefix="sunade-pkg-test-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="dodo-pkg-test-") as tmp:
             tmp_path = Path(tmp)
             cfg_path = tmp_path / "release_signing.json"
             cfg_path.write_text(
@@ -366,7 +366,7 @@ class ReleaseSigningTests(unittest.TestCase):
                 encoding="utf-8",
             )
             out_dir = tmp_path / "dist"
-            env = {k: v for k, v in os.environ.items() if k != "SUNADE_RELEASE_SIGNING_KEY"}
+            env = {k: v for k, v in os.environ.items() if k != "DODO_RELEASE_SIGNING_KEY"}
             subprocess.run(
                 [
                     sys.executable,
@@ -389,17 +389,17 @@ class ReleaseSigningTests(unittest.TestCase):
                 text=True,
             )
             if goos == "windows":
-                archive = out_dir / f"sunade_0.5.9_{goos}_{goarch}.zip"
+                archive = out_dir / f"dodo_0.5.9_{goos}_{goarch}.zip"
                 self.assertTrue(archive.is_file())
                 with zipfile.ZipFile(archive, "r") as bundle:
-                    bin_bytes = bundle.read("sunade.exe")
+                    bin_bytes = bundle.read("dodo.exe")
             else:
-                archive = out_dir / f"sunade_0.5.9_{goos}_{goarch}.tar.gz"
+                archive = out_dir / f"dodo_0.5.9_{goos}_{goarch}.tar.gz"
                 self.assertTrue(archive.is_file())
                 with tarfile.open(archive, "r:gz") as bundle:
-                    member = bundle.getmember("sunade")
+                    member = bundle.getmember("dodo")
                     bin_bytes = bundle.extractfile(member).read()
-            self.assertIn(b"SUNADE_BIN_META_V1:0.5.9:release:END_META", bin_bytes)
+            self.assertIn(b"DODO_BIN_META_V1:0.5.9:release:END_META", bin_bytes)
             self.assertIn(k1.encode("ascii"), bin_bytes)
             self.assertIn(k2.encode("ascii"), bin_bytes)
 

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 func (a *App) buttonEnabled(id string) bool {
@@ -204,7 +204,7 @@ func (a *App) drawADEToolbar(x, w int) {
 		{"Terminal", "ade.stageTerminal", "Show Terminal stage (Ctrl+K 3 / F4)", termActive},
 		{skLabel, "agent.skills", "Manage workspace & user Skills", false},
 		{mcpLabel, "agent.mcp", "Manage MCP servers", mcpConn > 0},
-		{"Cfg", "agent.configureNative", "Open SunADE Native Agent Control Center", false},
+		{"Cfg", "agent.configureNative", "Open Dodo Native Agent Control Center", false},
 	}
 	compact := a.cfg.CompactUI || w < 96
 	for _, act := range actions {
@@ -224,7 +224,7 @@ func (a *App) drawToolbar() {
 	w, _ := a.screen.Size()
 	x := 1
 	if w >= 60 {
-		a.put(x, 0, 7, "SUNADE", a.accent.Bold(true))
+		a.put(x, 0, 7, "DODO", a.accent.Bold(true))
 		x = 8
 	}
 	a.drawADEToolbar(x, w)

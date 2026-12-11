@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
 )
 
 func previewFixtures(t *testing.T, a *App) []string {
@@ -65,9 +65,8 @@ func TestExplorerClickOpensReadOnlyPreviewAndReclickUnlocksEditing(t *testing.T)
 	if !strings.Contains(breadcrumbLine, "Read-Only") {
 		t.Fatalf("breadcrumb bar missing Read-Only badge: %q", breadcrumbLine)
 	}
-	hintLine := screenRowText(a, h-2)
-	if !strings.Contains(hintLine, "Read-only preview") {
-		t.Fatalf("hint bar missing Read-only preview hint: %q", hintLine)
+	if !strings.Contains(statusLine, "Read-only preview") {
+		t.Fatalf("status bar missing Read-only preview hint: %q", statusLine)
 	}
 
 	a.highlight[first] = highlights{Version: first.Buffer.Version}
@@ -106,7 +105,7 @@ func TestExplorerClickOpensReadOnlyPreviewAndReclickUnlocksEditing(t *testing.T)
 		t.Fatal("unlocked tab still looks like a preview")
 	}
 	statusLine = screenRowText(a, h-1)
-	if strings.Contains(statusLine, "READ-ONLY") || !strings.Contains(statusLine, "EDITOR") {
+	if strings.Contains(statusLine, "READ-ONLY") || (!strings.Contains(statusLine, "CODE") && !strings.Contains(statusLine, "EDITOR")) {
 		t.Fatalf("unlocked status bar still shows read-only/preview: %q", statusLine)
 	}
 	a.key(tcell.NewEventKey(tcell.KeyRune, "X", 0))
@@ -733,7 +732,7 @@ func TestPreviewSplitInactiveGroupStillBlocksAsyncWrites(t *testing.T) {
 }
 
 func TestPreviewVisualRenderingAcrossThemesAndNarrowTerminal(t *testing.T) {
-	for _, theme := range []string{"sunbook", "github-light"} {
+	for _, theme := range []string{"dodo", "github-light"} {
 		preset, ok := config.FindTheme(theme)
 		if !ok {
 			t.Fatalf("theme %q not found", theme)

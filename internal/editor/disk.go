@@ -178,7 +178,7 @@ func (LocalFileStore) SaveData(path string, content []byte, expectedHash [32]byt
 			return DiskState{}, errors.New("file is read-only")
 		}
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".sunbook-save-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".dodo-save-*")
 	if err != nil {
 		return DiskState{}, err
 	}

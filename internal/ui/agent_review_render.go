@@ -5,10 +5,10 @@ import (
 	"strconv"
 	"strings"
 
+	"dodo/internal/editor"
+	"dodo/internal/review"
+	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	"sunade/internal/review"
-	"sunade/internal/text"
 )
 
 func reviewFileVisible(st *agentReviewState, rf *review.File) bool {

@@ -11,11 +11,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/tools"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/tools"
+	"dodo/internal/config"
 )
 
 // funcProvider answers each Stream call via a callback (request index, request).

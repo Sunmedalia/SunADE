@@ -8,7 +8,7 @@
 //     pythonPath dir, VIRTUAL_ENV, CONDA_PREFIX) — gated on Trusted && AllowProjectLocal
 //  3. User extraPaths (per-request/host, then global)
 //  4. Active process / attached client $PATH
-//  5. SunBook managed tools bin directory (<toolsRoot>/bin)
+//  5. Dodo managed tools bin directory (<toolsRoot>/bin)
 //  6. Lazy login-shell & well-known toolchain probe (nvm, pnpm, pyenv, mise,
 //     asdf, conda, uv, cargo, go, homebrew, optional mason)
 package toolpath
@@ -542,7 +542,7 @@ func (r *Resolver) Resolve(req ResolveRequest) (Resolution, error) {
 		}
 	}
 
-	// Tier 5: SunBook managed tools bin directory.
+	// Tier 5: Dodo managed tools bin directory.
 	if managedDir != "" {
 		tier5 := []SearchDir{{Dir: managedDir, Tier: SourceManaged, Detail: "managed"}}
 		if res, ok := searchDirs(SourceManaged, tier5, nil); ok {

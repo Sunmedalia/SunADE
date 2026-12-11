@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 )
 
 func TestApplyAgentCLILimits(t *testing.T) {

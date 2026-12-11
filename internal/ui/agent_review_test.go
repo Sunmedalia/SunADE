@@ -13,14 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/acp"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
+	"dodo/internal/review"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
-	"sunade/internal/review"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
 )
 
 func TestAgentReviewMultiFileAcceptRejectAndUndo(t *testing.T) {

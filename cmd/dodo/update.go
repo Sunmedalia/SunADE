@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/daemon"
-	"sunade/internal/ui"
-	"sunade/internal/updater"
+	"dodo/internal/config"
+	"dodo/internal/daemon"
+	"dodo/internal/ui"
+	"dodo/internal/updater"
 )
 
 type cliUpdateOptions struct {
@@ -158,7 +158,7 @@ func routeSummary(route updater.Route, directErr string) string {
 func trustSummary(rel updater.Release) string {
 	switch {
 	case rel.SignatureVerified:
-		return "Verified via SunADE Ed25519 signature"
+		return "Verified via Dodo Ed25519 signature"
 	case rel.ChecksumTrusted:
 		return "Verified via direct GitHub HTTPS"
 	case rel.UntrustedReason != "":
@@ -192,8 +192,8 @@ func runCheckUpdate(ctx context.Context, out io.Writer, cfg config.Config, binfo
 	if goarch == "" {
 		goarch = runtime.GOARCH
 	}
-	fmt.Fprintf(out, "Current:  SunADE %s\n", buildLabel(binfo))
-	fmt.Fprintf(out, "Latest:   SunADE %s (%s)\n", rel.Tag, rel.ReleaseURL)
+	fmt.Fprintf(out, "Current:  Dodo %s\n", buildLabel(binfo))
+	fmt.Fprintf(out, "Latest:   Dodo %s (%s)\n", rel.Tag, rel.ReleaseURL)
 	fmt.Fprintf(out, "Route:    %s\n", routeSummary(rel.Route, rel.DirectError))
 	fmt.Fprintf(out, "Trust:    %s\n", trustSummary(rel))
 	if asset, ok := rel.AssetFor(goos, goarch); ok {
@@ -208,15 +208,15 @@ func runCheckUpdate(ctx context.Context, out io.Writer, cfg config.Config, binfo
 		if !rel.ChecksumTrusted {
 			fmt.Fprintf(out, "Status:   Update %s detected, but checksum is unverified; installation is blocked until direct GitHub SHA256SUMS or a signed manifest is available.\n", rel.Tag)
 		} else if _, ok := rel.AssetFor(goos, goarch); ok {
-			fmt.Fprintf(out, "Status:   Update available (v%s -> %s). Run 'sunade --update' to install.\n", binfo.Version, rel.Tag)
+			fmt.Fprintf(out, "Status:   Update available (v%s -> %s). Run 'dodo --update' to install.\n", binfo.Version, rel.Tag)
 		} else {
 			fmt.Fprintf(out, "Status:   Update %s is available, but has no prebuilt binary for %s/%s.\n", rel.Tag, goos, goarch)
 		}
 	case cmp == 0:
 		if binfo.ReleaseVersion == "" {
-			fmt.Fprintf(out, "Status:   Up to date with %s (running dev build; pass 'sunade --update --force' to install official release).\n", rel.Tag)
+			fmt.Fprintf(out, "Status:   Up to date with %s (running dev build; pass 'dodo --update --force' to install official release).\n", rel.Tag)
 		} else {
-			fmt.Fprintf(out, "Status:   SunADE is up to date (%s).\n", rel.Tag)
+			fmt.Fprintf(out, "Status:   Dodo is up to date (%s).\n", rel.Tag)
 		}
 	default:
 		fmt.Fprintf(out, "Status:   Current version (v%s) is newer than latest GitHub release (%s).\n", binfo.Version, rel.Tag)
@@ -226,7 +226,7 @@ func runCheckUpdate(ctx context.Context, out io.Writer, cfg config.Config, binfo
 
 func runSelfUpdate(ctx context.Context, out, errOut io.Writer, cfgPath string, cfg config.Config, binfo ui.BuildInfo, opts cliUpdateOptions) error {
 	u := newCLIUpdater(cfg, opts.ForceGHProxy, opts.Updater)
-	fmt.Fprintln(out, "Checking GitHub Releases for SunADE updates...")
+	fmt.Fprintln(out, "Checking GitHub Releases for Dodo updates...")
 	rel, err := u.CheckLatest(ctx)
 	if err != nil {
 		return err
@@ -237,12 +237,12 @@ func runSelfUpdate(ctx context.Context, out, errOut io.Writer, cfgPath string, c
 	if cmp <= 0 && !opts.ForceReinstall {
 		if cmp == 0 {
 			if binfo.ReleaseVersion == "" {
-				fmt.Fprintf(out, "SunADE %s matches latest release %s (dev build). Re-run with --force to install the official release.\n", buildLabel(binfo), rel.Tag)
+				fmt.Fprintf(out, "Dodo %s matches latest release %s (dev build). Re-run with --force to install the official release.\n", buildLabel(binfo), rel.Tag)
 			} else {
-				fmt.Fprintf(out, "SunADE is already up to date (%s).\n", rel.Tag)
+				fmt.Fprintf(out, "Dodo is already up to date (%s).\n", rel.Tag)
 			}
 		} else {
-			fmt.Fprintf(out, "Current SunADE %s is newer than latest GitHub release %s. Re-run with --force to downgrade.\n", buildLabel(binfo), rel.Tag)
+			fmt.Fprintf(out, "Current Dodo %s is newer than latest GitHub release %s. Re-run with --force to downgrade.\n", buildLabel(binfo), rel.Tag)
 		}
 		if opts.StopDaemons {
 			installedVer := binfo.Version
@@ -281,7 +281,7 @@ func runSelfUpdate(ctx context.Context, out, errOut io.Writer, cfgPath string, c
 		return err
 	}
 
-	fmt.Fprintf(out, "Updated SunADE v%s -> v%s (%s) via %s\n", res.FromVersion, res.ToVersion, res.TargetPath, routeSummary(res.Route, res.DirectError))
+	fmt.Fprintf(out, "Updated Dodo v%s -> v%s (%s) via %s\n", res.FromVersion, res.ToVersion, res.TargetPath, routeSummary(res.Route, res.DirectError))
 	return handlePostUpdateDaemons(out, errOut, cfgPath, res.ToVersion, opts.StopDaemons, opts)
 }
 
@@ -299,7 +299,7 @@ func handlePostUpdateDaemons(out, errOut io.Writer, cfgPath, targetVersion strin
 	}
 	daemons, listErr := listFn(cfgPath)
 	if listErr != nil {
-		fmt.Fprintf(errOut, "sunade: failed to list background daemons: %v\n", listErr)
+		fmt.Fprintf(errOut, "dodo: failed to list background daemons: %v\n", listErr)
 		return fmt.Errorf("list background daemons: %w", listErr)
 	}
 
@@ -322,17 +322,17 @@ func handlePostUpdateDaemons(out, errOut io.Writer, cfgPath, targetVersion strin
 		for _, info := range older {
 			if !info.IdleShutdown {
 				skipped++
-				fmt.Fprintf(errOut, "sunade: kept older daemon %s (pid %d, %s): daemon lacks atomic idle-shutdown checks; stop manually with 'sunade --kill-daemon'\n", info.ID, info.PID, info.Root)
+				fmt.Fprintf(errOut, "dodo: kept older daemon %s (pid %d, %s): daemon lacks atomic idle-shutdown checks; stop manually with 'dodo --kill-daemon'\n", info.ID, info.PID, info.Root)
 				continue
 			}
 			if reason := daemonBusyReason(info); reason != "" {
 				skipped++
-				fmt.Fprintf(errOut, "sunade: kept active/unsaved daemon %s (pid %d, %s): %s\n", info.ID, info.PID, info.Root, reason)
+				fmt.Fprintf(errOut, "dodo: kept active/unsaved daemon %s (pid %d, %s): %s\n", info.ID, info.PID, info.Root, reason)
 				continue
 			}
 			if err := stopIdleFn(info, 4*time.Second); err != nil {
 				skipped++
-				fmt.Fprintf(errOut, "sunade: kept daemon %s (pid %d, %s): %v\n", info.ID, info.PID, info.Root, err)
+				fmt.Fprintf(errOut, "dodo: kept daemon %s (pid %d, %s): %v\n", info.ID, info.PID, info.Root, err)
 				continue
 			}
 			stopped++
@@ -359,6 +359,6 @@ func handlePostUpdateDaemons(out, errOut io.Writer, cfgPath, targetVersion strin
 		}
 		fmt.Fprintf(out, "  - %s (%spid %d, %d docs, %s) %s\n", info.ID, ver, info.PID, info.OpenDocs, state, info.Root)
 	}
-	fmt.Fprintln(out, "Run 'sunade --update --stop-daemons' to stop idle older daemons, or 'sunade --kill-all-daemons' to stop all daemons.")
+	fmt.Fprintln(out, "Run 'dodo --update --stop-daemons' to stop idle older daemons, or 'dodo --kill-all-daemons' to stop all daemons.")
 	return nil
 }

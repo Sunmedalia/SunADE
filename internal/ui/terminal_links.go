@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 type terminalFileRef struct {

@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/daemon"
-	"sunade/internal/ui"
-	"sunade/internal/updater"
+	"dodo/internal/config"
+	"dodo/internal/daemon"
+	"dodo/internal/ui"
+	"dodo/internal/updater"
 )
 
 type cliRoundTrip func(*http.Request) (*http.Response, error)
@@ -39,7 +39,7 @@ func makeCLIArchive(t *testing.T, goos string, payload []byte) ([]byte, string) 
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	if err := tw.WriteHeader(&tar.Header{Name: "sunade", Typeflag: tar.TypeReg, Mode: 0755, Size: int64(len(full))}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Name: "dodo", Typeflag: tar.TypeReg, Mode: 0755, Size: int64(len(full))}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tw.Write(full); err != nil {
@@ -57,7 +57,7 @@ func makeCLIArchive(t *testing.T, goos string, payload []byte) ([]byte, string) 
 
 func TestRunCheckUpdateUntrustedAndSignedFallbackOutput(t *testing.T) {
 	_, hash := makeCLIArchive(t, "linux", []byte("v0.5.6"))
-	sums := fmt.Sprintf("%s  sunade_0.5.6_linux_amd64.tar.gz\n", hash)
+	sums := fmt.Sprintf("%s  dodo_0.5.6_linux_amd64.tar.gz\n", hash)
 
 	// 1. Without a pinned signing key, proxy fallback reports UNVERIFIED and blocks --update.
 	uUntrusted := updater.Updater{
@@ -84,7 +84,7 @@ func TestRunCheckUpdateUntrustedAndSignedFallbackOutput(t *testing.T) {
 		t.Fatalf("runCheckUpdate failed: %v", err)
 	}
 	text := out.String()
-	for _, want := range []string{"SunADE v0.5.5", "SunADE v0.5.6", "gh-proxy.com (fallback)", "UNVERIFIED", "installation is blocked"} {
+	for _, want := range []string{"Dodo v0.5.5", "Dodo v0.5.6", "gh-proxy.com (fallback)", "UNVERIFIED", "installation is blocked"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("expected %q in output:\n%s", want, text)
 		}
@@ -128,7 +128,7 @@ func TestRunCheckUpdateUntrustedAndSignedFallbackOutput(t *testing.T) {
 	if err := runCheckUpdate(context.Background(), &out, config.Default(), binfo, false, &uSigned); err != nil {
 		t.Fatalf("signed runCheckUpdate failed: %v", err)
 	}
-	for _, want := range []string{"Verified via SunADE Ed25519 signature", "Update available"} {
+	for _, want := range []string{"Verified via Dodo Ed25519 signature", "Update available"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("expected %q in signed output:\n%s", want, out.String())
 		}
@@ -137,10 +137,10 @@ func TestRunCheckUpdateUntrustedAndSignedFallbackOutput(t *testing.T) {
 
 func TestRunSelfUpdateStopsOnlyIdleOlderDaemons(t *testing.T) {
 	archive, hash := makeCLIArchive(t, "linux", []byte("new-0.5.6"))
-	sums := fmt.Sprintf("%s  sunade_0.5.6_linux_amd64.tar.gz\n", hash)
+	sums := fmt.Sprintf("%s  dodo_0.5.6_linux_amd64.tar.gz\n", hash)
 
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "sunade")
+	bin := filepath.Join(dir, "dodo")
 	if err := os.WriteFile(bin, []byte("old-0.5.5"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestRunSelfUpdateStopsOnlyIdleOlderDaemons(t *testing.T) {
 				switch r.URL.String() {
 				case updater.DefaultRepoURL + "/releases/latest/download/SHA256SUMS":
 					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(sums)), Header: make(http.Header), Request: r}, nil
-				case updater.DefaultRepoURL + "/releases/download/v0.5.6/sunade_0.5.6_linux_amd64.tar.gz":
+				case updater.DefaultRepoURL + "/releases/download/v0.5.6/dodo_0.5.6_linux_amd64.tar.gz":
 					return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(archive)), ContentLength: int64(len(archive)), Header: make(http.Header), Request: r}, nil
 				default:
 					return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header), Request: r}, nil
@@ -199,7 +199,7 @@ func TestRunSelfUpdateStopsOnlyIdleOlderDaemons(t *testing.T) {
 	if len(stopAttempted) != 2 || stopAttempted[0] != "old-idle" || stopAttempted[1] != "old-race" {
 		t.Fatalf("unexpected stop callback candidates: %v (want [old-idle old-race])", stopAttempted)
 	}
-	if !strings.Contains(out.String(), "Updated SunADE v0.5.5 -> v0.5.6") {
+	if !strings.Contains(out.String(), "Updated Dodo v0.5.5 -> v0.5.6") {
 		t.Fatalf("missing update summary:\n%s", out.String())
 	}
 	if !strings.Contains(out.String(), "Stopped 1 idle older daemon(s); kept 5 active, legacy, or unsaved daemon(s).") {
@@ -222,10 +222,10 @@ func TestRunSelfUpdateStopsOnlyIdleOlderDaemons(t *testing.T) {
 
 func TestRunSelfUpdateReportsRegistryErrorAndRetriesCleanupWhenUpToDate(t *testing.T) {
 	archive, hash := makeCLIArchive(t, "linux", []byte("new-0.5.6"))
-	sums := fmt.Sprintf("%s  sunade_0.5.6_linux_amd64.tar.gz\n", hash)
+	sums := fmt.Sprintf("%s  dodo_0.5.6_linux_amd64.tar.gz\n", hash)
 
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "sunade")
+	bin := filepath.Join(dir, "dodo")
 	if err := os.WriteFile(bin, []byte("old-0.5.5"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestRunSelfUpdateReportsRegistryErrorAndRetriesCleanupWhenUpToDate(t *testi
 				switch r.URL.String() {
 				case updater.DefaultRepoURL + "/releases/latest/download/SHA256SUMS":
 					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(sums)), Header: make(http.Header), Request: r}, nil
-				case updater.DefaultRepoURL + "/releases/download/v0.5.6/sunade_0.5.6_linux_amd64.tar.gz":
+				case updater.DefaultRepoURL + "/releases/download/v0.5.6/dodo_0.5.6_linux_amd64.tar.gz":
 					archiveDownloads++
 					return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(archive)), ContentLength: int64(len(archive)), Header: make(http.Header), Request: r}, nil
 				default:
@@ -266,7 +266,7 @@ func TestRunSelfUpdateReportsRegistryErrorAndRetriesCleanupWhenUpToDate(t *testi
 	if err == nil || !strings.Contains(err.Error(), "registry permission denied") {
 		t.Fatalf("expected daemon list error to be returned, got %v", err)
 	}
-	if !strings.Contains(out.String(), "Updated SunADE v0.5.5 -> v0.5.6") {
+	if !strings.Contains(out.String(), "Updated Dodo v0.5.5 -> v0.5.6") {
 		t.Fatalf("expected update confirmation before registry error:\n%s", out.String())
 	}
 	if !strings.Contains(errOut.String(), "registry permission denied") {
@@ -276,7 +276,7 @@ func TestRunSelfUpdateReportsRegistryErrorAndRetriesCleanupWhenUpToDate(t *testi
 		t.Fatalf("expected 1 archive download on first run, got %d", archiveDownloads)
 	}
 
-	// Run 2: Already on v0.5.6; user re-runs `sunade --update --stop-daemons` after fixing
+	// Run 2: Already on v0.5.6; user re-runs `dodo --update --stop-daemons` after fixing
 	// registry / closing terminals -> skips download, still retries idle older daemon cleanup!
 	out.Reset()
 	errOut.Reset()
@@ -306,7 +306,7 @@ func TestRunSelfUpdateReportsRegistryErrorAndRetriesCleanupWhenUpToDate(t *testi
 	if len(stopped) != 1 || stopped[0] != "old-idle" {
 		t.Fatalf("expected retry cleanup to stop only old-idle, got %v", stopped)
 	}
-	if !strings.Contains(out.String(), "SunADE is already up to date (v0.5.6)") || !strings.Contains(out.String(), "Stopped idle older daemon old-idle") {
+	if !strings.Contains(out.String(), "Dodo is already up to date (v0.5.6)") || !strings.Contains(out.String(), "Stopped idle older daemon old-idle") {
 		t.Fatalf("unexpected retry output:\n%s", out.String())
 	}
 
@@ -314,7 +314,7 @@ func TestRunSelfUpdateReportsRegistryErrorAndRetriesCleanupWhenUpToDate(t *testi
 	// `--update --stop-daemons`, the up-to-date path must NEVER execute bin;
 	// when a stamped v0.5.7 binary sits at bin, it statically reads v0.5.7.
 	sentinel := filepath.Join(dir, "cli-exec-sentinel")
-	if err := os.WriteFile(bin, []byte(fmt.Sprintf("#!/bin/sh\ntouch %q\necho 'SunADE 0.5.7'\n", sentinel)), 0755); err != nil {
+	if err := os.WriteFile(bin, []byte(fmt.Sprintf("#!/bin/sh\ntouch %q\necho 'Dodo 0.5.7'\n", sentinel)), 0755); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()

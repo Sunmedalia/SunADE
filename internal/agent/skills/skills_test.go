@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 func writeTestSkill(t *testing.T, baseDir, folder, content string) {
@@ -27,9 +27,9 @@ func TestDiscoverPrecedenceFrontmatterAndDisabled(t *testing.T) {
 	homeDir := t.TempDir()
 	extraDir := t.TempDir()
 
-	writeTestSkill(t, filepath.Join(ws, ".sunade", "skills"), "go-review", `---
+	writeTestSkill(t, filepath.Join(ws, ".dodo", "skills"), "go-review", `---
 name: go-review
-description: Workspace SunADE Go review workflow
+description: Workspace Dodo Go review workflow
 triggers: ["*.go", "go.mod"]
 tags:
   - go
@@ -40,7 +40,7 @@ allowed-tools: [read_file, code_intel]
 # Go Review
 Always run go test -race.
 `)
-	// Shadowed by .sunbook/skills/go-review
+	// Shadowed by .dodo/skills/go-review
 	writeTestSkill(t, filepath.Join(ws, ".claude", "skills"), "go-review", `---
 name: go-review
 description: Lower priority claude skill
@@ -96,7 +96,7 @@ Run custom linter across repository.
 	if !ok {
 		t.Fatal("expected go-review skill")
 	}
-	if goRev.Scope != ScopeWorkspace || !strings.Contains(goRev.Description, "Workspace SunADE") {
+	if goRev.Scope != ScopeWorkspace || !strings.Contains(goRev.Description, "Workspace Dodo") {
 		t.Fatalf("expected workspace precedence for go-review, got %+v", goRev)
 	}
 	if len(goRev.Triggers) != 2 || len(goRev.Tags) != 2 || len(goRev.AllowedTools) != 2 {
@@ -158,8 +158,8 @@ func TestDisableCompatDirsAndCreateTemplate(t *testing.T) {
 		t.Fatalf("expected 0 skills when DisableCompatDirs=true, got %+v", cat.All())
 	}
 
-	targetDir := filepath.Join(ws, ".sunade", "skills")
-	created, err := CreateTemplate(targetDir, "My New Skill", "Run integration checks", ScopeWorkspace, ".sunade/skills")
+	targetDir := filepath.Join(ws, ".dodo", "skills")
+	created, err := CreateTemplate(targetDir, "My New Skill", "Run integration checks", ScopeWorkspace, ".dodo/skills")
 	if err != nil {
 		t.Fatalf("CreateTemplate: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestDisableCompatDirsAndCreateTemplate(t *testing.T) {
 		t.Fatalf("expected normalized slug my-new-skill, got %q", created.ID)
 	}
 	// Duplicate creation fails cleanly.
-	if _, err := CreateTemplate(targetDir, "My New Skill", "dup", ScopeWorkspace, ".sunade/skills"); err == nil {
+	if _, err := CreateTemplate(targetDir, "My New Skill", "dup", ScopeWorkspace, ".dodo/skills"); err == nil {
 		t.Fatal("expected error creating duplicate skill")
 	}
 	cat2 := Discover(context.Background(), DiscoverOptions{

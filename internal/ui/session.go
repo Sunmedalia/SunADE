@@ -9,11 +9,34 @@ import (
 	"path/filepath"
 	"strings"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
+	"dodo/internal/config"
+	"dodo/internal/editor"
 )
 
-const workspaceSessionVersion = 2
+const workspaceSessionVersion = 3
+
+type sessionMuxNode struct {
+	Axis      string          `json:"axis,omitempty"` // "horizontal" | "vertical"
+	Ratio     float64         `json:"ratio,omitempty"`
+	First     *sessionMuxNode `json:"first,omitempty"`
+	Second    *sessionMuxNode `json:"second,omitempty"`
+	PaneID    int             `json:"paneId,omitempty"`
+	Kind      string          `json:"kind,omitempty"` // "agent" | "terminal" | "code" | "review" | "overview"
+	Title     string          `json:"title,omitempty"`
+	AgentID   string          `json:"agentId,omitempty"`
+	Tabs      []sessionTab    `json:"tabs,omitempty"`
+	ActiveTab string          `json:"activeTab,omitempty"`
+}
+
+type sessionMuxWorkspace struct {
+	Title        string          `json:"title,omitempty"`
+	WorkRoot     string          `json:"workRoot,omitempty"`
+	Branch       string          `json:"branch,omitempty"`
+	BaseRef      string          `json:"baseRef,omitempty"`
+	Worktree     bool            `json:"worktree,omitempty"`
+	ActivePaneID int             `json:"activePaneId,omitempty"`
+	Tree         *sessionMuxNode `json:"tree,omitempty"`
+}
 
 type sessionTab struct {
 	Path      string `json:"path"`
@@ -41,6 +64,10 @@ type workspaceSession struct {
 	PanelDock    string           `json:"panelDock,omitempty"`
 	PanelWidth   int              `json:"panelWidth,omitempty"`
 	PanelHeight  int              `json:"panelHeight,omitempty"`
+
+	// Unified Mux v3 workspace tabs & BSP trees.
+	MuxWorkspaces []sessionMuxWorkspace `json:"muxWorkspaces,omitempty"`
+	MuxActiveWS   int                   `json:"muxActiveWs,omitempty"`
 
 	// ADE Mode & multiplexer preferences (v2 backward-compatible extension).
 	ADEMode        bool    `json:"adeMode,omitempty"`
@@ -237,6 +264,9 @@ func (a *App) saveSession() error {
 	if a.adeMux != nil {
 		sess.ADEMuxLayout = formatADEMuxLayout(a.adeMux.layout)
 	}
+	if a.mux != nil && len(a.mux.Workspaces) > 0 {
+		sess.MuxWorkspaces, sess.MuxActiveWS = a.serializeMuxWorkspaces(isRegularDoc)
+	}
 	if a.views[0] != nil && a.views[0].Doc != nil && a.views[0].Doc.Path != "" {
 		sess.ActiveTab = a.views[0].Doc.Path
 	}
@@ -278,7 +308,7 @@ func (a *App) restoreSession() bool {
 	if sess.Root != sessionKey && filepath.Clean(sess.Root) != filepath.Clean(sessionKey) {
 		return false
 	}
-	if sess.Version == 2 && (sess.Layout != nil || sess.hasADEState()) {
+	if (sess.Version == 3 || sess.Version == 2) && (len(sess.MuxWorkspaces) > 0 || sess.Layout != nil || sess.hasADEState()) {
 		return a.restoreSessionV2(sess)
 	}
 	if sess.Version == 1 && len(sess.Tabs) > 0 {
@@ -411,10 +441,289 @@ func (a *App) restoreSessionV2(sess workspaceSession) bool {
 	a.focus = "editor"
 	a.lastMirroredSplitRatio = a.splitRatio
 	a.syncLegacyMirrors()
-	if sess.hasADEState() {
+	if len(sess.MuxWorkspaces) > 0 {
+		a.restoreMuxWorkspacesFromSession(sess, openRegular)
+	} else if sess.hasADEState() {
 		a.restoreADEFromSession(sess)
 	}
 	return true
+}
+
+func muxKindToString(k muxPaneKind) string {
+	switch k {
+	case muxPaneTerminal:
+		return "terminal"
+	case muxPaneCode:
+		return "code"
+	case muxPaneReview:
+		return "review"
+	case muxPaneOverview:
+		return "overview"
+	default:
+		return "agent"
+	}
+}
+
+func parseMuxKindString(s string) muxPaneKind {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "terminal":
+		return muxPaneTerminal
+	case "code":
+		return muxPaneCode
+	case "review":
+		return muxPaneReview
+	case "overview":
+		return muxPaneOverview
+	default:
+		return muxPaneAgent
+	}
+}
+
+func (a *App) serializeMuxWorkspaces(isRegularDoc func(*editor.Document) bool) ([]sessionMuxWorkspace, int) {
+	if a.mux == nil {
+		return nil, 0
+	}
+	var serNode func(n *muxNode) *sessionMuxNode
+	serNode = func(n *muxNode) *sessionMuxNode {
+		if n == nil {
+			return nil
+		}
+		if !n.isLeaf() {
+			f := serNode(n.First)
+			s := serNode(n.Second)
+			if f == nil {
+				return s
+			}
+			if s == nil {
+				return f
+			}
+			axis := "horizontal"
+			if n.Axis == splitVertical {
+				axis = "vertical"
+			}
+			return &sessionMuxNode{Axis: axis, Ratio: clampMuxRatio(n.Ratio), First: f, Second: s}
+		}
+		p := n.Pane
+		sn := &sessionMuxNode{
+			PaneID: p.ID,
+			Kind:   muxKindToString(p.Kind),
+			Title:  p.Title,
+		}
+		if p.Kind == muxPaneAgent && p.Lane != nil && p.Lane.ACP != nil {
+			sn.AgentID = p.Lane.ACP.agentID
+			if sn.Title == "" {
+				sn.Title = p.Lane.Title
+			}
+		}
+		if p.Kind == muxPaneCode && p.EditorPane != nil {
+			for _, d := range p.EditorPane.Tabs {
+				if !isRegularDoc(d) {
+					continue
+				}
+				tab := sessionTab{Path: d.Path}
+				if v := p.EditorPane.ViewCache[d]; v != nil {
+					tab.Cursor = v.Head()
+					tab.Top = v.Top
+					tab.TopSubRow = v.TopSubRow
+					tab.Left = v.Left
+				}
+				sn.Tabs = append(sn.Tabs, tab)
+			}
+			if p.EditorPane.ActiveDoc != nil && isRegularDoc(p.EditorPane.ActiveDoc) {
+				sn.ActiveTab = p.EditorPane.ActiveDoc.Path
+			}
+		}
+		return sn
+	}
+
+	out := make([]sessionMuxWorkspace, 0, len(a.mux.Workspaces))
+	activeIdx := 0
+	for i, ws := range a.mux.Workspaces {
+		if ws == nil {
+			continue
+		}
+		if ws.ID == a.mux.ActiveWSID {
+			activeIdx = len(out)
+		}
+		out = append(out, sessionMuxWorkspace{
+			Title:        ws.Title,
+			WorkRoot:     ws.WorkRoot,
+			Branch:       ws.Branch,
+			BaseRef:      ws.BaseRef,
+			Worktree:     ws.Isolation == adeLaneWorktree,
+			ActivePaneID: ws.ActivePaneID,
+			Tree:         serNode(ws.Root),
+		})
+		_ = i
+	}
+	return out, activeIdx
+}
+
+func (a *App) restoreMuxWorkspacesFromSession(sess workspaceSession, openRegular func(string) *editor.Document) {
+	a.applyADEConfigDefaults()
+	ade := a.ensureADE()
+	if sess.ADESidebar != nil || strings.TrimSpace(sess.ADESidebarView) != "" {
+		ade.hasADEPrefs = true
+		if sess.ADESidebar != nil {
+			ade.adeSidebar = *sess.ADESidebar
+			a.sidebar = *sess.ADESidebar
+		}
+		if view := strings.TrimSpace(sess.ADESidebarView); view != "" {
+			ade.adeSidebarView = view
+			a.sidebarView = view
+		}
+	}
+	if sess.ADEAgentRatio > 0 && !math.IsNaN(sess.ADEAgentRatio) && !math.IsInf(sess.ADEAgentRatio, 0) {
+		ade.agentRatio = clampADEAgentRatio(sess.ADEAgentRatio)
+	}
+	if lay := strings.TrimSpace(sess.ADEMuxLayout); lay != "" && config.ValidADEMuxLayout(lay) {
+		a.ensureADEMux().layout = parseADEMuxLayout(lay)
+	}
+
+	adeMux := a.ensureADEMux()
+	mm := &muxManager{NextWSID: 1, NextPaneID: 0}
+	var allLanes []*adeLane
+	firstLaneReused := false
+
+	for _, sws := range sess.MuxWorkspaces {
+		iso := adeLaneShared
+		workRoot := strings.TrimSpace(sws.WorkRoot)
+		if sws.Worktree && workRoot != "" {
+			if st, err := os.Stat(workRoot); err == nil && st.IsDir() {
+				iso = adeLaneWorktree
+			} else {
+				// Skip vanished worktrees cleanly.
+				continue
+			}
+		}
+		idMap := map[int]int{}
+		var wsRev *agentReviewState
+		if iso == adeLaneWorktree {
+			wsRev = a.newAgentReviewState()
+			if wsRev != nil && wsRev.Session != nil {
+				wsRev.Session.ID = workRoot
+			}
+		}
+		var buildNode func(sn *sessionMuxNode) *muxNode
+		buildNode = func(sn *sessionMuxNode) *muxNode {
+			if sn == nil {
+				return nil
+			}
+			if sn.First != nil || sn.Second != nil {
+				f := buildNode(sn.First)
+				s := buildNode(sn.Second)
+				if f == nil {
+					return s
+				}
+				if s == nil {
+					return f
+				}
+				axis := splitHorizontal
+				if sn.Axis == "vertical" {
+					axis = splitVertical
+				}
+				return &muxNode{Axis: axis, Ratio: clampMuxRatio(sn.Ratio), First: f, Second: s}
+			}
+			kind := parseMuxKindString(sn.Kind)
+			p := &muxPane{ID: mm.nextPaneID(), Kind: kind, Title: sn.Title}
+			switch kind {
+			case muxPaneAgent:
+				var lane *adeLane
+				if !firstLaneReused && len(adeMux.lanes) > 0 && iso == adeLaneShared {
+					firstLaneReused = true
+					lane = adeMux.lanes[0]
+					lane.Title = sn.Title
+				} else {
+					var err error
+					lane, err = a.allocateADELaneStruct(sn.Title, sn.AgentID, iso, workRoot, sws.Branch, sws.BaseRef)
+					if err != nil {
+						return nil
+					}
+					if wsRev != nil {
+						lane.Review = wsRev
+					}
+				}
+				allLanes = append(allLanes, lane)
+				p.Lane = lane
+			case muxPaneCode:
+				ep := a.newPane(paneEditor)
+				for _, tab := range sn.Tabs {
+					d := openRegular(tab.Path)
+					if d == nil || ep.hasDoc(d) {
+						continue
+					}
+					ep.Tabs = append(ep.Tabs, d)
+					v := editor.NewView(d)
+					v.Set(tab.Cursor, false)
+					v.Top = max(0, min(tab.Top, max(0, d.Buffer.LineCount()-1)))
+					v.TopSubRow = max(0, tab.TopSubRow)
+					v.Left = max(0, tab.Left)
+					ep.ViewCache[d] = v
+				}
+				if len(ep.Tabs) == 0 && len(a.docs) > 0 {
+					ep.Tabs = []*editor.Document{a.docs[0]}
+				}
+				if len(ep.Tabs) > 0 {
+					ep.ActiveDoc = ep.Tabs[0]
+					for _, d := range ep.Tabs {
+						if d.Path == sn.ActiveTab {
+							ep.ActiveDoc = d
+							break
+						}
+					}
+				}
+				p.EditorPane = ep
+			case muxPaneTerminal:
+				tp := a.newPane(paneTerminal)
+				tp.Hidden = false
+				p.TermPane = tp
+			}
+			if sn.PaneID != 0 {
+				idMap[sn.PaneID] = p.ID
+			}
+			return &muxNode{Pane: p}
+		}
+
+		root := buildNode(sws.Tree)
+		if root == nil {
+			continue
+		}
+		wsID := mm.NextWSID
+		mm.NextWSID++
+		activeID := idMap[sws.ActivePaneID]
+		if activeID == 0 || root.findPane(activeID) == nil {
+			if ls := root.leaves(); len(ls) > 0 {
+				activeID = ls[0].ID
+			}
+		}
+		mm.Workspaces = append(mm.Workspaces, &muxWorkspace{
+			ID:           wsID,
+			Title:        sws.Title,
+			Isolation:    iso,
+			WorkRoot:     workRoot,
+			Branch:       sws.Branch,
+			BaseRef:      sws.BaseRef,
+			Root:         root,
+			ActivePaneID: activeID,
+			Review:       wsRev,
+		})
+	}
+
+	if len(mm.Workspaces) == 0 {
+		a.restoreADEFromSession(sess)
+		return
+	}
+	if len(allLanes) > 0 {
+		adeMux.lanes = allLanes
+	}
+	activeIdx := max(0, min(sess.MuxActiveWS, len(mm.Workspaces)-1))
+	mm.ActiveWSID = mm.Workspaces[activeIdx].ID
+	a.mux = mm
+	ade.active = true
+	if ap := mm.activeWorkspace().activePane(); ap != nil {
+		a.focusMuxPane(ap)
+	}
+	a.syncLegacyADEFromMux()
 }
 
 func (s workspaceSession) hasADEState() bool {

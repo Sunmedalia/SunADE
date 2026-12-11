@@ -13,14 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"dodo/internal/acp"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 	"github.com/gdamore/tcell/v3"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/acp"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
 )
 
 func TestACPBlockedInReadOnlyAndStoppedOnRevoke(t *testing.T) {

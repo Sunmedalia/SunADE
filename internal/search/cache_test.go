@@ -227,11 +227,11 @@ func TestWorkspaceCacheInvalidatesViaCanonicalPathWhenReadThroughAlias(t *testin
 }
 
 func TestSearchCacheDisabledByEnv(t *testing.T) {
-	t.Setenv("SUNADE_NO_SEARCH_CACHE", "1")
+	t.Setenv("DODO_NO_SEARCH_CACHE", "1")
 	cache := NewWorkspaceCache()
 	defer cache.Close()
 	if cache.Enabled() {
-		t.Fatal("expected cache disabled when SUNADE_NO_SEARCH_CACHE=1")
+		t.Fatal("expected cache disabled when DODO_NO_SEARCH_CACHE=1")
 	}
 }
 

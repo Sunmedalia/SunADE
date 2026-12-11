@@ -3,8 +3,8 @@ package ui
 import (
 	"errors"
 
-	"sunade/internal/editor"
-	"sunade/internal/workspace"
+	"dodo/internal/editor"
+	"dodo/internal/workspace"
 )
 
 func (a *App) deleteExplorerFile() {

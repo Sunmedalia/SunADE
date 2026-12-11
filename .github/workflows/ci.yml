@@ -67,15 +67,15 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/sunade
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/dodo
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
       - name: Build binary
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            go build -trimpath -ldflags "-s -w" -o sunade.exe ./cmd/sunade
-            ./sunade.exe --version
+            go build -trimpath -ldflags "-s -w" -o dodo.exe ./cmd/dodo
+            ./dodo.exe --version
           else
             make build
-            ./sunade --version
+            ./dodo --version
           fi

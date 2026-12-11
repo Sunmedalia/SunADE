@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"dodo/internal/acp"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
 )
 
 const adeBroadcastDefaultHint = "Enter Broadcast · Space/Click Toggle lane · Ctrl+A All · Tab Input/List · Esc Cancel"

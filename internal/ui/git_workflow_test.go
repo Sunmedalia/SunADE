@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	gitservice "dodo/internal/git"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	gitservice "sunade/internal/git"
 )
 
 func gitTestWorkspace(t *testing.T) *App {
@@ -17,7 +17,7 @@ func gitTestWorkspace(t *testing.T) *App {
 	a, mt := testApp(t)
 	mt.SetSize(vt.Coord{X: 180, Y: 32})
 	a.screen.Sync()
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"config", "user.name", "SunBook Test"}, {"config", "user.email", "test@example.invalid"}, {"config", "commit.gpgsign", "false"}, {"config", "core.hooksPath", "/dev/null"}} {
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"config", "user.name", "Dodo Test"}, {"config", "user.email", "test@example.invalid"}, {"config", "commit.gpgsign", "false"}, {"config", "core.hooksPath", "/dev/null"}} {
 		if _, err := gitservice.Run(context.Background(), a.root, args...); err != nil {
 			t.Fatal(err)
 		}
