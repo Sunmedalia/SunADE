@@ -1,0 +1,168 @@
+{
+  "tabSize": 4,
+  "activityIcons": "auto",
+  "fileIcons": "auto",
+  "fontDisplay": "default",
+  "compactUI": true,
+  "insertSpaces": true,
+  "mouseCapture": true,
+  "terminalScrollback": 10000,
+  "theme": {
+    "name": "sunbook"
+  },
+  "keybindings": {
+    "ctrl+s": "file.save",
+    "f8": "language.format",
+    "ctrl+k ctrl+o": "view.other"
+  },
+  "extraPaths": [],
+  "tools": {},
+  "toolProbeShell": "login",
+  "toolDetectMason": true,
+  "toolCatalogDisableBuiltin": false,
+  "toolRecipes": {},
+  "servers": {
+    "go": {
+      "command": "gopls",
+      "args": []
+    },
+    "python": {
+      "command": "pyright-langserver",
+      "args": [
+        "--stdio"
+      ],
+      "fallbacks": [
+        {
+          "command": "basedpyright-langserver",
+          "args": [
+            "--stdio"
+          ]
+        },
+        {
+          "command": "pylsp"
+        }
+      ]
+    },
+    "typescript": {
+      "command": "typescript-language-server",
+      "args": [
+        "--stdio"
+      ]
+    }
+  },
+  "formatters": {
+    "ruff": {
+      "command": "ruff",
+      "args": [
+        "format",
+        "--stdin-filename",
+        "${file}",
+        "-"
+      ],
+      "timeoutSec": 8
+    }
+  },
+  "formatByLanguage": {
+    "python": {
+      "formatters": [
+        "ruff"
+      ],
+      "mode": "first_available",
+      "lspFallback": "fallback"
+    }
+  },
+  "defaultAgent": "sunade-native",
+  "agents": {
+    "claude": {
+      "name": "Claude Code (ACP)",
+      "command": "claude-agent-acp",
+      "args": [],
+      "sensitiveFilePolicy": "confirm",
+      "permissionTimeoutSec": 600
+    },
+    "gemini": {
+      "name": "Gemini CLI (ACP)",
+      "command": "gemini",
+      "args": [
+        "--experimental-acp"
+      ]
+    },
+    "codex": {
+      "name": "Codex (ACP)",
+      "command": "codex-acp",
+      "args": []
+    }
+  },
+  "agentReview": {
+    "autoSaveOnReject": true,
+    "autoAttachContext": true,
+    "defaultViewMode": "unified"
+  },
+  "ade": {
+    "defaultStage": "overview",
+    "autoSwitchReview": "badge",
+    "agentRatio": 0.52,
+    "defaultMuxLayout": "focused",
+    "maxActiveLanes": 6,
+    "showSessionsSidebar": true,
+    "worktreeBaseDir": ".worktrees"
+  },
+  "nativeAgent": {
+    "defaultProvider": "anthropic",
+    "defaultModel": "claude-sonnet-4-5",
+    "defaultMode": "auto",
+    "maxStepsPerTurn": 0,
+    "autoCompact": true,
+    "compactionThreshold": 0.80,
+    "autoLSPVerify": true,
+    "enableRepoMap": true,
+    "sandboxCommands": false,
+    "sensitiveFilePolicy": "confirm",
+    "ui": {
+      "thinkingDisplay": "stream_collapse"
+    },
+    "skills": {
+      "disabled": []
+    },
+    "mcpServers": {},
+    "providers": {
+      "anthropic": {
+        "kind": "anthropic",
+        "name": "Anthropic Claude",
+        "baseURL": "https://api.anthropic.com",
+        "apiKeyEnv": "ANTHROPIC_API_KEY",
+        "defaultModel": "claude-sonnet-4-5"
+      },
+      "openai": {
+        "kind": "openai-responses",
+        "name": "OpenAI",
+        "baseURL": "https://api.openai.com/v1",
+        "apiKeyEnv": "OPENAI_API_KEY",
+        "defaultModel": "gpt-4.1"
+      },
+      "gemini": {
+        "kind": "gemini",
+        "name": "Google Gemini",
+        "baseURL": "https://generativelanguage.googleapis.com/v1beta",
+        "apiKeyEnv": "GEMINI_API_KEY",
+        "defaultModel": "gemini-2.5-pro"
+      },
+      "ollama": {
+        "kind": "openai-chat",
+        "name": "Ollama (Local)",
+        "baseURL": "http://127.0.0.1:11434/v1",
+        "defaultModel": "qwen2.5-coder:14b"
+      }
+    }
+  },
+  "ssh": {
+    "binary": "ssh",
+    "serverDownload": "auto",
+    "useControlMaster": true,
+    "connectTimeoutSec": 20,
+    "serverIdleTimeoutSec": 1800,
+    "remoteWatcher": true,
+    "autoForwardPorts": "notify",
+    "hosts": {}
+  }
+}

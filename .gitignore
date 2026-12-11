@@ -1,0 +1,13 @@
+/sunbook
+/dist/
+/coverage.out
+*.test
+*.prof
+/.artifacts/
+
+__pycache__/
+/.worktrees/
+/.team/
+.DS_Store
+/sunbook.exe
+/cmd/sunbook/rsrc_windows_*.syso
