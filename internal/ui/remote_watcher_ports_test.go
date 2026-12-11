@@ -316,19 +316,14 @@ func TestRemotePortsSidebarStatusBarCommandsAndTrustBoundary(t *testing.T) {
 		t.Fatalf("expected forwarded port row in Remote sidebar: %+v", rows)
 	}
 
-	// Status bar registers clickable remote.ports button.
-	foundPortsBtn := false
+	// Minimalist ADE top bar omits Remote-SSH ports badge; remote.ports still opens Ports Manager modal when invoked.
 	for _, b := range a.buttons {
 		if b.Command == "remote.ports" {
-			foundPortsBtn = true
-			break
+			t.Fatal("minimalist ADE top bar should omit Remote-SSH ports clutter")
 		}
 	}
-	if !foundPortsBtn {
-		t.Fatal("expected clickable remote.ports status bar badge when ports are forwarded")
-	}
 
-	// Command Palette remote.ports opens Ports Manager modal.
+	// Direct remote.ports command opens Ports Manager modal.
 	a.execute("remote.ports")
 	if a.modal == nil || a.modal.Title != "Remote-SSH: Forwarded Ports" {
 		t.Fatalf("expected Ports Manager modal, got %+v", a.modal)

@@ -105,7 +105,7 @@ func TestSoftWrapSubRowRevealAndFoldRemapInUI(t *testing.T) {
 	a, _ := testApp(t)
 	a.cfg.WordWrap = "on"
 	// Create a long line that wraps into many visual rows taller than a short viewport.
-	longLine := strings.Repeat("abcdefghi ", 80) + "END"
+	longLine := strings.Repeat("abcdefghi ", 120) + "END"
 	insertSource(a, longLine+"\nsecond line\n")
 	a.draw()
 

@@ -203,10 +203,8 @@ func muxPaneKindSlug(k muxPaneKind) string {
 		return "terminal"
 	case muxPaneCode:
 		return "code"
-	case muxPaneReview:
+	case muxPaneReview, muxPaneOverview:
 		return "review"
-	case muxPaneOverview:
-		return "overview"
 	default:
 		return "pane"
 	}
@@ -220,10 +218,8 @@ func parseMuxPaneKind(s string) (muxPaneKind, bool) {
 		return muxPaneAgent, true
 	case "code", "editor", "edit":
 		return muxPaneCode, true
-	case "review", "diff":
+	case "review", "diff", "overview", "dash", "dashboard":
 		return muxPaneReview, true
-	case "overview", "dash", "dashboard":
-		return muxPaneOverview, true
 	default:
 		return 0, false
 	}

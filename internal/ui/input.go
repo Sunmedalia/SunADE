@@ -255,10 +255,6 @@ func (a *App) key(e *tcell.EventKey) {
 		}
 		return
 	}
-	if a.focus == "adeOverview" {
-		a.adeOverviewKey(name)
-		return
-	}
 	if a.comparing() && (a.focus == "diff" || a.focus == "editor") {
 		a.comparisonKey(e, name)
 		return
@@ -1489,12 +1485,6 @@ func (a *App) mouse(e *tcell.EventMouse) {
 			a.dragMuxDivider(x, y)
 		case "acpDivider":
 			a.dragACPDivider(x)
-		case "adeStageDivider":
-			a.dragADEStageDivider(x)
-		case "adeLaneDividerH":
-			a.dragADELaneDivider(splitHorizontal, x, y)
-		case "adeLaneDividerV":
-			a.dragADELaneDivider(splitVertical, x, y)
 		case "paneDivider":
 			a.dragPaneDividerTo(x, y)
 		case "diffSplit":
@@ -1531,9 +1521,7 @@ func (a *App) mouse(e *tcell.EventMouse) {
 	}
 	// Hover feedback for split dividers & mux chrome.
 	if !press && a.inADEMode() {
-		if !a.muxHover(x, y) {
-			_ = a.adeHover(x, y)
-		}
+		_ = a.muxHover(x, y)
 	}
 	if !press && !a.comparing() {
 		if div := a.dividerAt(x, y); div != nil {
@@ -1604,9 +1592,6 @@ func (a *App) mouse(e *tcell.EventMouse) {
 		}
 	}
 	if a.muxMouse(x, y, wheel, press, fresh, e.Modifiers()) {
-		return
-	}
-	if a.adeMouse(x, y, wheel, press, fresh) {
 		return
 	}
 	if a.acpMouse(x, y, wheel, press, fresh, e.Modifiers()) {

@@ -547,13 +547,6 @@ func TestADEStageReuseCrossViewRoutingAndPin(t *testing.T) {
 	a.enterADEMode()
 	a.draw()
 
-	// Opening Overview stage spawns/focuses an Overview pane in the mux canvas.
-	a.execute("ade.stageOverview")
-	a.draw()
-	if a.ade.stageTab != adeStageOverview || a.ade.overviewRect.W == 0 {
-		t.Fatalf("expected ADE stage=overview, got tab=%q rect=%+v", a.ade.stageTab, a.ade.overviewRect)
-	}
-
 	// Switch to Review when empty -> crisp empty state with buttons.
 	a.execute("ade.stageReview")
 	a.draw()
@@ -581,7 +574,7 @@ func TestADEStageReuseCrossViewRoutingAndPin(t *testing.T) {
 	}
 
 	// Settings command in ADE mode routes Stage to Code without touching settings_tab.go!
-	a.execute("ade.stageOverview")
+	a.execute("ade.stageReview")
 	a.execute("app.settings")
 	a.draw()
 	if a.ade.stageTab != adeStageCode || !a.settingsTabActive() {
@@ -632,29 +625,29 @@ func TestADEStageReuseCrossViewRoutingAndPin(t *testing.T) {
 	// F6 cycles across visible workspace panes and visible Sidebar.
 	a.sidebar = true
 	a.sidebarView = "Explorer"
-	a.adeSetStage(adeStageOverview, false)
+	a.adeSetStage(adeStageReview, false)
 	a.focusMuxPane(a.activeMuxWorkspace().leaves()[0])
 	a.draw()
 	seenSidebar := false
-	seenOverview := false
+	seenReview := false
 	for range len(a.activeMuxWorkspace().leaves()) + 2 {
 		a.cycleFocus()
-		if a.focus == "adeOverview" {
-			seenOverview = true
+		if a.focus == "agentReview" {
+			seenReview = true
 		}
 		if sidebarFocus(a.focus) {
 			seenSidebar = true
 		}
 	}
-	if !seenOverview || !seenSidebar {
-		t.Fatalf("F6 cycle did not visit Overview and visible Sidebar: overview=%v sidebar=%v", seenOverview, seenSidebar)
+	if !seenReview || !seenSidebar {
+		t.Fatalf("F6 cycle did not visit Review and visible Sidebar: review=%v sidebar=%v", seenReview, seenSidebar)
 	}
 
-	// Pin holds Right Stage steady across lane switches.
+	// Pin holds Context Pane steady across lane switches.
 	a.switchADELane(l1.ID)
 	a.adeSetStage(adeStageCode, false)
 	a.switchADELane(l2.ID)
-	a.adeSetStage(adeStageOverview, false)
+	a.adeSetStage(adeStageReview, false)
 	// Unpinned: switching back to l1 restores l1's Code stage.
 	a.switchADELane(l1.ID)
 	if a.ade.stageTab != adeStageCode {
@@ -698,7 +691,7 @@ func TestADECopyModeMultiLaneAndHiddenStageExclusion(t *testing.T) {
 	a.appendACPUserBlock("BETA_LANE_TWO", nil)
 
 	a.setADEMuxLayout(adeMuxSplitH)
-	a.adeSetStage(adeStageOverview, false)
+	a.adeSetStage(adeStageReview, false)
 	a.draw()
 
 	// Enter Copy Mode (Alt+M).
@@ -722,10 +715,12 @@ func TestADECopyModeMultiLaneAndHiddenStageExclusion(t *testing.T) {
 		t.Fatalf("copyBoxAt lane2 = %+v, want {copyBoxACP %d}", ref2, l2.ID)
 	}
 
-	// Hidden Editor/Terminal panes MUST NOT match copyBoxAt while Stage is Overview!
-	ovRef, _ := a.copyBoxAt(a.ade.overviewRect.X+2, a.ade.overviewRect.Y+2)
-	if ovRef.Kind != copyBoxNone {
-		t.Fatalf("hidden Stage panes leaked into copyBoxAt on Overview stage: %+v", ovRef)
+	// Hidden Editor/Terminal panes MUST NOT match copyBoxAt while Stage is empty Review!
+	if revPane := a.activeMuxWorkspace().findPaneByKind(muxPaneReview); revPane != nil {
+		ovRef, _ := a.copyBoxAt(revPane.InnerRect.X+2, revPane.InnerRect.Y+2)
+		if ovRef.Kind != copyBoxNone {
+			t.Fatalf("hidden Stage panes leaked into copyBoxAt on empty Review stage: %+v", ovRef)
+		}
 	}
 
 	// Find the rendered line containing BETA_LANE_TWO in Lane #2 and triple-click to select & copy.
@@ -837,9 +832,7 @@ func TestADESafetyGuardsReadOnlyWorkspaceSwitchAndTinyTerminal(t *testing.T) {
 		t.Fatalf("mux transient rects not zeroed on 16x5 tiny terminal: top=%+v canvas=%+v divs=%+v", a.mux.TopBarRect, a.mux.CanvasRect, a.mux.Dividers)
 	}
 
-	if a.ade.stageBarRect != (rect{}) || a.ade.stageBodyRect != (rect{}) || a.ade.stageDividerRect != (rect{}) ||
-		a.ade.overviewRect != (rect{}) || a.ade.narrowBarRect != (rect{}) ||
-		len(a.ade.stageTabHits) != 0 || len(a.ade.overviewHits) != 0 || len(a.ade.narrowHits) != 0 {
+	if a.ade.workBounds != (rect{}) || a.ade.sessions.sessionFilterR != (rect{}) || a.ade.sessions.sessionListR != (rect{}) {
 		t.Fatalf("ADE transient rects not zeroed on 16x5 tiny terminal: %+v", a.ade)
 	}
 	if a.adeMux.laneBarRect != (rect{}) || len(a.adeMux.laneDividers) != 0 {

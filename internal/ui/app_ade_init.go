@@ -34,14 +34,12 @@ func formatADEMuxLayout(layout adeMuxLayout) string {
 
 func parseADEStageTab(s string) adeStageTab {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case config.ADEStageReview:
-		return adeStageReview
 	case config.ADEStageCode:
 		return adeStageCode
 	case config.ADEStageTerminal:
 		return adeStageTerminal
 	default:
-		return adeStageOverview
+		return adeStageReview
 	}
 }
 
@@ -70,7 +68,7 @@ func (a *App) applyADEConfigDefaults() {
 // Dodo remains in ADE layout with agent execution locked until the folder is
 // trusted and opens the right stage for safe inspection.
 func (a *App) ApplyStartupWorkspaceMode(_ string) {
-	restoreStageOpen := a.ade != nil && !a.ade.hasIDESnapshot && !a.ade.stageOpen
+	restoreStageOpen := a.ade != nil && !a.ade.stageOpen
 	a.applyADEConfigDefaults()
 	a.enterADEMode()
 	if restoreStageOpen && a.ade != nil && !a.readOnly {

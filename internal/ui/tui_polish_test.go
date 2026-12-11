@@ -478,8 +478,8 @@ func TestStatusBarDiagnosticBadgesAndSelectionStats(t *testing.T) {
 
 	_, h := a.screen.Size()
 	statusLine := screenRowText(a, h-1)
-	if !strings.Contains(statusLine, "✕ 2") || !strings.Contains(statusLine, "⚠ 1") {
-		t.Fatalf("status bar missing diagnostic badges: %q", statusLine)
+	if strings.Contains(statusLine, "✕ 2") || strings.Contains(statusLine, "⚠ 1") {
+		t.Fatalf("minimalist ADE status bar should omit LSP diagnostic clutter: %q", statusLine)
 	}
 	if !strings.Contains(statusLine, "5 chars") {
 		t.Fatalf("status bar missing single-line selection stats: %q", statusLine)
@@ -504,20 +504,11 @@ func TestStatusBarDiagnosticBadgesAndSelectionStats(t *testing.T) {
 		t.Fatalf("status bar missing multi-cursor selection stats: %q", statusLine)
 	}
 
-	// Clicking the diagnostic badge on the status bar opens Problems panel.
-	diagBtnFound := false
+	// Minimalist ADE status bar omits view.problems clutter.
 	for _, b := range a.buttons {
 		if b.Command == "view.problems" && b.Y == h-1 {
-			diagBtnFound = true
-			click(a, b.X+1, b.Y)
-			break
+			t.Fatalf("minimalist ADE status bar should omit view.problems button: %+v", b)
 		}
-	}
-	if !diagBtnFound {
-		t.Fatalf("status bar missing clickable view.problems button: %+v", a.buttons)
-	}
-	if !a.panelVisible || a.panel != "Problems" || a.focus != "problems" {
-		t.Fatalf("clicking diagnostic badge did not open Problems: visible=%v panel=%q focus=%q", a.panelVisible, a.panel, a.focus)
 	}
 
 	// Verify no status button overlaps or goes out of bounds across narrow sizes.

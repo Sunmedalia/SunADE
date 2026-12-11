@@ -2229,8 +2229,8 @@ func (a *App) closeAgentReview() {
 	a.exitReviewInlineEdit()
 	a.agentReview.Active = false
 	if a.inADEMode() {
-		if a.ade.stageTab == adeStageReview {
-			a.ade.stageTab = adeStageOverview
+		if a.ade != nil && a.ade.stageTab == adeStageReview {
+			a.ade.stageOpen = false
 		}
 		if a.focus == "agentReview" || a.focus == "agentReviewEdit" {
 			a.focus = "acpInput"

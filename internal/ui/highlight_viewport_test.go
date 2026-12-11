@@ -577,7 +577,6 @@ func TestViewportHighlightFoldToEOFNoTrailingNewlineConverges(t *testing.T) {
 
 func TestViewportHighlightWordWrapLongLineBeforeLargeFold(t *testing.T) {
 	a, mt := testApp(t)
-	a.ensureADE().narrowFocusStage = true
 	mt.SetSize(vt.Coord{X: 60, Y: 20})
 	a.screen.Sync()
 	a.sidebar = false

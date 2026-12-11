@@ -416,32 +416,20 @@ func (a *App) drawADESessionsSidebar() {
 
 	ascii := a.effectiveActivityIcons() == "ascii"
 
-	// Row 0: Sidebar header + right-aligned Refresh & History preview buttons.
+	// Row 0: Compact action band (+ Lane, + Wt, Cast on left; Refresh on right).
+	// The Drawer switcher directly above already identifies the Lanes view, so no
+	// redundant "SESSIONS" title row is needed.
+	a.sidebarBand(r.Y)
 	refreshLbl := a.actionLabel("ade.sessionsRefresh", "Refresh", true)
 	refreshW := text.Width(refreshLbl, 4) + 2
-	histLbl := a.actionLabel("agent.sessions", "History", true)
-	histW := text.Width(histLbl, 4) + 2
-	reserved := refreshW + 1
-	showHistBtn := r.W >= 18
-	if showHistBtn {
-		reserved += histW + 1
-	}
-	a.drawSidebarHeader("SESSIONS", reserved)
 	rx := r.X + r.W - 1
-	if rx-refreshW > r.X+5 {
+	if rx-refreshW > r.X+10 {
 		rx -= refreshW
 		a.drawButton(rx, r.Y, refreshLbl, "ade.sessionsRefresh", "Refresh saved sessions (Shift+R)", false)
 		rx--
 	}
-	if showHistBtn && rx-histW > r.X+5 {
-		rx -= histW
-		a.drawButton(rx, r.Y, histLbl, "agent.sessions", "Open full Session History preview modal (h)", false)
-	}
-
-	// Row 1: Action button band (+ Lane, + Wt, Cast).
-	a.sidebarBand(r.Y + 1)
 	actX := r.X + 1
-	actEnd := r.X + r.W - 1
+	actEnd := rx
 	type quickBtn struct {
 		full, compact, id, hint string
 	}
@@ -467,26 +455,26 @@ func (a *App) drawADESessionsSidebar() {
 		if actX+bw > actEnd {
 			break
 		}
-		actX += a.drawButton(actX, r.Y+1, lbl, qb.id, qb.hint, false) + 1
+		actX += a.drawButton(actX, r.Y, lbl, qb.id, qb.hint, false) + 1
 	}
 
-	// Row 2: Inline filter box.
+	// Row 1: Inline filter box.
 	filterW := max(1, r.W-2)
 	if ss.filter != "" && r.W >= 12 {
 		filterW = max(1, r.W-6)
 	}
-	ss.sessionFilterR = rect{r.X + 1, r.Y + 2, filterW, 1}
+	ss.sessionFilterR = rect{r.X + 1, r.Y + 1, filterW, 1}
 	ss.filterOffset = a.drawSidebarInput(ss.sessionFilterR, ss.filter, ss.filterCursor, "Filter lanes & history (/)", "adeSessionsFilter")
 	if ss.filter != "" && r.W >= 12 {
 		clrLbl := "×"
 		if ascii {
 			clrLbl = "x"
 		}
-		a.drawButton(r.X+r.W-4, r.Y+2, clrLbl, "ade.sessionsClearFilter", "Clear filter (Esc)", false)
+		a.drawButton(r.X+r.W-4, r.Y+1, clrLbl, "ade.sessionsClearFilter", "Clear filter (Esc)", false)
 	}
 
-	// Rows 3..H-1: Active Lanes + Saved History list.
-	listY := r.Y + 3
+	// Rows 2..H-1: Active Lanes + Saved History list.
+	listY := r.Y + 2
 	listH := max(0, r.Y+r.H-listY)
 	ss.sessionListR = rect{r.X, listY, r.W, listH}
 	if listH <= 0 {

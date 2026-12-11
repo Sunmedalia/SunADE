@@ -235,7 +235,7 @@ func TestArchitectureGuardADEMuxTinyTerminalAndModalBarrier(t *testing.T) {
 		t.Fatalf("createADELane: %v", err)
 	}
 	a.toggleADELaneInSplit(lane2.ID)
-	a.adeSetStage(adeStageOverview, false)
+	a.adeSetStage(adeStageCode, false)
 	a.draw()
 
 	if !a.inADEMode() {
@@ -268,10 +268,8 @@ func TestArchitectureGuardADEMuxTinyTerminalAndModalBarrier(t *testing.T) {
 	if a.mux.TopBarRect != (rect{}) || a.mux.CanvasRect != (rect{}) || len(a.mux.Dividers) != 0 {
 		t.Fatalf("mux transient rects not zeroed on tiny terminal: top=%+v canvas=%+v divs=%d", a.mux.TopBarRect, a.mux.CanvasRect, len(a.mux.Dividers))
 	}
-	if a.ade.stageBarRect != (rect{}) || a.ade.stageBodyRect != (rect{}) || a.ade.stageDividerRect != (rect{}) ||
-		a.ade.overviewRect != (rect{}) || a.ade.narrowBarRect != (rect{}) ||
-		a.ade.modeToggleIDE != (rect{}) || a.ade.modeToggleADE != (rect{}) {
-		t.Fatalf("ADE stage/chrome rects not zeroed on tiny terminal: %+v", a.ade)
+	if a.ade.workBounds != (rect{}) {
+		t.Fatalf("ADE workBounds not zeroed on tiny terminal: %+v", a.ade)
 	}
 	if a.ade.sessions.sessionFilterR != (rect{}) || a.ade.sessions.sessionListR != (rect{}) || len(a.ade.sessions.rowHits) != 0 {
 		t.Fatalf("ADE sessions sidebar rects not zeroed on tiny terminal: %+v", a.ade.sessions)

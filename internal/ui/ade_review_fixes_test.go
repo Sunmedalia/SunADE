@@ -485,7 +485,7 @@ func TestADEReviewFix5_AutoSwitchReviewBadgeAutoOffAndPin(t *testing.T) {
 	mt.SetSize(vt.Coord{X: 132, Y: 38})
 	a.screen.Sync()
 	a.enterADEMode()
-	a.adeSetStage(adeStageOverview, false)
+	a.adeSetStage(adeStageCode, false)
 
 	f1 := filepath.Join(a.root, "one.go")
 	f2 := filepath.Join(a.root, "two.go")
@@ -496,7 +496,7 @@ func TestADEReviewFix5_AutoSwitchReviewBadgeAutoOffAndPin(t *testing.T) {
 	a.ade.autoSwitchReview = config.ADEAutoSwitchReviewBadge
 	a.onACPFileWritten(f1, "package a\n", true, "package a\n// edit 1\n", "Dodo Native")
 	a.draw()
-	if a.ade.stageTab != adeStageOverview {
+	if a.ade.stageTab != adeStageCode {
 		t.Fatalf("autoSwitchReview=badge must not auto-switch Stage, got %q", a.ade.stageTab)
 	}
 	topBar := screenRowText(a, 0)
@@ -508,7 +508,7 @@ func TestADEReviewFix5_AutoSwitchReviewBadgeAutoOffAndPin(t *testing.T) {
 	a.ade.autoSwitchReview = config.ADEAutoSwitchReviewOff
 	a.onACPFileWritten(f2, "package a\n", true, "package a\n// edit 2\n", "Dodo Native")
 	a.draw()
-	if a.ade.stageTab != adeStageOverview {
+	if a.ade.stageTab != adeStageCode {
 		t.Fatalf("autoSwitchReview=off must not auto-switch Stage, got %q", a.ade.stageTab)
 	}
 	topBarOff := screenRowText(a, 0)
@@ -516,12 +516,12 @@ func TestADEReviewFix5_AutoSwitchReviewBadgeAutoOffAndPin(t *testing.T) {
 		t.Fatalf("autoSwitchReview=off must suppress Review count badge on top bar, got %q", topBarOff)
 	}
 
-	// 3. "auto" with stagePinned=true: keeps pinned Stage (Overview), does NOT switch.
+	// 3. "auto" with stagePinned=true: keeps pinned Stage (Code), does NOT switch.
 	a.ade.autoSwitchReview = config.ADEAutoSwitchReviewAuto
 	a.ade.stagePinned = true
 	a.onACPFileWritten(f3, "package a\n", true, "package a\n// edit 3\n", "Dodo Native")
 	a.draw()
-	if a.ade.stageTab != adeStageOverview {
+	if a.ade.stageTab != adeStageCode {
 		t.Fatalf("autoSwitchReview=auto must respect stagePinned=true, got %q", a.ade.stageTab)
 	}
 
@@ -567,37 +567,16 @@ func TestADEQuickUXFixesCtrlKMOverviewNavWorktreeDirAndCtrlQ(t *testing.T) {
 		t.Fatalf("expected second Ctrl+K M to unzoom, got %d", a.adeMux.zoomedLaneID)
 	}
 
-	// 2 & 3. Overview keyboard navigation selects items and Enter on a Changed File
-	// jumps directly to that file in Agent Review.
+	// 2 & 3. Opening Agent Review and jumping directly to a Changed File selects that file.
 	fA := filepath.Join(a.root, "alpha.go")
 	fZ := filepath.Join(a.root, "zebra.go")
 	a.onACPFileWritten(fA, "package a\n", true, "package a\n// alpha\n", "Dodo Native")
 	a.onACPFileWritten(fZ, "package a\n", true, "package a\n// zebra\n", "Dodo Native")
-	a.adeSetStage(adeStageOverview, true)
+	a.openAgentReview()
+	a.jumpReviewToPath(fZ)
 	a.draw()
-	if len(a.ade.overviewNavHits) < 4 {
-		t.Fatalf("expected interactive Overview hits (lanes + files + tools), got %d", len(a.ade.overviewNavHits))
-	}
-	targetIdx := -1
-	for i, h := range a.ade.overviewNavHits {
-		if h.Command == "review.open" && sameCanonicalPath(h.Path, fZ) {
-			targetIdx = i
-			break
-		}
-	}
-	if targetIdx < 0 {
-		t.Fatalf("expected Overview hit for %s, got %+v", fZ, a.ade.overviewNavHits)
-	}
-	a.ade.overviewSelected = 0
-	for i := 0; i < targetIdx; i++ {
-		a.adeOverviewKey("down")
-	}
-	if a.ade.overviewSelected != targetIdx {
-		t.Fatalf("expected overviewSelected=%d, got %d", targetIdx, a.ade.overviewSelected)
-	}
-	a.adeOverviewKey("enter")
 	if !a.reviewingAgent() {
-		t.Fatal("Enter on Overview Changed File did not open Agent Review")
+		t.Fatal("openAgentReview did not activate Agent Review")
 	}
 	rfSel, _ := a.reviewFileAt(a.agentReview.SelectedFile)
 	if rfSel == nil || !sameCanonicalPath(rfSel.AbsPath, fZ) {

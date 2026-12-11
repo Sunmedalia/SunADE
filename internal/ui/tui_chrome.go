@@ -7,13 +7,12 @@ import (
 
 	"dodo/internal/config"
 	"dodo/internal/text"
-	"dodo/internal/workspace"
 	"github.com/gdamore/tcell/v3"
 )
 
 // drawTopWorkspaceBar renders Dodo's single-row minimalist top bar:
 // Left: brand mark + clickable Workspace Tabs (with live status & worktree branch) + [+]
-// Right: live concurrent telemetry pills (running agents, pending perms, review diff, SSH, Drawer, F1)
+// Right: live ADE telemetry pills (running agents, pending perms, review diff) + Drawer, Settings, F1
 func (a *App) drawTopWorkspaceBar(w int) {
 	mm := a.ensureMux()
 	r := rect{0, 0, w, 1}
@@ -23,8 +22,6 @@ func (a *App) drawTopWorkspaceBar(w int) {
 	mm.ReviewBadgeR = rect{}
 	mm.PaletteBtnR = rect{}
 	mm.DrawerBtnR = rect{}
-	mm.RemoteBadgeR = rect{}
-	mm.PortsBadgeR = rect{}
 
 	a.fill(r, a.chrome)
 	if w < 16 {
@@ -34,35 +31,6 @@ func (a *App) drawTopWorkspaceBar(w int) {
 
 	// --- Right-aligned status pills (laid out right-to-left) ---
 	rx := w - 1
-
-	// 0. Compact Help (?) and Settings (⚙) pills
-	helpLbl := " ? "
-	hw := text.Width(helpLbl, 4)
-	if rx-hw > 20 {
-		rx -= hw
-		st := a.chrome.Foreground(a.colors.muted)
-		if a.hoverCommand == "app.help" {
-			st = a.base.Background(a.colors.hover).Foreground(a.base.GetForeground())
-		}
-		a.drawPill(rx, 0, helpLbl, st)
-		a.registerButton(button{rect: rect{rx, 0, hw, 1}, Command: "app.help", Hint: "Help: keyboard shortcuts"})
-		rx--
-	}
-	setLbl := " ⚙ "
-	if ascii {
-		setLbl = " * "
-	}
-	sw := text.Width(setLbl, 4)
-	if rx-sw > 20 {
-		rx -= sw
-		st := a.chrome.Foreground(a.colors.muted)
-		if a.settingsTabActive() || a.hoverCommand == "app.settings" {
-			st = a.base.Background(a.colors.hover).Foreground(a.accent.GetForeground())
-		}
-		a.drawPill(rx, 0, setLbl, st)
-		a.registerButton(button{rect: rect{rx, 0, sw, 1}, Command: "app.settings", Hint: "Settings: theme, icons, keybindings"})
-		rx--
-	}
 
 	// 1. Command Palette pill
 	palLbl := " ⌘ F1 "
@@ -82,7 +50,24 @@ func (a *App) drawTopWorkspaceBar(w int) {
 		rx--
 	}
 
-	// 2. Drawer toggle pill
+	// 2. Settings (⚙) pill
+	setLbl := " ⚙ "
+	if ascii {
+		setLbl = " * "
+	}
+	sw := text.Width(setLbl, 4)
+	if rx-sw > 20 {
+		rx -= sw
+		st := a.chrome.Foreground(a.colors.muted)
+		if a.settingsTabActive() || a.hoverCommand == "app.settings" {
+			st = a.base.Background(a.colors.hover).Foreground(a.accent.GetForeground())
+		}
+		a.drawPill(rx, 0, setLbl, st)
+		a.registerButton(button{rect: rect{rx, 0, sw, 1}, Command: "app.settings", Hint: "Settings: ADE, theme, icons, editor"})
+		rx--
+	}
+
+	// 3. Drawer toggle pill
 	drawerLbl := " ☰ "
 	if ascii {
 		drawerLbl = " = "
@@ -96,11 +81,11 @@ func (a *App) drawTopWorkspaceBar(w int) {
 		}
 		a.drawPill(rx, 0, drawerLbl, st)
 		mm.DrawerBtnR = rect{rx, 0, dw, 1}
-		a.registerButton(button{rect: mm.DrawerBtnR, Command: "view.sidebar", Hint: "Toggle Drawer Sidebar (Alt+B / Ctrl+B)"})
+		a.registerButton(button{rect: mm.DrawerBtnR, Command: "view.sidebar", Hint: "Toggle Lanes / Files Drawer (Alt+B / Ctrl+B)"})
 		rx--
 	}
 
-	// 3. Pending Review badge (only when pending files > 0 and autoSwitchReview != off)
+	// 4. Pending Review badge (only when pending files > 0 and autoSwitchReview != off)
 	if sum := a.reviewSummary(); sum.PendingFiles > 0 && (a.ade == nil || a.ade.autoSwitchReview != config.ADEAutoSwitchReviewOff) {
 		revLbl := fmt.Sprintf(" Δ %d ", sum.PendingFiles)
 		if ascii {
@@ -117,7 +102,7 @@ func (a *App) drawTopWorkspaceBar(w int) {
 		}
 	}
 
-	// 4. Global Pending Permission alert (highest visual priority)
+	// 5. Global Pending Permission alert (highest visual priority)
 	if perms := a.acpPendingPermissionCount(); perms > 0 {
 		pLbl := fmt.Sprintf(" ⚠ %d perm ", perms)
 		if ascii {
@@ -134,7 +119,7 @@ func (a *App) drawTopWorkspaceBar(w int) {
 		}
 	}
 
-	// 5. Running Agents live counter
+	// 6. Running Agents live counter
 	if running := a.acpRunningLaneCount(); running > 0 {
 		frame := 0
 		if al := a.activeADELane(); al != nil && al.ACP != nil {
@@ -146,52 +131,6 @@ func (a *App) drawTopWorkspaceBar(w int) {
 			rx -= rw
 			st := a.chrome.Foreground(a.accent.GetForeground()).Bold(true)
 			a.drawPill(rx, 0, runLbl, st)
-			rx--
-		}
-	}
-
-	// 6. Remote-SSH badge (only when remote or connecting)
-	if wsBackend := a.workspace(); wsBackend != nil {
-		t := wsBackend.Target()
-		if t.IsRemote || (a.remote != nil && a.remote.connecting) {
-			sshLbl := " SSH "
-			sshSt := a.base.Background(a.accent.GetForeground()).Foreground(a.colors.onAccent).Bold(true)
-			if t.IsRemote {
-				sshLbl = fitLabel(" SSH:"+t.Authority()+" ", 20)
-				switch wsBackend.ConnState() {
-				case workspace.StateReconnecting:
-					sshSt = a.base.Background(a.colors.warning).Foreground(a.colors.onAccent).Bold(true)
-				case workspace.StateDisconnected:
-					sshSt = a.base.Background(a.colors.danger).Foreground(a.colors.onAccent).Bold(true)
-				}
-			} else {
-				sshLbl = fitLabel(" SSH:"+a.remote.connectHost+"… ", 18)
-				sshSt = a.base.Background(a.colors.warning).Foreground(a.colors.onAccent).Bold(true)
-			}
-			sw := text.Width(sshLbl, 4)
-			if rx-sw > 28 {
-				rx -= sw
-				a.drawPill(rx, 0, sshLbl, sshSt)
-				mm.RemoteBadgeR = rect{rx, 0, sw, 1}
-				a.registerButton(button{rect: mm.RemoteBadgeR, Command: "remote.menu", Hint: "Remote-SSH actions"})
-				rx--
-			}
-		}
-	}
-
-	// 6b. Forwarded Remote-SSH Ports badge (clickable -> remote.ports)
-	if ports := a.activeForwardedPortCount(); ports > 0 {
-		pLbl := fmt.Sprintf(" ⇄ %d ", ports)
-		if ascii {
-			pLbl = fmt.Sprintf(" P:%d ", ports)
-		}
-		pw := text.Width(pLbl, 4)
-		if rx-pw > 24 {
-			rx -= pw
-			pSt := a.chrome.Background(a.colors.raised).Foreground(a.colors.success).Bold(true)
-			a.drawPill(rx, 0, pLbl, pSt)
-			mm.PortsBadgeR = rect{rx, 0, pw, 1}
-			a.registerButton(button{rect: mm.PortsBadgeR, Command: "remote.ports", Hint: "Manage forwarded Remote-SSH ports"})
 			rx--
 		}
 	}
@@ -396,36 +335,7 @@ func (a *App) drawBottomStatusBar(w, y int) {
 		}
 	}
 
-	// 1e. LSP Diagnostic badges (Errors / Warnings — clickable to open Problems)
-	if errs, warns := a.diagnosticCounts(); errs > 0 || warns > 0 {
-		diagStart := x
-		errGlyph, warnGlyph := "✕ ", "⚠ "
-		if ascii {
-			errGlyph, warnGlyph = "E:", "W:"
-		}
-		if errs > 0 {
-			el := fmt.Sprintf("%s%d", errGlyph, errs)
-			ew := text.Width(el, 4)
-			if x+ew < w-2 {
-				a.put(x, y, ew, el, a.chrome.Foreground(a.colors.danger).Bold(true))
-				x += ew + 1
-			}
-		}
-		if warns > 0 {
-			wl := fmt.Sprintf("%s%d", warnGlyph, warns)
-			ww := text.Width(wl, 4)
-			if x+ww < w-2 {
-				a.put(x, y, ww, wl, a.chrome.Foreground(a.colors.warning).Bold(true))
-				x += ww + 1
-			}
-		}
-		if x > diagStart {
-			a.registerButton(button{rect: rect{diagStart, y, x - diagStart, 1}, Command: "view.problems", Hint: "Show Problems / Diagnostics"})
-		}
-		x++
-	}
-
-	// 1f. Collapsed panes indicator on narrow terminals
+	// 1e. Collapsed panes indicator on narrow terminals
 	if a.collapsedPaneCount > 0 {
 		visN := len(a.visiblePanes())
 		pLbl := fmt.Sprintf("%d/%d PANES", visN, visN+a.collapsedPaneCount)
@@ -436,14 +346,6 @@ func (a *App) drawBottomStatusBar(w, y int) {
 		}
 	}
 
-	// 1g. Active LSP progress indicator
-	if prog := a.lspProgressLabel(); prog != "" && x+8 < w-2 {
-		pText := fitLabel(prog, min(32, max(8, w-x-10)))
-		pw := text.Width(pText, 4)
-		a.put(x, y, pw, pText, a.chrome.Foreground(a.colors.info))
-		x += pw + 2
-	}
-
 	// 2. Prefix key indicator (Ctrl+Space / Ctrl+K)
 	if a.prefix != "" {
 		pLbl := " " + a.prefix + " … "
@@ -451,7 +353,7 @@ func (a *App) drawBottomStatusBar(w, y int) {
 		x += pw + 1
 	}
 
-	// 3. Branch + active pane ID (%N) of active workspace
+	// 3. Clickable Git branch + active pane ID (%N) of active workspace
 	branch := a.git.Branch
 	if ws != nil && ws.Isolation == adeLaneWorktree && strings.TrimSpace(ws.Branch) != "" {
 		branch = ws.Branch
@@ -463,7 +365,14 @@ func (a *App) drawBottomStatusBar(w, y int) {
 		}
 		bText := fitLabel(bPrefix+branch, min(24, w/4))
 		bw := text.Width(bText, 4)
-		a.put(x, y, bw, bText, a.chrome.Foreground(a.colors.muted))
+		bStyle := a.chrome.Foreground(a.colors.muted)
+		if a.hoverCommand == "git.branches" {
+			bStyle = a.chrome.Foreground(a.accent.GetForeground()).Bold(true)
+		}
+		a.put(x, y, bw, bText, bStyle)
+		if a.git.Root != "" {
+			a.registerButton(button{rect: rect{x, y, bw, 1}, Command: "git.branches", Hint: "Manage Git branches", Disabled: a.gitBusy})
+		}
 		x += bw + 1
 	}
 	if ws != nil && ws.ActivePaneID > 0 && w >= 56 {
@@ -534,8 +443,6 @@ func (a *App) bottomModeBadge(ws *muxWorkspace) (string, tcell.Style) {
 		return " REVIEW ", a.base.Background(a.colors.warning).Foreground(a.colors.onAccent).Bold(true)
 	case "agentReviewEdit":
 		return " REV·EDIT ", a.base.Background(a.colors.warning).Foreground(a.colors.onAccent).Bold(true)
-	case "adeOverview":
-		return " CONTROL ", a.base.Background(a.colors.folder).Foreground(a.colors.onAccent).Bold(true)
 	case "settings", "settingsSearch":
 		return " SETTINGS ", a.base.Background(a.colors.raised).Foreground(a.accent.GetForeground()).Bold(true)
 	default:
@@ -555,7 +462,7 @@ func (a *App) bottomContextualHint(w int) string {
 	}
 	switch a.focus {
 	case "acpInput":
-		return "Enter Send · Alt+hjkl Nav · Alt+d/s Split · Alt+Shift+T/R/E Term/Rev/Code · Alt+z Zoom · Alt+t Tab · F1 Cmds"
+		return "Enter Send · Alt+hjkl Nav · Alt+d/s Split · Alt+Shift+T/R/E Panes · Alt+z Zoom · F1 Cmds"
 	case "acp":
 		return "↑↓ Scroll · Tab Cards · Enter Fold/Jump · t Thoughts · i Input · Alt+hjkl Nav · Alt+z Zoom"
 	case "terminal":
@@ -578,8 +485,6 @@ func (a *App) bottomContextualHint(w int) string {
 			pos += " · "
 		}
 		return pos + "Ctrl+S Save · Ctrl+P Files · Alt+hjkl Nav · Alt+z Zoom · F1 Cmds"
-	case "adeOverview":
-		return "↑↓ Select · Enter Jump · Alt+hjkl Nav · Alt+t New Tab · Alt+Shift+W Worktree · F1 Cmds"
 	default:
 		if sidebarFocus(a.focus) {
 			return "↑↓ Select · Enter Open · [ / ] Switch View · Alt+b Close Drawer · Esc Canvas"

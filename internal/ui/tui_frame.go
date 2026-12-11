@@ -132,7 +132,7 @@ func (a *App) muxPaneFrameHeader(ws *muxWorkspace, p *muxPane, ascii bool) (icon
 		} else {
 			title = "code"
 		}
-	case muxPaneReview:
+	case muxPaneReview, muxPaneOverview:
 		icon = "Δ"
 		if ascii {
 			icon = "D"
@@ -152,20 +152,6 @@ func (a *App) muxPaneFrameHeader(ws *muxWorkspace, p *muxPane, ascii bool) (icon
 		if st != nil && st.Editing {
 			status = "editing"
 			statusColor = a.colors.warning
-		}
-	case muxPaneOverview:
-		icon = "◎"
-		if ascii {
-			icon = "@"
-		}
-		iconColor = a.colors.folder
-		title = "Overview"
-		if n := a.acpRunningLaneCount(); n > 0 {
-			status = fmt.Sprintf("%d active", n)
-			statusColor = a.accent.GetForeground()
-		} else {
-			status = fmt.Sprintf("%d lanes", a.acpLaneCount())
-			statusColor = a.colors.muted
 		}
 	}
 	return icon, iconColor, title, status, statusColor
@@ -280,6 +266,31 @@ func (a *App) drawMuxPaneFrame(ws *muxWorkspace, p *muxPane, focused bool) {
 		a.put(bx, r.Y, bw, zBadge, a.base.Background(a.accent.GetForeground()).Foreground(a.colors.onAccent).Bold(true))
 		rightX = bx - 1
 	}
+	// On focused Agent panes with comfortable width, surface subtle 1-click
+	// Agent & New controls right in the top border without costing a vertical row.
+	if focused && p.Kind == muxPaneAgent && r.W >= 54 {
+		type frameAct struct {
+			lbl, cmd, hint string
+		}
+		acts := []frameAct{
+			{" New ", "acp.newSession", "Start a fresh agent session"},
+			{" Agent ", "acp.chooseAgent", "Switch coding agent (Native / ACP)"},
+		}
+		for _, act := range acts {
+			aw := text.Width(act.lbl, 4)
+			if rightX-aw <= r.X+28 {
+				break
+			}
+			ax := rightX - aw
+			st := a.base.Foreground(a.colors.muted)
+			if a.hoverCommand == act.cmd {
+				st = a.base.Background(a.colors.hover).Foreground(a.accent.GetForeground()).Bold(true)
+			}
+			a.put(ax, r.Y, aw, act.lbl, st)
+			a.registerButton(button{rect: rect{ax, r.Y, aw, 1}, Command: act.cmd, Hint: act.hint})
+			rightX = ax - 1
+		}
+	}
 
 	// Left-aligned embedded title + status pill
 	icon, iconColor, title, status, statusColor := a.muxPaneFrameHeader(ws, p, ascii)
@@ -379,11 +390,6 @@ func (a *App) layoutMuxWorkArea(area rect, screenH int) {
 
 	if a.ade != nil {
 		a.ade.workBounds = area
-		a.ade.overviewRect = rect{}
-		a.ade.stageBarRect = rect{}
-		a.ade.stageBodyRect = rect{}
-		a.ade.stageDividerRect = rect{}
-		a.ade.narrowBarRect = rect{}
 	}
 	if a.adeMux != nil {
 		a.adeMux.laneBarRect = rect{}
@@ -497,9 +503,7 @@ func (a *App) layoutMuxWorkArea(area rect, screenH int) {
 			}
 
 		case muxPaneOverview:
-			if a.ade != nil {
-				a.ade.overviewRect = inner
-			}
+			a.editorArea = inner
 		}
 	}
 	_ = screenH
@@ -556,7 +560,7 @@ func (a *App) drawMuxWorkArea() {
 			a.drawMuxReviewPane(ws, p)
 
 		case muxPaneOverview:
-			a.drawADEOverview(p.InnerRect)
+			a.drawMuxReviewPane(ws, p)
 		}
 	}
 }

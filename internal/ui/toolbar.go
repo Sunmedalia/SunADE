@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"time"
 
 	"dodo/internal/text"
@@ -168,64 +167,4 @@ func (a *App) drawButtonParts(x, y int, label, icon, rest string, hasIcon bool, 
 		a.registerButton(button{rect: rect{x, y, width, 1}, Command: id, Hint: hint, Disabled: !enabled})
 	}
 	return width
-}
-
-func (a *App) drawADEToolbar(x, w int) {
-	helpLabel := a.actionLabel("app.help", "Help", a.cfg.CompactUI || w < 40)
-	moreLabel := a.actionLabel("app.commands", "More", true)
-	helpX := w - text.Width(helpLabel, 4) - 3
-	moreX := helpX - text.Width(moreLabel, 4) - 3
-	rightX := moreX
-	a.drawButton(moreX, 0, moreLabel, "app.commands", "All commands (F1)", false)
-	a.drawButton(helpX, 0, helpLabel, "app.help", "Help: keyboard shortcuts", false)
-
-	sum := a.reviewSummary()
-	revLabel := "Review"
-	if sum.PendingFiles > 0 {
-		revLabel = fmt.Sprintf("Review(%d)", sum.PendingFiles)
-	}
-	skLabel := "Skills"
-	if n := a.agentEnabledSkillCount(); n > 0 {
-		skLabel = fmt.Sprintf("Skills(%d)", n)
-	}
-	mcpConn, mcpTotal := a.agentMCPCounts()
-	mcpLabel := "MCP"
-	if mcpTotal > 0 {
-		mcpLabel = fmt.Sprintf("MCP %d/%d", mcpConn, mcpTotal)
-	}
-	termActive := a.ade != nil && a.ade.stageOpen && a.ade.stageTab == adeStageTerminal
-	actions := []struct {
-		label, id, hint string
-		active          bool
-	}{
-		{"+ Lane", "ade.newLane", "Create new shared Agent lane", false},
-		{"Agent", "acp.chooseAgent", "Select or switch coding agent (Native / ACP)", false},
-		{revLabel, "review.open", "Open multi-file Agent Diff Review (Ctrl+K 1)", sum.PendingFiles > 0},
-		{"Terminal", "ade.stageTerminal", "Show Terminal stage (Ctrl+K 3 / F4)", termActive},
-		{skLabel, "agent.skills", "Manage workspace & user Skills", false},
-		{mcpLabel, "agent.mcp", "Manage MCP servers", mcpConn > 0},
-		{"Cfg", "agent.configureNative", "Open Dodo Native Agent Control Center", false},
-	}
-	compact := a.cfg.CompactUI || w < 96
-	for _, act := range actions {
-		label := act.label
-		if act.id != "ade.newLane" {
-			label = a.actionLabel(act.id, act.label, compact)
-		}
-		bw := text.Width(label, 4) + 2
-		if x+bw >= rightX {
-			continue
-		}
-		x += a.drawButton(x, 0, label, act.id, act.hint, act.active) + 1
-	}
-}
-
-func (a *App) drawToolbar() {
-	w, _ := a.screen.Size()
-	x := 1
-	if w >= 60 {
-		a.put(x, 0, 7, "DODO", a.accent.Bold(true))
-		x = 8
-	}
-	a.drawADEToolbar(x, w)
 }

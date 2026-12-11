@@ -270,17 +270,17 @@ func TestSettingsTabCategoriesSearchInPlaceControlsAndReset(t *testing.T) {
 		t.Fatalf("Tab did not advance to Code & AI, got %q", a.settingsTab.Category)
 	}
 	a.draw()
-	// Click "Tools & Remote" category tab.
-	clickedTools := false
+	// Click "System" category tab (Tools & Remote was pruned from Settings).
+	clickedSystem := false
 	for _, tab := range a.settingsTab.CategoryTabs {
-		if tab.ID == settingsCatToolsRemote {
+		if tab.ID == settingsCatPluginsSystem {
 			click(a, tab.Rect.X+2, tab.Rect.Y)
-			clickedTools = true
+			clickedSystem = true
 			break
 		}
 	}
-	if !clickedTools || a.settingsTab.Category != settingsCatToolsRemote {
-		t.Fatalf("clicking Tools & Remote tab failed: clicked=%v cat=%q", clickedTools, a.settingsTab.Category)
+	if !clickedSystem || a.settingsTab.Category != settingsCatPluginsSystem {
+		t.Fatalf("clicking System tab failed: clicked=%v cat=%q", clickedSystem, a.settingsTab.Category)
 	}
 
 	// 2. Real-time cross-category search via '/' finds Tab Size even while on Tools & Remote tab!
@@ -352,10 +352,10 @@ func TestSettingsTabCategoriesSearchInPlaceControlsAndReset(t *testing.T) {
 		t.Fatalf("Esc should clear OnlyModified first: active=%v mod=%v", a.settingsTabActive(), a.settingsTab.OnlyModified)
 	}
 
-	// 5. Right-pane 1-click enum option card (Tool Probe Shell: interactive) applies immediately.
-	a.setSettingsCategory(settingsCatToolsRemote)
+	// 5. Right-pane 1-click enum option card (ADE Auto-Switch to Review: auto) applies immediately.
+	a.setSettingsCategory(settingsCatCodeAI)
 	for i, e := range a.settingsTab.Visible {
-		if e.ID == "toolProbeShell" {
+		if e.ID == "adeAutoSwitchReview" {
 			a.settingsTab.Selected = i
 			break
 		}
@@ -363,14 +363,14 @@ func TestSettingsTabCategoriesSearchInPlaceControlsAndReset(t *testing.T) {
 	a.draw()
 	clickedOpt := false
 	for _, opt := range a.settingsTab.OptionHits {
-		if opt.Value == "interactive" {
+		if opt.Value == config.ADEAutoSwitchReviewAuto {
 			click(a, opt.Rect.X+2, opt.Rect.Y)
 			clickedOpt = true
 			break
 		}
 	}
-	if !clickedOpt || a.cfg.EffectiveToolProbeShell() != "interactive" {
-		t.Fatalf("clicking interactive option card failed: clicked=%v got=%q", clickedOpt, a.cfg.EffectiveToolProbeShell())
+	if !clickedOpt || a.cfg.ADE.EffectiveAutoSwitchReview() != config.ADEAutoSwitchReviewAuto {
+		t.Fatalf("clicking auto option card failed: clicked=%v got=%q", clickedOpt, a.cfg.ADE.EffectiveAutoSwitchReview())
 	}
 }
 

@@ -86,7 +86,7 @@ func TestHelpButtonShowsConfiguredShortcutsAndClosesSafely(t *testing.T) {
 	a.cfg.Keybindings = map[string]string{"ctrl+s": "", "ctrl+alt+s": "file.save"}
 	a.registerCommands()
 	a.workspaceSearch()
-	clickCommand(t, a, "app.help")
+	a.execute("app.help")
 	m := a.modal
 	if m == nil || m.Title != "Keyboard Shortcuts" {
 		t.Fatal("Help did not open shortcut reference")

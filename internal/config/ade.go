@@ -8,10 +8,11 @@ import (
 )
 
 const (
-	ADEStageOverview = "overview"
 	ADEStageReview   = "review"
 	ADEStageCode     = "code"
 	ADEStageTerminal = "terminal"
+	// ADEStageOverview is retained as a legacy alias that normalizes to ADEStageReview.
+	ADEStageOverview = "overview"
 
 	ADEAutoSwitchReviewBadge = "badge"
 	ADEAutoSwitchReviewAuto  = "auto"
@@ -34,7 +35,7 @@ const (
 // ADEConfig configures Dodo's Agent Development Environment (ADE) mode and
 // multi-lane multiplexing defaults.
 type ADEConfig struct {
-	DefaultStage        string  `json:"defaultStage,omitempty"`        // "overview" (default) | "review" | "code" | "terminal"
+	DefaultStage        string  `json:"defaultStage,omitempty"`        // "review" (default) | "code" | "terminal"
 	AutoSwitchReview    string  `json:"autoSwitchReview,omitempty"`    // "badge" (default) | "auto" | "off"
 	AgentRatio          float64 `json:"agentRatio,omitempty"`          // default 0.52, clamped [0.25, 0.78]
 	DefaultMuxLayout    string  `json:"defaultMuxLayout,omitempty"`    // "focused" (default) | "split-h" | "split-v" | "grid"
@@ -46,7 +47,7 @@ type ADEConfig struct {
 // DefaultADEConfig returns the default ADE workspace configuration.
 func DefaultADEConfig() ADEConfig {
 	return ADEConfig{
-		DefaultStage:        ADEStageOverview,
+		DefaultStage:        ADEStageReview,
 		AutoSwitchReview:    ADEAutoSwitchReviewBadge,
 		AgentRatio:          DefaultADEAgentRatio,
 		DefaultMuxLayout:    ADEMuxLayoutFocused,
@@ -57,23 +58,27 @@ func DefaultADEConfig() ADEConfig {
 }
 
 // ValidADEStage reports whether stage is a supported ADE stage name
-// ("overview", "review", "code", or "terminal").
+// ("review", "code", or "terminal").
 func ValidADEStage(stage string) bool {
 	switch strings.ToLower(strings.TrimSpace(stage)) {
-	case ADEStageOverview, ADEStageReview, ADEStageCode, ADEStageTerminal:
+	case ADEStageReview, ADEStageCode, ADEStageTerminal:
 		return true
 	default:
 		return false
 	}
 }
 
-// EffectiveDefaultStage returns the normalized ADE default stage, defaulting to "overview".
+// EffectiveDefaultStage returns the normalized ADE default stage, defaulting to "review".
+// Legacy "overview" values normalize silently to "review".
 func (a ADEConfig) EffectiveDefaultStage() string {
 	s := strings.ToLower(strings.TrimSpace(a.DefaultStage))
+	if s == ADEStageOverview {
+		return ADEStageReview
+	}
 	if ValidADEStage(s) {
 		return s
 	}
-	return ADEStageOverview
+	return ADEStageReview
 }
 
 // ValidADEAutoSwitchReview reports whether mode is a supported ADE review
@@ -183,14 +188,16 @@ func (a ADEConfig) EffectiveWorktreeBaseDir() string {
 func (c *Config) normalizeADE() {
 	rawStage := strings.TrimSpace(c.ADE.DefaultStage)
 	if rawStage == "" {
-		c.ADE.DefaultStage = ADEStageOverview
+		c.ADE.DefaultStage = ADEStageReview
 	} else {
 		norm := strings.ToLower(rawStage)
-		if ValidADEStage(norm) {
+		if norm == ADEStageOverview {
+			c.ADE.DefaultStage = ADEStageReview
+		} else if ValidADEStage(norm) {
 			c.ADE.DefaultStage = norm
 		} else {
-			c.LoadWarnings = append(c.LoadWarnings, fmt.Sprintf("invalid ade.defaultStage %q (must be overview, review, code, or terminal); falling back to %q", c.ADE.DefaultStage, ADEStageOverview))
-			c.ADE.DefaultStage = ADEStageOverview
+			c.LoadWarnings = append(c.LoadWarnings, fmt.Sprintf("invalid ade.defaultStage %q (must be review, code, or terminal); falling back to %q", c.ADE.DefaultStage, ADEStageReview))
+			c.ADE.DefaultStage = ADEStageReview
 		}
 	}
 

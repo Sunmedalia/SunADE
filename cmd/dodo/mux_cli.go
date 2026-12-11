@@ -618,7 +618,7 @@ func muxCmdList(g muxGlobalOpts, args []string, env muxCLIEnv, view string) (int
 	var listDaemonsOnly bool
 	fs.StringVar(&wsFilter, "w", "", "filter by workspace ID/title/branch")
 	fs.StringVar(&wsFilter, "workspace", "", "filter by workspace ID/title/branch")
-	fs.StringVar(&kindFilter, "kind", "", "filter by pane kind (terminal|agent|code|review|overview)")
+	fs.StringVar(&kindFilter, "kind", "", "filter by pane kind (terminal|agent|code|review)")
 	fs.BoolVar(&listDaemonsOnly, "daemons", false, "list running daemons instead of panes")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return 1, err
@@ -1072,8 +1072,8 @@ func muxCmdSplit(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	fs.BoolVar(&horiz, "h", false, "split horizontally (left/right)")
 	fs.BoolVar(&vert, "v", false, "split vertically (top/bottom)")
 	fs.StringVar(&axis, "axis", "", "split axis: horizontal|vertical")
-	fs.StringVar(&kind, "k", "terminal", "pane kind: terminal|agent|code|review|overview")
-	fs.StringVar(&kind, "kind", "terminal", "pane kind: terminal|agent|code|review|overview")
+	fs.StringVar(&kind, "k", "terminal", "pane kind: terminal|agent|code|review")
+	fs.StringVar(&kind, "kind", "terminal", "pane kind: terminal|agent|code|review")
 	fs.StringVar(&cwd, "c", "", "working directory for new terminal pane")
 	fs.StringVar(&cwd, "cwd", "", "working directory for new terminal pane")
 	fs.StringVar(&title, "title", "", "custom pane title")

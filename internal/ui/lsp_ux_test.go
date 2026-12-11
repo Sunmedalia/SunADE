@@ -123,11 +123,12 @@ func TestLSPProgressStatusBarSpinnerAndCleanup(t *testing.T) {
 	if a.lspProgressLabel() == firstLabel {
 		t.Fatalf("expected spinner frame to advance: before=%q after=%q", firstLabel, a.lspProgressLabel())
 	}
+	// Minimalist ADE status bar stays uncluttered (does not render LSP progress text).
 	a.draw()
 	_, h := a.screen.Size()
 	statusText := screenRowText(a, h-1)
-	if !strings.Contains(statusText, "Indexing") {
-		t.Fatalf("expected status bar to render LSP progress, got %q", strings.TrimSpace(statusText))
+	if strings.Contains(statusText, "Indexing") {
+		t.Fatalf("minimalist ADE status bar should omit LSP progress clutter, got %q", strings.TrimSpace(statusText))
 	}
 
 	// Report updates percentage & message.

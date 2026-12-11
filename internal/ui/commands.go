@@ -358,18 +358,16 @@ func (a *App) registerCommands() {
 		{"mux.openTerminal", "Mux: Focus or Split Terminal Pane", "alt+shift+t", func() { a.focusOrOpenMuxPaneKind(muxPaneTerminal, true) }},
 		{"mux.openReview", "Mux: Focus or Split Review Pane", "alt+shift+r", func() { a.focusOrOpenMuxPaneKind(muxPaneReview, true) }},
 		{"mux.openCode", "Mux: Focus or Split Code Pane", "alt+shift+e", func() { a.focusOrOpenMuxPaneKind(muxPaneCode, true) }},
-		{"mux.openOverview", "Mux: Focus or Split Mission Control", "alt+shift+o", func() { a.focusOrOpenMuxPaneKind(muxPaneOverview, true) }},
 		{"mux.toggleDrawer", "Mux: Toggle Left Drawer Sidebar", "alt+b", a.toggleSidebar},
 		{"mux.broadcast", "Mux: Broadcast Prompt to Multiple Agents…", "alt+shift+b", a.openADEBroadcastModal},
-		{"ade.toggleStage", "ADE: Toggle Right Context Stage", "", a.toggleADEStage},
-		{"ade.toggleStagePin", "ADE: Pin / Unpin Right Stage", "", a.toggleADEStagePin},
+		{"ade.toggleStage", "ADE: Toggle Context Pane", "", a.toggleADEStage},
+		{"ade.toggleStagePin", "ADE: Pin / Unpin Context Pane", "", a.toggleADEStagePin},
 		{"ade.stageReview", "ADE: Show Review Pane", "ctrl+k 1", func() { a.adeCommandStage(adeStageReview) }},
 		{"ade.stageCode", "ADE: Show Code Pane", "ctrl+k 2", func() { a.adeCommandStage(adeStageCode) }},
 		{"ade.stageTerminal", "ADE: Show Terminal Pane", "ctrl+k 3", func() { a.adeCommandStage(adeStageTerminal) }},
-		{"ade.stageOverview", "ADE: Show Mission Control", "ctrl+k 4", func() { a.adeCommandStage(adeStageOverview) }},
 		{"ade.reviewFilterLane", "ADE Review: Toggle Current Lane / All Lanes Filter", "", a.toggleReviewLaneFilter},
-		{"activity.adeSessions", "Drawer: Toggle Sessions & Workspaces", "", func() { a.toggleSidebarView("Sessions") }},
-		{"ade.sessions", "Drawer: Focus Sessions & Workspaces", "", func() { a.showSidebar("Sessions") }},
+		{"activity.adeSessions", "Drawer: Toggle Lanes & Sessions", "", func() { a.toggleSidebarView("Sessions") }},
+		{"ade.sessions", "Drawer: Focus Lanes & Sessions", "", func() { a.showSidebar("Sessions") }},
 		{"ade.sessionsRefresh", "ADE: Refresh Saved Agent Sessions", "", func() { a.refreshADESessionsAsync(true); a.notify("Refreshing saved agent sessions…") }},
 		{"ade.sessionsClearFilter", "ADE: Clear Sessions Filter", "", func() { a.setADESessionsFilter("") }},
 		{"ade.newWorktreeLane", "ADE: New Worktree Workspace…", "", a.adeNewWorktreeLanePrompt},
@@ -378,7 +376,7 @@ func (a *App) registerCommands() {
 	}
 	a.bindings = map[string]string{
 		"f1": "app.commands", "ctrl+shift+z": "edit.redo", "f3": "search.find", "f5": "git.refresh",
-		"ctrl+k a": "view.toggleADE", "ctrl+k m": "mux.toggleZoom",
+		"ctrl+k m": "mux.toggleZoom",
 	}
 	for _, c := range a.commands {
 		if c.Key != "" {
@@ -435,10 +433,51 @@ func (a *App) execute(id string) {
 	}
 	a.notify("Unknown command: " + id)
 }
+
+// isHiddenFromADEPalette hides heavy legacy IDE satellite commands (Remote-SSH,
+// LSP/completion/formatter, ToolMgr, Search/Git sidebars, Overview, Updater,
+// legacy editor split chrome) from the user-facing Command Palette & Help while
+// keeping core ADE, Mux, Agent, Review, Terminal, and lightweight Code commands
+// crisp and discoverable.
+func isHiddenFromADEPalette(id string) bool {
+	for _, prefix := range []string{"remote.", "language.", "completion.", "tools."} {
+		if strings.HasPrefix(id, prefix) {
+			return true
+		}
+	}
+	if strings.HasPrefix(id, "git.") && id != "git.branches" && id != "git.refresh" {
+		return true
+	}
+	if strings.HasPrefix(id, "search.") && id != "search.find" && id != "search.next" && id != "search.previous" && id != "search.replace" {
+		return true
+	}
+	switch id {
+	case "activity.remote", "activity.search", "activity.git", "activity.explorer", "activity.acp",
+		"view.git",
+		"view.overviewRuler", "view.stickyScroll", "view.inlineDiagnostics",
+		"view.fold", "view.unfoldAll", "view.zen", "view.problems",
+		"view.panel", "view.panelDock", "view.panelMaximize", "view.hidePanel",
+		"view.split", "view.splitRight", "view.splitDown", "view.closePane",
+		"view.closeOtherPanes", "view.other", "view.focusLeft", "view.focusRight",
+		"view.focusUp", "view.focusDown", "view.swapPane", "view.toggleSplitAxis",
+		"view.equalizeSplits", "view.paneMaximize", "view.moveTabNextPane",
+		"view.resizePaneWider", "view.resizePaneNarrower",
+		"terminal.splitRight", "terminal.splitDown",
+		"acp.toggle", "acp.maximize", "acp.close",
+		"ade.toggleLaneZoom", "ade.newWorktreeLane", "ade.broadcast",
+		"app.checkUpdate":
+		return true
+	}
+	return false
+}
+
 func (a *App) palette() {
 	mode := a.effectiveActivityIcons()
 	maxIconW := 1
 	for _, cmd := range a.commands {
+		if isHiddenFromADEPalette(cmd.ID) {
+			continue
+		}
 		if icon := a.actionIconForMode(mode, cmd.ID, cmd.Label); icon != "" {
 			maxIconW = max(maxIconW, text.Width(icon, 4))
 		}
@@ -449,6 +488,9 @@ func (a *App) palette() {
 	}
 	var items []item
 	for _, cmd := range a.commands {
+		if isHiddenFromADEPalette(cmd.ID) {
+			continue
+		}
 		cmd := cmd
 		icon := a.actionIconForMode(mode, cmd.ID, cmd.Label)
 		items = append(items, item{
@@ -476,6 +518,9 @@ func (a *App) help() {
 	var body strings.Builder
 	body.WriteString("KEYBOARD SHORTCUTS\nCurrent keybindings, including your configured overrides.\n\n")
 	for _, c := range a.commands {
+		if isHiddenFromADEPalette(c.ID) {
+			continue
+		}
 		keys := a.commandKeys(c.ID)
 		if len(keys) == 0 {
 			continue

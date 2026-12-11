@@ -302,8 +302,8 @@ func TestTwoToneButtonsPUASpacingAndDynamicExplorerHeader(t *testing.T) {
 	for _, mode := range []string{"nerd", "unicode", "ascii"} {
 		a.cfg.ActivityIcons = mode
 		a.palette()
-		a.modalInsert("toggle split")
-		if len(a.modal.Visible) != 1 || a.modal.Visible[0].Label != "View: Toggle Split Editor" {
+		a.modalInsert("toggle word wrap")
+		if len(a.modal.Visible) != 1 || a.modal.Visible[0].Label != "View: Toggle Word Wrap" {
 			t.Fatalf("mode %s palette fuzzy match polluted: %+v", mode, a.modal.Visible)
 		}
 		a.modal = nil
@@ -501,7 +501,7 @@ func TestCommandPaletteRendersMultiCellIconsWithoutTruncation(t *testing.T) {
 		{"unicode", "show terminal", ">_", "Terminal: Show Terminal"},
 		{"ascii", "show terminal", ">_", "Terminal: Show Terminal"},
 		{"unicode", "font display", "Aa", "Preferences: Font Display…"},
-		{"ascii", "replace in workspace", "<>", "Search: Replace in Workspace…"},
+		{"ascii", "find in file", "/", "Search: Find in File"},
 		{"nerd", "show terminal", "\uf120", "Terminal: Show Terminal"},
 	}
 	for _, tc := range cases {
