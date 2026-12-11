@@ -218,6 +218,16 @@ func (a *App) ensurePaneTree() *pane {
 	return ed
 }
 
+func paneNodeContains(n *paneNode, target *pane) bool {
+	if n == nil || target == nil {
+		return false
+	}
+	if n.isLeaf() {
+		return n.Pane == target
+	}
+	return paneNodeContains(n.First, target) || paneNodeContains(n.Second, target)
+}
+
 func (a *App) walkPanes(fn func(*pane)) {
 	var walk func(*paneNode)
 	walk = func(n *paneNode) {
@@ -225,13 +235,37 @@ func (a *App) walkPanes(fn func(*pane)) {
 			return
 		}
 		if n.isLeaf() {
-			fn(n.Pane)
+			if n.Pane != nil {
+				fn(n.Pane)
+			}
 			return
 		}
 		walk(n.First)
 		walk(n.Second)
 	}
 	walk(a.paneRoot)
+	if a.mux != nil {
+		for _, ws := range a.mux.Workspaces {
+			if ws == nil || ws.Root == nil {
+				continue
+			}
+			var walkMux func(*muxNode)
+			walkMux = func(mn *muxNode) {
+				if mn == nil {
+					return
+				}
+				if mn.isLeaf() {
+					if mn.Pane != nil && mn.Pane.TermPane != nil && !paneNodeContains(a.paneRoot, mn.Pane.TermPane) {
+						fn(mn.Pane.TermPane)
+					}
+					return
+				}
+				walkMux(mn.First)
+				walkMux(mn.Second)
+			}
+			walkMux(ws.Root)
+		}
+	}
 }
 
 func (a *App) allPanes() []*pane {

@@ -257,7 +257,7 @@ func TestTwoToneButtonsPUASpacingAndDynamicExplorerHeader(t *testing.T) {
 	a.cfg.CompactUI = false
 	a.draw()
 
-	// 1. Compact PUA button ("app.commands") leaves right cell blank to prevent clipping proportional Nerd Font glyphs.
+	// 1. Minimalist top workspace bar renders clean flat pill for app.commands without legacy bevels.
 	var moreBtn button
 	for _, b := range a.buttons {
 		if b.Y == 0 && b.Command == "app.commands" {
@@ -265,15 +265,15 @@ func TestTwoToneButtonsPUASpacingAndDynamicExplorerHeader(t *testing.T) {
 		}
 	}
 	if moreBtn.W == 0 {
-		t.Fatalf("missing top toolbar More button: %+v", moreBtn)
+		t.Fatalf("missing top bar Command Palette pill: %+v", moreBtn)
 	}
 	moreLeft, _, _ := a.screen.Get(moreBtn.X, 0)
 	moreRight, _, _ := a.screen.Get(moreBtn.X+moreBtn.W-1, 0)
-	if moreLeft != "▏" || moreRight != " " {
-		t.Fatalf("compact PUA button edges = (%q, %q), want ('▏', ' ')", moreLeft, moreRight)
+	if moreLeft != " " || moreRight != " " {
+		t.Fatalf("flat pill padding edges = (%q, %q), want (' ', ' ')", moreLeft, moreRight)
 	}
 
-	// 2. Unicode mode keeps right bevel on compact buttons.
+	// 2. Unicode mode keeps clean flat pill edges as well.
 	a.cfg.ActivityIcons = "unicode"
 	a.draw()
 	for _, b := range a.buttons {
@@ -282,8 +282,8 @@ func TestTwoToneButtonsPUASpacingAndDynamicExplorerHeader(t *testing.T) {
 		}
 	}
 	uRight, _, _ := a.screen.Get(moreBtn.X+moreBtn.W-1, 0)
-	if uRight != "▕" {
-		t.Fatalf("unicode compact button lost right bevel: %q", uRight)
+	if uRight != " " {
+		t.Fatalf("unicode pill lost right padding: %q", uRight)
 	}
 
 	// 5. Dynamic Explorer header never overlaps across all action modes and sidebar widths.

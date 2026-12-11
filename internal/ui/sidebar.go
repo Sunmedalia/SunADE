@@ -74,6 +74,63 @@ func (a *App) toggleSidebarView(view string) {
 		a.showSidebar(view)
 	}
 }
+func (a *App) drawDrawerSwitcher(r rect) {
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
+	a.fill(r, a.chrome.Background(a.colors.inset))
+	mm := a.ensureMux()
+	mm.DrawerTabHits = mm.DrawerTabHits[:0]
+	views := []struct {
+		view, label, hint string
+	}{
+		{"Sessions", "Lanes", "Sessions & Workspaces"},
+		{"Explorer", "Files", "File Explorer (Ctrl+Shift+E)"},
+		{"Search", "Find", "Workspace Search (Ctrl+Shift+F)"},
+		{"Git", "Git", "Source Control (Ctrl+Shift+G)"},
+		{"Remote", "SSH", "Remote-SSH (Ctrl+Shift+R)"},
+	}
+	x := r.X + 1
+	endX := r.X + r.W
+	for _, v := range views {
+		txt := " " + v.label + " "
+		tw := text.Width(txt, 4)
+		if x+tw > endX {
+			txt = v.label
+			tw = text.Width(txt, 4)
+			if x+tw > endX {
+				break
+			}
+		}
+		st := a.chrome.Background(a.colors.inset).Foreground(a.colors.muted)
+		if a.sidebarView == v.view {
+			st = a.base.Foreground(a.accent.GetForeground()).Bold(true)
+		}
+		a.fill(rect{x, r.Y, tw, 1}, st)
+		a.put(x, r.Y, tw, txt, st)
+		mm.DrawerTabHits = append(mm.DrawerTabHits, muxDrawerTabHit{
+			rect:  rect{x, r.Y, tw, 1},
+			View:  v.view,
+			Label: v.label,
+			Hint:  v.hint,
+		})
+		x += tw
+	}
+}
+
+func (a *App) stepDrawerView(delta int) {
+	views := []string{"Sessions", "Explorer", "Search", "Git", "Remote"}
+	cur := 0
+	for i, v := range views {
+		if v == a.sidebarView {
+			cur = i
+			break
+		}
+	}
+	next := views[(cur+delta%len(views)+len(views))%len(views)]
+	a.showSidebar(next)
+}
+
 func (a *App) drawSidebar() {
 	a.fill(a.sideRect, a.chrome)
 	switch a.sidebarView {

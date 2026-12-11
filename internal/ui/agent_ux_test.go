@@ -47,6 +47,7 @@ func flattenMarkdownLines(lines []markdownLine) string {
 
 func TestAgentUXCleanComposerAndFooterPills(t *testing.T) {
 	a, _ := testApp(t)
+	a.sidebar = false
 	a.cfg.NativeAgent = config.DefaultNativeAgentConfig()
 	a.cfg.DefaultAgent = config.NativeAgentID
 	a.openACPPanel()
@@ -60,17 +61,16 @@ func TestAgentUXCleanComposerAndFooterPills(t *testing.T) {
 	a.syncNativeAgentIdleMetadata()
 	a.draw()
 
-	// Without chips, composer hides the redundant "Context: none..." row so input starts at composerRect.Y,
-	// and the input box is 2 rows tall by default.
-	if st.inputRect.Y != st.composerRect.Y {
-		t.Fatalf("expected inputRect.Y == composerRect.Y (%d) when no chips, got %d", st.composerRect.Y, st.inputRect.Y)
+	// Without chips, modern composer renders 1-row hairline separator then 2-row input box,
+	// eliminating the redundant 2-row legacy header (title & status live in the rounded pane frame).
+	if st.inputRect.Y != st.composerRect.Y+1 {
+		t.Fatalf("expected inputRect.Y == composerRect.Y+1 (%d) below hairline separator when no chips, got %d", st.composerRect.Y+1, st.inputRect.Y)
 	}
 	if st.inputRect.H != 2 {
 		t.Fatalf("expected default empty composer input box height == 2 rows, got %d", st.inputRect.H)
 	}
-	headerRow2 := agentPanelRowText(a, st.headerRect.Y+1, st.headerRect.X, st.headerRect.X+st.headerRect.W)
-	if !strings.Contains(headerRow2, "History") || strings.Contains(headerRow2, " Hist ") {
-		t.Fatalf("expected Header Row 2 to show 'History' instead of 'Hist', got %q", headerRow2)
+	if st.headerRect.H != 0 {
+		t.Fatalf("expected legacy 2-row internal header eliminated (H=0), got %+v", st.headerRect)
 	}
 	var panelBuf strings.Builder
 	for y := st.panelRect.Y; y < st.panelRect.Y+st.panelRect.H; y++ {
@@ -130,8 +130,8 @@ func TestAgentUXCleanComposerAndFooterPills(t *testing.T) {
 	// Pinning a chip dynamically allocates the top chips row again.
 	st.pinnedChips = append(st.pinnedChips, acpContextChip{Kind: "skill", SkillID: "demo", Label: "skill:demo", Pinned: true})
 	a.draw()
-	if st.inputRect.Y != st.composerRect.Y+1 {
-		t.Fatalf("expected inputRect.Y == composerRect.Y+1 (%d) with active chip, got %d", st.composerRect.Y+1, st.inputRect.Y)
+	if st.inputRect.Y != st.composerRect.Y+2 {
+		t.Fatalf("expected inputRect.Y == composerRect.Y+2 (%d) with hairline separator + active chip, got %d", st.composerRect.Y+2, st.inputRect.Y)
 	}
 }
 
@@ -496,44 +496,33 @@ func TestAgentUXPermissionMinimizeReopenViaStatusBarHeaderAndBanner(t *testing.T
 		t.Fatal("expected clicking outside permission overlay to minimize it")
 	}
 
-	// 2. Clicking status bar "⚠ ACP: 1 perm" badge via real hitboxes reopens overlay.
-	var statusPermBtn *button
-	_, sh := a.screen.Size()
+	// 2. Clicking top bar "⚠ 1 perm" badge via real hitboxes reopens overlay.
+	var topPermBtn *button
 	for i := range a.buttons {
-		if a.buttons[i].Command == "acp.permission" && a.buttons[i].Y == sh-1 {
-			statusPermBtn = &a.buttons[i]
+		if a.buttons[i].Command == "acp.permission" && a.buttons[i].Y == 0 {
+			topPermBtn = &a.buttons[i]
 			break
 		}
 	}
-	if statusPermBtn == nil {
-		t.Fatalf("expected status bar acp.permission button on row %d, got buttons=%+v", sh-1, a.buttons)
+	if topPermBtn == nil {
+		t.Fatalf("expected top bar acp.permission button on row 0, got buttons=%+v", a.buttons)
 	}
-	click(a, statusPermBtn.X+1, statusPermBtn.Y)
+	click(a, topPermBtn.X+1, topPermBtn.Y)
 	a.draw()
 	if st.permMinimized || !(acpPermissionOverlay{}).Active(a) {
-		t.Fatal("expected clicking status bar permission badge to reopen permission overlay")
+		t.Fatal("expected clicking top bar permission badge to reopen permission overlay")
 	}
 
-	// 3. Minimize again, then reopen via Agent panel Header Row 2 Perm(1) button.
+	// 3. Minimize again, then reopen via acp.permission command (Ctrl+K P).
 	click(a, 0, 0)
 	a.draw()
 	if !st.permMinimized {
 		t.Fatal("expected permission overlay minimized")
 	}
-	var hdrPermBtn *button
-	for i := range a.buttons {
-		if a.buttons[i].Command == "acp.permission" && a.buttons[i].Y == st.headerRect.Y+1 {
-			hdrPermBtn = &a.buttons[i]
-			break
-		}
-	}
-	if hdrPermBtn == nil {
-		t.Fatalf("expected Perm(1) button on header row %d", st.headerRect.Y+1)
-	}
-	click(a, hdrPermBtn.X+1, hdrPermBtn.Y)
+	a.execute("acp.permission")
 	a.draw()
 	if st.permMinimized || !(acpPermissionOverlay{}).Active(a) {
-		t.Fatal("expected clicking Header Perm(1) button to reopen permission overlay")
+		t.Fatal("expected acp.permission command to reopen minimized permission overlay")
 	}
 
 	// 4. Minimize again, then reopen via the minimized permission banner above composer.
@@ -882,18 +871,8 @@ func TestAgentUXExternalACPHistoryAndSessionListResume(t *testing.T) {
 	st.client = cl
 	a.draw()
 
-	// Verify History button is visible on Header Row 2 for external ACP!
-	var histBtn *button
-	for i := range a.buttons {
-		if a.buttons[i].Command == "agent.sessions" && a.buttons[i].Y == st.headerRect.Y+1 {
-			histBtn = &a.buttons[i]
-			break
-		}
-	}
-	if histBtn == nil {
-		t.Fatalf("expected History button on external ACP Header Row 2, got buttons=%+v", a.buttons)
-	}
-	click(a, histBtn.X+1, histBtn.Y)
+	// Open History modal via command palette action (agent.sessions).
+	a.execute("agent.sessions")
 	waitNativeAgentUntil(t, a, 2*time.Second, func() bool {
 		return a.modal != nil && len(a.modal.Items) == 2
 	})

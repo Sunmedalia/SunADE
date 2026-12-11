@@ -333,134 +333,87 @@ func (a *App) createADELane(title, agentID string, isolation adeLaneIsolation, w
 	if a.readOnly {
 		return nil, fmt.Errorf("workspace is read-only")
 	}
+	// Worktree lanes get their own dedicated Workspace Tab for clean isolation.
+	if isolation == adeLaneWorktree {
+		_, lane, err := a.createMuxWorkspace(title, agentID, isolation, workRoot, branch, baseRef)
+		return lane, err
+	}
 	m := a.ensureADEMux()
 	if len(m.lanes) >= m.maxLanes {
 		return nil, fmt.Errorf("maximum of %d agent lanes reached", m.maxLanes)
 	}
-	id := m.nextLaneID
-	if id <= 0 {
-		id = len(m.lanes) + 1
-	}
-	m.nextLaneID = id + 1
-
-	st := a.newACPStateForAgent(agentID)
-	st.open = a.inADEMode() || (a.acp != nil && a.acp.open)
-
-	var rev *agentReviewState
-	if isolation == adeLaneWorktree {
-		rev = a.newAgentReviewState()
-		if rev != nil && rev.Session != nil && strings.TrimSpace(workRoot) != "" {
-			rev.Session.ID = strings.TrimSpace(workRoot)
-		}
-	}
-
-	lane := &adeLane{
-		ID:           id,
-		Title:        strings.TrimSpace(title),
-		Isolation:    isolation,
-		WorkRoot:     strings.TrimSpace(workRoot),
-		Branch:       strings.TrimSpace(branch),
-		BaseRef:      strings.TrimSpace(baseRef),
-		ACP:          st,
-		Review:       rev,
-		LastActivity: time.Now(),
+	mm := a.ensureMux()
+	ws := mm.activeWorkspace()
+	lane, err := a.allocateADELaneStruct(title, agentID, isolation, workRoot, branch, baseRef)
+	if err != nil {
+		return nil, err
 	}
 	m.lanes = append(m.lanes, lane)
 
-	// Place the new lane into visible slots without losing the prior active lane in Split/Grid.
-	capSlots := m.layoutCapacity()
-	if capSlots == 1 {
-		m.visibleLaneIDs = []int{id}
-	} else if len(m.visibleLaneIDs) < capSlots {
-		m.visibleLaneIDs = append(m.visibleLaneIDs, id)
-	} else if len(m.visibleLaneIDs) > 0 {
-		// Replace the last non-active slot so the newly created lane is immediately visible.
-		replaced := false
-		for i := len(m.visibleLaneIDs) - 1; i >= 0; i-- {
-			if m.visibleLaneIDs[i] != m.activeLaneID {
-				m.visibleLaneIDs[i] = id
-				replaced = true
-				break
-			}
+	if ws != nil && ws.Root != nil && len(ws.leaves()) < muxMaxPanesPerWS {
+		ap := ws.activePane()
+		np := a.newMuxPane(muxPaneAgent, lane)
+		ws.ZoomedPaneID = 0
+		if ap != nil {
+			ws.Root.splitLeaf(ap.ID, splitHorizontal, np, 0.5)
+		} else {
+			ws.Root = &muxNode{Pane: np}
 		}
-		if !replaced {
-			m.visibleLaneIDs[len(m.visibleLaneIDs)-1] = id
+		a.focusMuxPane(np)
+	} else {
+		// Workspace full -> spawn a new workspace tab carrying this lane.
+		wsID := mm.NextWSID
+		mm.NextWSID++
+		np := a.newMuxPane(muxPaneAgent, lane)
+		newWS := &muxWorkspace{
+			ID:           wsID,
+			Title:        strings.TrimSpace(title),
+			Isolation:    isolation,
+			WorkRoot:     strings.TrimSpace(workRoot),
+			Branch:       strings.TrimSpace(branch),
+			BaseRef:      strings.TrimSpace(baseRef),
+			Root:         &muxNode{Pane: np},
+			ActivePaneID: np.ID,
 		}
+		mm.Workspaces = append(mm.Workspaces, newWS)
+		mm.ActiveWSID = wsID
+		a.focusMuxPane(np)
 	}
-
-	a.switchADELane(id)
 	a.syncDaemonState(false)
 	return lane, nil
 }
 
 func (a *App) switchADELane(id int) bool {
+	prevLane := a.activeADELane()
+	if a.ade != nil && prevLane != nil && !a.ade.stagePinned {
+		prevLane.LastStage = a.ade.stageTab
+	}
+	mm := a.ensureMux()
+	if _, p := mm.findLaneLocation(id); p != nil {
+		a.focusMuxPane(p)
+		if a.ade != nil && !a.ade.stagePinned && p.Lane != nil && p.Lane.LastStage != "" {
+			a.ade.stageTab = p.Lane.LastStage
+		}
+		if a.agentReview != nil && a.agentReview.LaneFilterID > 0 && a.agentReview.LaneFilterID != id {
+			a.agentReview.LaneFilterID = id
+			if a.agentReview.Active {
+				a.rebuildReviewRows()
+				a.clampReviewSelection()
+			}
+		}
+		if a.sidebar && a.sidebarView == "Sessions" {
+			a.refreshADESessionsAsync(false)
+		}
+		return true
+	}
 	m := a.ensureADEMux()
 	target := m.findLane(id)
 	if target == nil || target.ACP == nil {
 		return false
 	}
-	prevLane := m.findLane(m.activeLaneID)
-	if a.inADEMode() && a.ade != nil && prevLane != nil && !a.ade.stagePinned {
-		prevLane.LastStage = a.ade.stageTab
-	}
-	a.closeACPDropdown()
-
 	m.activeLaneID = target.ID
 	a.acp = target.ACP
 	target.Unread = false
-	if a.inADEMode() {
-		target.ACP.open = true
-	}
-	if m.zoomedLaneID != 0 {
-		m.zoomedLaneID = target.ID
-	}
-
-	// Ensure target.ID is present in visibleLaneIDs while preserving existing slot order
-	// when clicking between already-visible lanes in Split/Grid.
-	alreadyVisible := false
-	for _, vid := range m.visibleLaneIDs {
-		if vid == target.ID {
-			alreadyVisible = true
-			break
-		}
-	}
-	if !alreadyVisible {
-		capSlots := m.layoutCapacity()
-		if capSlots <= 1 || len(m.visibleLaneIDs) == 0 {
-			m.visibleLaneIDs = []int{target.ID}
-		} else if len(m.visibleLaneIDs) < capSlots {
-			m.visibleLaneIDs = append(m.visibleLaneIDs, target.ID)
-		} else {
-			m.visibleLaneIDs[len(m.visibleLaneIDs)-1] = target.ID
-		}
-	}
-	a.reconcileADEVisibleLanes()
-
-	// Keep active Review lane filter synchronized when filtered to current lane.
-	if a.agentReview != nil && a.agentReview.LaneFilterID > 0 && a.agentReview.LaneFilterID != target.ID {
-		a.agentReview.LaneFilterID = target.ID
-		if a.agentReview.Active {
-			a.rebuildReviewRows()
-			a.clampReviewSelection()
-		}
-	}
-
-	// Restore target lane's remembered stage when Right Stage is not pinned.
-	if a.inADEMode() && a.ade != nil && !a.ade.stagePinned {
-		if target.LastStage != "" && target.LastStage != a.ade.stageTab {
-			a.adeSetStage(target.LastStage, false)
-		} else if a.ade.stageOpen && a.ade.stageTab == adeStageTerminal {
-			// Even when both lanes are on the Terminal stage, rebind the visible
-			// terminal pane to the target lane's PTY without restarting any shell.
-			p := a.ensureADETerminalPane()
-			a.startADETerminalInPane(p)
-		}
-	}
-
-	if a.sidebar && a.sidebarView == "Sessions" {
-		a.refreshADESessionsAsync(false)
-	}
-
 	a.invalidate()
 	return true
 }
@@ -496,6 +449,12 @@ func (a *App) resetLaneTranscript(lane *adeLane) {
 }
 
 func (a *App) closeADELane(id int, force bool) {
+	if a.mux != nil {
+		if _, p := a.mux.findLaneLocation(id); p != nil {
+			a.closeMuxPane(p.ID, force)
+			return
+		}
+	}
 	m := a.ensureADEMux()
 	idx := -1
 	var target *adeLane
@@ -577,48 +536,47 @@ func (a *App) closeADELane(id int, force bool) {
 }
 
 func (a *App) cycleADEMuxLayout() {
-	m := a.ensureADEMux()
-	next := (m.layout + 1) % 4
-	a.setADEMuxLayout(next)
+	a.cycleMuxLayoutPreset()
 }
 
 func (a *App) setADEMuxLayout(layout adeMuxLayout) {
 	m := a.ensureADEMux()
-	m.zoomedLaneID = 0
-	if layout != adeMuxFocused && len(m.lanes) < 2 {
-		if !a.readOnly {
-			prevActive := m.activeLaneID
-			if newLane, err := a.createADELane("", "", adeLaneShared, "", "", ""); err == nil && newLane != nil {
-				// Keep lane 1 in slot 0 and the newly created lane 2 in slot 1.
-				m.visibleLaneIDs = []int{prevActive, newLane.ID}
-			}
-		}
-	}
 	m.layout = layout
-	a.reconcileADEVisibleLanes()
-	for _, l := range a.effectiveVisibleADELanes() {
-		if l.ACP != nil && a.inADEMode() {
-			l.ACP.open = true
-		}
+	ws := a.activeMuxWorkspace()
+	if ws == nil {
+		return
 	}
+	if layout == adeMuxFocused {
+		if ap := ws.activePane(); ap != nil && len(ws.leaves()) > 1 {
+			ws.ZoomedPaneID = ap.ID
+		}
+		a.syncLegacyADEFromMux()
+		a.invalidate()
+		return
+	}
+	ws.ZoomedPaneID = 0
+	if len(ws.agentLanes()) < 2 && !a.readOnly {
+		_, _ = a.splitActiveMuxPane(splitHorizontal, muxPaneAgent)
+	}
+	leaves := ws.leaves()
+	switch layout {
+	case adeMuxSplitH:
+		ws.Preset = muxPresetEqualH
+		ws.Root = buildPresetMuxTree(leaves, muxPresetEqualH)
+	case adeMuxSplitV:
+		ws.Preset = muxPresetEqualV
+		ws.Root = buildPresetMuxTree(leaves, muxPresetEqualV)
+	case adeMuxGrid:
+		ws.Preset = muxPresetGrid
+		ws.Root = buildPresetMuxTree(leaves, muxPresetGrid)
+	}
+	a.syncLegacyADEFromMux()
 	a.notify("ADE Layout: " + adeMuxLayoutFullName(layout))
 	a.invalidate()
 }
 
 func (a *App) toggleADELaneZoom() {
-	m := a.ensureADEMux()
-	if m.layout == adeMuxFocused {
-		a.notify("Lane zoom applies in Split or Grid layout")
-		return
-	}
-	if m.zoomedLaneID != 0 {
-		m.zoomedLaneID = 0
-		a.notify("Restored " + adeMuxLayoutFullName(m.layout) + " layout")
-	} else {
-		m.zoomedLaneID = m.activeLaneID
-		a.notify("Maximized " + a.laneDisplayName(a.activeADELane()))
-	}
-	a.invalidate()
+	a.toggleMuxZoom()
 }
 
 func (a *App) broadcastADEPrompt(laneIDs []int, prompt string) {
@@ -826,12 +784,14 @@ func (a *App) stopAllADELanesInternal(keepFirst, syncClose bool) {
 		m.layout = adeMuxFocused
 		m.zoomedLaneID = 0
 		a.acp = first.ACP
+		a.mux = nil
 		return
 	}
 	if al := a.activeADELane(); al != nil && al.ACP != nil {
 		a.acp = al.ACP
 	}
 	a.adeMux = nil
+	a.mux = nil
 }
 
 // --- Cross-lane permission FIFO ordering & activity helpers ---

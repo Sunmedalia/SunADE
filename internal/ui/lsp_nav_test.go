@@ -660,7 +660,7 @@ func TestHardConstraintsToolbarCommandsAndSettingsPreserved(t *testing.T) {
 		t.Fatalf("first command = %+v, want file.new", a.commands[0])
 	}
 
-	// 2. Top toolbar button order must remain unchanged.
+	// 2. Minimalist top bar exposes Help, Settings, Command Palette, Drawer, and New Workspace pills.
 	a.draw()
 	var topButtons []string
 	for _, b := range a.buttons {
@@ -668,13 +668,13 @@ func TestHardConstraintsToolbarCommandsAndSettingsPreserved(t *testing.T) {
 			topButtons = append(topButtons, b.Command)
 		}
 	}
-	wantPrefix := []string{"app.commands", "app.help", "ade.newLane", "acp.chooseAgent", "review.open", "ade.stageTerminal", "agent.skills", "agent.mcp", "agent.configureNative"}
+	wantPrefix := []string{"app.help", "app.settings", "app.commands", "view.sidebar", "mux.newWorkspace"}
 	if len(topButtons) != len(wantPrefix) {
-		t.Fatalf("top toolbar buttons = %v, want %v", topButtons, wantPrefix)
+		t.Fatalf("top workspace bar buttons = %v, want %v", topButtons, wantPrefix)
 	}
 	for i := range wantPrefix {
 		if topButtons[i] != wantPrefix[i] {
-			t.Fatalf("toolbar button %d = %q, want %q (all: %v)", i, topButtons[i], wantPrefix[i], topButtons)
+			t.Fatalf("top bar button %d = %q, want %q (all: %v)", i, topButtons[i], wantPrefix[i], topButtons)
 		}
 	}
 

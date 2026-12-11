@@ -139,6 +139,7 @@ type App struct {
 	acp                                        *acpState
 	adeMux                                     *adeMuxState
 	ade                                        *adeState
+	mux                                        *muxManager
 	nativeProviderFactory                      func(id string, cfg config.LLMProviderConfig, apiKey, proxyURL string) (llm.Provider, error)
 	nativeModelsFetcher                        func(ctx context.Context, providerID string, cfg config.LLMProviderConfig, apiKey, proxyURL string) ([]llm.RemoteModel, error)
 	fetchedNativeModels                        map[string][]llm.RemoteModel
@@ -997,8 +998,19 @@ func (a *App) togglePanelMaximize() {
 			a.activePaneID = p.ID
 			a.focus = "terminal"
 		}
-	} else if a.maximizedPaneID == p.ID {
-		a.maximizedPaneID = 0
+		if ws := a.activeMuxWorkspace(); ws != nil {
+			if tp := ws.findPaneByKind(muxPaneTerminal); tp != nil {
+				ws.ZoomedPaneID = tp.ID
+				ws.ActivePaneID = tp.ID
+			}
+		}
+	} else {
+		if a.maximizedPaneID == p.ID {
+			a.maximizedPaneID = 0
+		}
+		if ws := a.activeMuxWorkspace(); ws != nil {
+			ws.ZoomedPaneID = 0
+		}
 	}
 	a.syncLegacyMirrors()
 	a.invalidate()

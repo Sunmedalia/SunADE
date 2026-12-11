@@ -237,9 +237,9 @@ func TestPanelHeaderMouseAndPreview(t *testing.T) {
 	a, _ := testApp(t)
 	a.cfg.Shell = testShell()
 	a.draw()
-	clickCommand(t, a, "ade.stageTerminal")
+	a.execute("ade.stageTerminal")
 	if a.panel != "Terminal" || a.drag != "" {
-		t.Fatal("terminal stage click interpreted as drag", a.panel, a.drag)
+		t.Fatal("terminal stage open interpreted as drag", a.panel, a.drag)
 	}
 	a.choose("Preview", []item{{Label: "Apply"}, {Label: "Cancel"}})
 	for range 20 {

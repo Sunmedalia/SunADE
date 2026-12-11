@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
 	xvt "github.com/charmbracelet/x/vt"
@@ -58,44 +57,66 @@ func (a *App) fill(r rect, style tcell.Style) {
 func (a *App) layout() {
 	w, h := a.screen.Size()
 	zenEditor := a.zen && !a.comparing()
-	rail := 0
-	if !a.zen && w >= 40 {
-		rail = 5
-	}
 	topChrome := 1
-	bottomChrome := 2
+	bottomChrome := 1
 	if zenEditor {
 		topChrome = 0
 		bottomChrome = 1
 	}
-	a.activityRect = rect{0, topChrome, rail, max(0, h-topChrome-bottomChrome)}
+	a.activityRect = rect{}
 	side := 0
-	if a.sidebar && w >= 60 {
+	if !zenEditor && a.sidebar && w >= 60 {
 		side = min(a.sidebarWidth, w/3)
 	}
-	a.sideRect = rect{rail, topChrome, side, max(0, h-topChrome-bottomChrome)}
-	start := rail
+	workH := max(0, h-topChrome-bottomChrome)
+	if side > 0 && workH >= 4 {
+		// Reserve 1 row at top of drawer for the compact view switcher (Lanes|Files|Find|Git|SSH).
+		a.sideRect = rect{0, topChrome + 1, side, max(0, workH-1)}
+	} else {
+		a.sideRect = rect{0, topChrome, side, workH}
+	}
+	start := 0
 	if side > 0 {
-		start += side + 1
+		start = side + 1
 	}
 	width := max(0, w-start)
-	workH := max(0, h-topChrome-bottomChrome)
-	a.layoutADEWorkArea(start, topChrome, width, workH, h)
+	a.layoutMuxWorkArea(rect{start, topChrome, width, workH}, h)
 
 	if sidebarFocus(a.focus) && side == 0 {
-		a.focus = "acpInput"
+		if ap := a.activeMuxPane(); ap != nil {
+			a.focusMuxPane(ap)
+		} else {
+			a.focus = "acpInput"
+		}
 	}
-	if a.focus == "terminal" && (!a.ade.stageOpen || a.ade.stageTab != adeStageTerminal) {
-		a.focus = "acpInput"
-	}
-	if (a.focus == "editor" || a.focus == "diff" || a.focus == "settings" || a.focus == "settingsSearch") && (!a.ade.stageOpen || a.ade.stageTab != adeStageCode) {
-		a.focus = "acpInput"
-	}
-	if a.focus == "adeOverview" && (!a.ade.stageOpen || a.ade.stageTab != adeStageOverview) {
-		a.focus = "acpInput"
-	}
-	if (a.focus == "agentReview" || a.focus == "agentReviewEdit") && (!a.ade.stageOpen || a.ade.stageTab != adeStageReview) {
-		a.focus = "acpInput"
+	ws := a.activeMuxWorkspace()
+	if ws != nil && !sidebarFocus(a.focus) {
+		hasKind := func(k muxPaneKind) bool {
+			for _, p := range ws.leaves() {
+				if p != nil && !p.Collapsed && p.Kind == k {
+					return true
+				}
+			}
+			return false
+		}
+		switch a.focus {
+		case "terminal":
+			if !hasKind(muxPaneTerminal) {
+				a.focus = "acpInput"
+			}
+		case "editor", "diff", "settings", "settingsSearch":
+			if !hasKind(muxPaneCode) {
+				a.focus = "acpInput"
+			}
+		case "adeOverview":
+			if !hasKind(muxPaneOverview) {
+				a.focus = "acpInput"
+			}
+		case "agentReview", "agentReviewEdit":
+			if !hasKind(muxPaneReview) {
+				a.focus = "acpInput"
+			}
+		}
 	}
 }
 func (a *App) flushScreen() {
@@ -123,127 +144,32 @@ func (a *App) draw() {
 		a.terminalMenu = nil
 		a.closeACPDropdown()
 		a.clearADELayoutRects()
+		if a.mux != nil {
+			a.mux.clearFrameRects()
+		}
 		a.put(0, 0, w, "SunADE — enlarge terminal", a.accent)
 		a.flushScreen()
 		return
 	}
 	zenEditor := a.zen && !a.comparing()
-	if !a.zen {
-		a.fill(rect{0, 0, w, 1}, a.chrome)
-		a.drawToolbar()
-		a.drawActivityBar()
+	if !zenEditor {
+		a.drawTopWorkspaceBar(w)
 	}
 	if a.sideRect.W > 0 {
+		topY := 1
+		if zenEditor {
+			topY = 0
+		}
+		a.drawDrawerSwitcher(rect{0, topY, a.sideRect.W, 1})
 		a.drawSidebar()
-		for y := a.sideRect.Y; y < a.sideRect.Y+a.sideRect.H; y++ {
-			a.put(a.sideRect.X+a.sideRect.W, y, 1, "│", a.base.Foreground(a.colors.border))
+		for y := topY; y < a.sideRect.Y+a.sideRect.H; y++ {
+			a.put(a.sideRect.W, y, 1, "│", a.base.Foreground(a.colors.border))
 		}
 	}
-	a.drawADEWorkArea()
+	a.drawMuxWorkArea()
 	a.drawCopyModeBoundary()
 	a.drawTabDrop()
-	if !zenEditor {
-		hint := "F1 Commands   Ctrl+P Files   Ctrl+S Save   Ctrl+Q Quit"
-		if a.focus == "editor" && !a.comparing() && a.editorFind != nil && a.editorFind.FocusedField != findFieldNone {
-			if a.editorFind.ReplaceMode {
-				hint = "Replace · Enter Replace · Alt+A All · Alt+Enter Multi-cursor · Alt+C/W/R/L Options · Tab Field · Esc Close"
-			} else {
-				hint = "Find · Enter/⇧Enter Next/Prev · Alt+Enter Multi-cursor · Alt+C/W/R/L Options · Ctrl+H Replace · Esc Close"
-			}
-		} else if a.focus == "editor" && !a.comparing() && a.isActivePreview() && !a.readOnly {
-			hint = "Read-only preview · click file or tab again to edit · Ctrl+C Copy · Ctrl+F Find"
-		}
-		switch a.focus {
-		case "git":
-			hint = "Enter Diff/Fold · ←/→ Fold · s Stage · u Unstage · c Message · b Branches · / Filter"
-		case "gitMessage":
-			hint = "Enter Commit staged · Ctrl+J New line · Tab Filter · Ctrl+U Clear · Esc File list"
-		case "gitFilter":
-			hint = "Type to filter changes · Enter File list · Esc Clear filter"
-		case "terminal":
-			shortcutsDisabled := a.activeTerminalShortcutsDisabled()
-			selectMode := a.activeTerminalSelectMode()
-			switch {
-			case a.termFind != nil:
-				hint = "Terminal Find · Enter/⇧Enter Next/Prev · Alt+C Case · Esc Close"
-			case selectMode && a.terminalActive != nil && a.terminalActive.selection.Active:
-				hint = "Select Mode · Enter / y / Right-click / Copy to copy · Drag / Arrows adjust · Esc exit"
-			case selectMode:
-				hint = "Select Mode · Drag / 2x / 3x or Arrows+Space/v select · y/Enter copy line · Ctrl+A all · Esc exit"
-			case a.termExited:
-				codeInfo := ""
-				if a.terminalActive != nil && a.terminalActive.exitCode != 0 {
-					codeInfo = fmt.Sprintf(" (code %d)", a.terminalActive.exitCode)
-				}
-				hint = fmt.Sprintf("Shell exited%s · Enter/R Restart · Kill Close · Drag Select", codeInfo)
-			case a.terminalActive != nil && a.terminalActive.selection.Active:
-				if shortcutsDisabled {
-					hint = "Terminal selection · Right-click or Copy button · Click Clear"
-				} else {
-					hint = "Terminal selection · Ctrl+Shift+C / Right-click Copy · Click Clear"
-				}
-			case a.termOffset > 0 && a.term != nil:
-				if shortcutsDisabled {
-					hint = fmt.Sprintf("Scrollback ↑ %d/%d · Wheel/Scrollbar Scroll · Click End for Bottom", a.termOffset, terminalScrollbackLen(a.term))
-				} else {
-					hint = fmt.Sprintf("Scrollback ↑ %d/%d · Shift+PgUp/PgDn Scroll · Shift+End Bottom · Find Output", a.termOffset, terminalScrollbackLen(a.term))
-				}
-			case shortcutsDisabled:
-				hint = "Terminal (SunADE shortcuts disabled) · All keys sent to shell · Click Keys Off to re-enable"
-			case a.term != nil && a.term.MouseReporting:
-				hint = "Terminal (app mouse) · Click Select or Ctrl+Shift+C to select & copy · F4 Editor · Ctrl+J Panel"
-			default:
-				hint = "Terminal · F4 Editor · Ctrl+J Panel · Shift+PgUp/PgDn Scroll · Ctrl+Shift+C/V Copy/Paste · Alt+Click Path"
-			}
-		}
-		if a.comparing() && (a.focus == "diff" || a.focus == "editor") {
-			hint = "Diff · ↑/↓ Scroll · n/p Change · s Stage/Unstage hunk · r Discard hunk · o Open · Esc Close"
-		}
-		if a.focus == "gitLog" {
-			hint = "Git log · ↑/↓ Select · Enter Commit · Tab Changes · Esc Editor"
-		}
-		if a.focus == "acpInput" {
-			hint = "ADE Agent · Enter Send · Alt+1..6 Lanes · Alt+Shift+S Layout · Ctrl+K 1-4 Stage · @ Files/Skills/MCP · / Cmds"
-		}
-		if a.focus == "acp" {
-			hint = "Agent Transcript · ↑/↓ Scroll · Tab Cards · Enter Fold/Jump · t Thoughts · o Output · c Copy · h History · d Review · i Input"
-		}
-		if a.focus == "adeOverview" {
-			hint = "ADE Overview · ↑/↓ Scroll · r Review · c Code · t Terminal · F6 Next Panel · Esc Agent Input"
-		}
-		if a.focus == "adeSessions" {
-			hint = "Sessions & Lanes · Enter Switch/Resume · s Split · o New Lane · x Close · f Fork · F2/r Rename · d Delete · h Preview · / Filter"
-		}
-		if a.focus == "adeSessionsFilter" {
-			hint = "Sessions Filter · Type to filter lanes & history · Enter/↓ List · Ctrl+U Clear · Esc Clear/Back"
-		}
-		if a.reviewingAgent() && (a.focus == "agentReview" || a.focus == "editor") {
-			hint = "Agent Review · n/p Next/Prev Hunk · ]/[ File · y Accept · r Reject · i Edit In-Place · v Unified/Split · Esc Close"
-		}
-		if a.reviewingAgent() && a.focus == "agentReviewEdit" {
-			hint = "Agent Review (In-Place Edit) · Type to edit live buffer · Ctrl+Z Undo · Ctrl+S Save · Esc Return to Review"
-		}
-		if a.focus == "settings" {
-			hint = "Settings · ↑/↓ Select · Space/←/→ Change · Enter Open/Toggle · Tab/1-6 Category · / Search · m Modified · r Reset · e JSON · f Expand · Esc Close"
-		}
-		if a.focus == "settingsSearch" {
-			hint = "Settings Search · Type to filter all categories · Enter/↓ Results · Ctrl+U Clear · Esc Done"
-		}
-		if a.copyMode {
-			hint = "Copy Mode · Drag / 2x / 3x inside content boxes to select & copy · Ctrl+C / Right-click / Enter re-copy · " + a.copyModeToggleHint() + " / Esc exit"
-		}
-		if a.hoverHint != "" {
-			hint = a.hoverHint
-		}
-		style := a.muted
-		if a.message != "" && time.Now().Before(a.messageUntil) {
-			hint = a.message
-			style = a.accent
-		}
-		a.fill(rect{0, h - 2, w, 1}, a.base)
-		a.put(1, h-2, w-2, hint, style)
-	}
-	a.drawStatus(w, h-1)
+	a.drawBottomStatusBar(w, h-1)
 	if a.focus != "terminal" || a.modal != nil || a.terminalMenu != nil || a.termFind != nil || (a.termExited && !a.activeTerminalSelectMode()) || (a.termOffset > 0 && !a.activeTerminalSelectMode()) {
 		a.setCursorStyle(tcell.CursorStyleSteadyBar)
 	}

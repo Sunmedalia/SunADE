@@ -469,6 +469,13 @@ func (a *App) openACPPanel() {
 	st := a.ensureACP()
 	st.open = true
 	a.focus = "acpInput"
+	if a.mux != nil {
+		if al := a.activeADELane(); al != nil {
+			if _, mp := a.mux.findLaneLocation(al.ID); mp != nil {
+				a.focusMuxPane(mp)
+			}
+		}
+	}
 	a.invalidate()
 }
 

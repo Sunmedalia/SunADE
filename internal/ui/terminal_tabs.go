@@ -708,6 +708,25 @@ func (a *App) newTerminalInPane(p *pane, dir string) {
 		ade := a.ensureADE()
 		ade.stageOpen = true
 		ade.stageTab = adeStageTerminal
+		if ws := a.activeMuxWorkspace(); ws != nil {
+			if existing := ws.findPaneByKind(muxPaneTerminal); existing == nil {
+				mp := a.newMuxPane(muxPaneTerminal, nil)
+				mp.TermPane = p
+				if ap := ws.activePane(); ap != nil {
+					axis := splitHorizontal
+					if len(ws.leaves()) >= 2 {
+						axis = splitVertical
+					}
+					ws.Root.splitLeaf(ap.ID, axis, mp, 0.5)
+				} else {
+					ws.Root = &muxNode{Pane: mp}
+				}
+				ws.ActivePaneID = mp.ID
+				a.syncLegacyADEFromMux()
+			} else if existing.TermPane == nil {
+				existing.TermPane = p
+			}
+		}
 	}
 	a.activePaneID = p.ID
 	a.layout()
@@ -765,6 +784,25 @@ func (a *App) restartTerminal(tab *terminalTab) {
 		ade := a.ensureADE()
 		ade.stageOpen = true
 		ade.stageTab = adeStageTerminal
+		if ws := a.activeMuxWorkspace(); ws != nil {
+			if existing := ws.findPaneByKind(muxPaneTerminal); existing == nil {
+				mp := a.newMuxPane(muxPaneTerminal, nil)
+				mp.TermPane = p
+				if ap := ws.activePane(); ap != nil {
+					axis := splitHorizontal
+					if len(ws.leaves()) >= 2 {
+						axis = splitVertical
+					}
+					ws.Root.splitLeaf(ap.ID, axis, mp, 0.5)
+				} else {
+					ws.Root = &muxNode{Pane: mp}
+				}
+				ws.ActivePaneID = mp.ID
+				a.syncLegacyADEFromMux()
+			} else if existing.TermPane == nil {
+				existing.TermPane = p
+			}
+		}
 	}
 	a.activePaneID = p.ID
 	a.layout()

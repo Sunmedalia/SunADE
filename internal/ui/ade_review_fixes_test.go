@@ -492,16 +492,16 @@ func TestADEReviewFix5_AutoSwitchReviewBadgeAutoOffAndPin(t *testing.T) {
 	f3 := filepath.Join(a.root, "three.go")
 	f4 := filepath.Join(a.root, "four.go")
 
-	// 1. "badge" (default): shows Review (1) badge, does NOT auto-switch Stage.
+	// 1. "badge" (default): shows Δ 1 badge in top workspace bar, does NOT auto-switch Stage.
 	a.ade.autoSwitchReview = config.ADEAutoSwitchReviewBadge
 	a.onACPFileWritten(f1, "package a\n", true, "package a\n// edit 1\n", "SunBook Native")
 	a.draw()
 	if a.ade.stageTab != adeStageOverview {
 		t.Fatalf("autoSwitchReview=badge must not auto-switch Stage, got %q", a.ade.stageTab)
 	}
-	stageBar := screenRowText(a, a.ade.stageBarRect.Y)
-	if !strings.Contains(stageBar, "Review (1)") && !strings.Contains(stageBar, "Rev(1)") {
-		t.Fatalf("autoSwitchReview=badge should display pending count badge, got %q", stageBar)
+	topBar := screenRowText(a, 0)
+	if !strings.Contains(topBar, "Δ 1") && !strings.Contains(topBar, "Diff:1") {
+		t.Fatalf("autoSwitchReview=badge should display pending count badge on top bar, got %q", topBar)
 	}
 
 	// 2. "off": suppresses Review count badge AND does NOT auto-switch Stage.
@@ -511,9 +511,9 @@ func TestADEReviewFix5_AutoSwitchReviewBadgeAutoOffAndPin(t *testing.T) {
 	if a.ade.stageTab != adeStageOverview {
 		t.Fatalf("autoSwitchReview=off must not auto-switch Stage, got %q", a.ade.stageTab)
 	}
-	stageBarOff := screenRowText(a, a.ade.stageBarRect.Y)
-	if strings.Contains(stageBarOff, "Review (") || strings.Contains(stageBarOff, "Rev(") {
-		t.Fatalf("autoSwitchReview=off must suppress Review count badge, got %q", stageBarOff)
+	topBarOff := screenRowText(a, 0)
+	if strings.Contains(topBarOff, "Δ ") || strings.Contains(topBarOff, "Diff:") {
+		t.Fatalf("autoSwitchReview=off must suppress Review count badge on top bar, got %q", topBarOff)
 	}
 
 	// 3. "auto" with stagePinned=true: keeps pinned Stage (Overview), does NOT switch.

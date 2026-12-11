@@ -74,13 +74,13 @@ func TestCopyModeToggleKeepsMouseEnabledPerWindowAndTUIClickable(t *testing.T) {
 		t.Fatalf("status bar missing COPY MODE badge: %q", statusBarRowText(a))
 	}
 
-	// Other TUI elements remain clickable: activity bar Explorer toggle, divider drag, and status bar COPY MODE badge.
+	// Other TUI elements remain clickable: top bar Drawer toggle, divider drag, and status bar COPY MODE badge.
 	prevSidebar := a.sidebar
-	clickCommand(t, a, "activity.explorer")
+	clickCommand(t, a, "view.sidebar")
 	if a.sidebar == prevSidebar {
-		t.Fatal("activity bar Explorer button was not clickable in Copy Mode")
+		t.Fatal("top bar Drawer toggle button was not clickable in Copy Mode")
 	}
-	clickCommand(t, a, "activity.explorer")
+	clickCommand(t, a, "view.sidebar")
 	a.draw()
 
 	// Drag sidebar divider to verify split/layout dividers remain interactive.

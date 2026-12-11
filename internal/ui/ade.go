@@ -161,11 +161,14 @@ func (a *App) inADEMode() bool {
 func (a *App) enterADEMode() {
 	ade := a.ensureADE()
 	if ade.active {
+		a.ensureADEMux()
+		a.ensureMux()
 		if a.readOnly {
 			ade.stageOpen = true
 			if ade.stageTab == adeStageReview {
 				ade.stageTab = adeStageCode
 			}
+			a.focusOrOpenMuxPaneKind(muxPaneCode, true)
 		}
 		a.invalidate()
 		return
@@ -176,8 +179,8 @@ func (a *App) enterADEMode() {
 		a.zen = false
 	}
 
-	// Apply ADE sidebar preferences (default to Sessions sidebar when terminal >= 115 cols).
-	w, _ := a.screen.Size()
+	// Apply drawer sidebar preferences: default hidden in the minimalist TUI
+	// so the workspace canvas starts clean and uncluttered (toggle anytime with Alt+B).
 	if ade.hasADEPrefs {
 		a.sidebar = ade.adeSidebar
 		if ade.adeSidebarView != "" {
@@ -188,8 +191,8 @@ func (a *App) enterADEMode() {
 	} else {
 		a.sidebarView = "Sessions"
 		ade.adeSidebarView = "Sessions"
-		a.sidebar = a.cfg.ADE.EffectiveShowSessionsSidebar() && w >= 115
-		ade.adeSidebar = a.sidebar
+		a.sidebar = false
+		ade.adeSidebar = false
 	}
 	if a.sidebar && a.sidebarView == "Sessions" {
 		a.refreshADESessionsAsync(false)
@@ -201,41 +204,37 @@ func (a *App) enterADEMode() {
 	a.scrollDrag = nil
 	a.closeACPDropdown()
 
-	m := a.ensureADEMux()
+	a.ensureADEMux()
+	mm := a.ensureMux()
 	if a.acp != nil {
 		a.acp.open = true
 		a.acp.maximized = false
 	}
-	for _, l := range a.effectiveVisibleADELanes() {
+	for _, l := range a.allACPLanes() {
 		if l.ACP != nil {
 			l.ACP.open = true
 			l.ACP.maximized = false
 		}
 	}
-	_ = m
 
 	ade.active = true
-	ade.stageOpen = true
 	ade.narrowFocusStage = false
 
 	if a.readOnly {
 		ade.stageTab = adeStageCode
-		a.focus = a.activeEditorPaneFocus()
+		ade.stageOpen = true
+		a.focusOrOpenMuxPaneKind(muxPaneCode, true)
 	} else if ade.autoSwitchReview != config.ADEAutoSwitchReviewOff && a.reviewSummary().PendingFiles > 0 {
 		ade.stageTab = adeStageReview
-		st := a.ensureAgentReview()
-		st.Active = true
-		a.syncReviewDocsWithOpenBuffers()
-		a.rebuildReviewRows()
-		a.clampReviewSelection()
+		ade.stageOpen = true
+		a.focusOrOpenMuxPaneKind(muxPaneReview, false)
 		a.focus = "acpInput"
 	} else {
-		if ade.stageTab == "" {
-			ade.stageTab = adeStageOverview
-		} else if ade.stageTab == adeStageReview && a.agentReview != nil {
-			a.agentReview.Active = false
+		if ap := mm.activeWorkspace().activePane(); ap != nil {
+			a.focusMuxPane(ap)
+		} else {
+			a.focus = "acpInput"
 		}
-		a.focus = "acpInput"
 	}
 
 	a.updateWindowTitle()
@@ -255,7 +254,9 @@ func (a *App) resetADEForWorkspaceSwitch(readOnly bool) {
 	ade.narrowFocusStage = false
 	ade.sessions.resetForWorkspaceSwitch()
 	a.clearADELayoutRects()
+	a.mux = nil
 	a.ensureADEMux()
+	a.ensureMux()
 	if a.acp != nil {
 		a.acp.open = true
 		a.acp.maximized = false
@@ -264,7 +265,7 @@ func (a *App) resetADEForWorkspaceSwitch(readOnly bool) {
 	if readOnly {
 		ade.stageOpen = true
 		ade.stageTab = adeStageCode
-		a.focus = a.activeEditorPaneFocus()
+		a.focusOrOpenMuxPaneKind(muxPaneCode, true)
 	} else {
 		if ade.stageTab == adeStageReview {
 			ade.stageTab = adeStageOverview
@@ -380,6 +381,19 @@ func (a *App) adeCommandStage(tab adeStageTab) {
 	a.adeSetStage(tab, true)
 }
 
+func adeStageToMuxKind(tab adeStageTab) muxPaneKind {
+	switch tab {
+	case adeStageReview:
+		return muxPaneReview
+	case adeStageCode:
+		return muxPaneCode
+	case adeStageTerminal:
+		return muxPaneTerminal
+	default:
+		return muxPaneOverview
+	}
+}
+
 func (a *App) adeEnsureStage(tab adeStageTab) {
 	if !a.inADEMode() {
 		return
@@ -399,6 +413,7 @@ func (a *App) adeEnsureStage(tab adeStageTab) {
 	if tab != adeStageReview && a.agentReview != nil {
 		a.agentReview.Active = false
 	}
+	a.focusOrOpenMuxPaneKind(adeStageToMuxKind(tab), true)
 	a.invalidate()
 }
 
@@ -455,41 +470,16 @@ func (a *App) adeSetStage(tab adeStageTab, focusStage bool) {
 		} else if a.agentReview != nil {
 			a.agentReview.Active = false
 		}
-		if focusStage {
-			if a.reviewingAgent() {
-				a.focus = "agentReview"
-			} else {
-				a.focus = "acpInput"
-			}
-		}
-	case adeStageCode:
-		if a.agentReview != nil {
+	case adeStageCode, adeStageTerminal, adeStageOverview:
+		if a.agentReview != nil && !a.hasVisibleReviewPane(a.activeMuxWorkspace()) {
 			a.agentReview.Active = false
 		}
-		if focusStage {
-			a.focus = a.activeEditorPaneFocus()
-		}
-	case adeStageTerminal:
-		if a.agentReview != nil {
-			a.agentReview.Active = false
-		}
-		p := a.ensureADETerminalPane()
-		if p != nil {
-			a.startADETerminalInPane(p)
-			if focusStage {
-				a.activePaneID = p.ID
-				a.panel = "Terminal"
-				a.focus = "terminal"
-				a.syncTerminalFocus()
-			}
-		}
-	case adeStageOverview:
-		if a.agentReview != nil {
-			a.agentReview.Active = false
-		}
-		if focusStage {
-			a.focus = "adeOverview"
-		}
+	}
+	mp := a.focusOrOpenMuxPaneKind(adeStageToMuxKind(tab), focusStage)
+	ade.stageTab = tab
+	ade.stageOpen = true
+	if mp != nil && tab == adeStageReview && focusStage && !a.reviewingAgent() {
+		a.focus = "agentReview"
 	}
 	a.invalidate()
 }
@@ -1392,16 +1382,22 @@ func (a *App) drawADEReviewEmpty(r rect) {
 	if btnY < r.Y+r.H {
 		bx := x
 		lbl1 := "Review Workspace Git Changes"
+		if r.W < 48 {
+			lbl1 = "Git Changes"
+		}
 		w1 := text.Width(lbl1, 4) + 2
 		if bx+w1 <= r.X+r.W-1 {
 			bx += a.drawButton(bx, btnY, lbl1, "review.workspace", "Load current Git workspace changes into Review", false) + 2
 		}
 		lbl2 := "Switch to Code"
+		if r.W < 48 {
+			lbl2 = "Code"
+		}
 		w2 := text.Width(lbl2, 4) + 2
 		if bx+w2 <= r.X+r.W-1 {
-			a.drawButton(bx, btnY, lbl2, "ade.stageCode", "Switch Right Stage to Code Editor (Ctrl+K 2)", false)
+			a.drawButton(bx, btnY, lbl2, "ade.stageCode", "Focus or open Code Editor pane (Ctrl+K 2)", false)
 		} else if btnY+2 < r.Y+r.H && x+w2 <= r.X+r.W-1 {
-			a.drawButton(x, btnY+2, lbl2, "ade.stageCode", "Switch Right Stage to Code Editor (Ctrl+K 2)", false)
+			a.drawButton(x, btnY+2, lbl2, "ade.stageCode", "Focus or open Code Editor pane (Ctrl+K 2)", false)
 		}
 	}
 }

@@ -1890,47 +1890,39 @@ func (a *App) copyBoxAt(x, y int) (copyBoxRef, string) {
 	if laneID, st, _ := a.acpLaneAtContentPoint(x, y); st != nil {
 		return copyBoxRef{Kind: copyBoxACP, PaneID: laneID}, "Agent content · Drag / 2x / 3x to select & copy · Right-click re-copy"
 	}
-	// In ADE mode, skip hidden Stage panes so invisible code/terminal/diff surfaces never capture Copy Mode hits.
+	// In unified mux mode, only expose content boxes from visible (non-collapsed) panes in the active workspace.
 	if a.inADEMode() {
-		if !a.ade.stageOpen {
+		ws := a.activeMuxWorkspace()
+		if ws == nil {
 			return copyBoxRef{}, ""
 		}
-		switch a.ade.stageTab {
-		case adeStageTerminal:
-			for _, p := range a.visibleTerminalPanes() {
-				if a.terminalContentRect(p).contains(x, y) {
-					return copyBoxRef{Kind: copyBoxTerminal, PaneID: p.ID}, "Terminal content · Drag / 2x / 3x to select & copy · Right-click re-copy"
-				}
+		for _, mp := range ws.leaves() {
+			if mp == nil || mp.Collapsed || !mp.InnerRect.contains(x, y) {
+				continue
 			}
-			return copyBoxRef{}, ""
-		case adeStageCode:
-			if a.comparing() && a.comparison != nil {
-				for dp := 0; dp < 2; dp++ {
-					if a.diffContentRect(a.comparison, dp).contains(x, y) {
-						side := "Old"
-						if dp == 1 {
-							side = "New"
+			switch mp.Kind {
+			case muxPaneTerminal:
+				if mp.TermPane != nil && a.terminalContentRect(mp.TermPane).contains(x, y) {
+					return copyBoxRef{Kind: copyBoxTerminal, PaneID: mp.TermPane.ID}, "Terminal content · Drag / 2x / 3x to select & copy · Right-click re-copy"
+				}
+			case muxPaneCode:
+				if a.comparing() && a.comparison != nil && mp.EditorPane != nil && mp.EditorPane.ID == a.activeEditorID {
+					for dp := 0; dp < 2; dp++ {
+						if a.diffContentRect(a.comparison, dp).contains(x, y) {
+							side := "Old"
+							if dp == 1 {
+								side = "New"
+							}
+							return copyBoxRef{Kind: copyBoxDiff, DiffPane: dp}, "Diff (" + side + ") · Drag / 2x / 3x to select & copy · Right-click re-copy"
 						}
-						return copyBoxRef{Kind: copyBoxDiff, DiffPane: dp}, "Diff (" + side + ") · Drag / 2x / 3x to select & copy · Right-click re-copy"
 					}
 				}
-			}
-			for _, p := range a.visiblePanes() {
-				if p.Kind != paneEditor {
-					continue
-				}
-				if a.comparing() && rectsOverlap(p.Rect, a.editorArea) {
-					continue
-				}
-				if a.editorContentRect(p).contains(x, y) {
-					return copyBoxRef{Kind: copyBoxEditor, PaneID: p.ID}, "Editor content · Drag / 2x / 3x to select & copy · Right-click re-copy"
+				if mp.EditorPane != nil && a.editorContentRect(mp.EditorPane).contains(x, y) {
+					return copyBoxRef{Kind: copyBoxEditor, PaneID: mp.EditorPane.ID}, "Editor content · Drag / 2x / 3x to select & copy · Right-click re-copy"
 				}
 			}
-			return copyBoxRef{}, ""
-		default:
-			// Review / Overview stages do not expose hidden editor or terminal boxes.
-			return copyBoxRef{}, ""
 		}
+		return copyBoxRef{}, ""
 	}
 	for _, p := range a.visiblePanes() {
 		if p.Kind == paneTerminal && a.terminalContentRect(p).contains(x, y) {

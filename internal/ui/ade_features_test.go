@@ -101,26 +101,14 @@ func TestADESessionsSidebarActivityBarFilterSwitchSplitAndTinyRectReset(t *testi
 		t.Fatalf("Append user: %v", err)
 	}
 
-	// Activity Bar exposes activity.adeSessions in SunADE.
-	a.draw()
-	foundSessionsBtn := false
-	for _, b := range a.buttons {
-		if b.Command == "activity.adeSessions" {
-			foundSessionsBtn = true
-			break
-		}
-	}
-	if !foundSessionsBtn {
-		t.Fatalf("SunADE Activity Bar should expose activity.adeSessions")
-	}
-
-	// Enter ADE mode on wide screen: Sessions sidebar opens by default and Activity Bar shows it.
+	// Minimalist TUI hides Drawer Sidebar by default; open Sessions drawer explicitly.
 	a.enterADEMode()
+	a.showSidebar("Sessions")
 	if !a.sidebar || a.sidebarView != "Sessions" {
-		t.Fatalf("expected ADE mode to open Sessions sidebar on wide terminal, got sidebar=%v view=%q", a.sidebar, a.sidebarView)
+		t.Fatalf("expected Sessions drawer to open cleanly, got sidebar=%v view=%q", a.sidebar, a.sidebarView)
 	}
 
-	// Create a second lane so we can test switch & split from the sidebar.
+	// Create a second lane so we can test switch & split from the drawer.
 	lane1 := a.activeADELane()
 	lane2, err := a.createADELane("Docs Audit", config.NativeAgentID, adeLaneShared, "", "", "")
 	if err != nil {
@@ -128,7 +116,7 @@ func TestADESessionsSidebarActivityBarFilterSwitchSplitAndTinyRectReset(t *testi
 	}
 	a.switchADELane(lane1.ID)
 
-	// Wait for async saved history load to populate the sidebar.
+	// Wait for async saved history load to populate the drawer.
 	a.refreshADESessionsAsync(true)
 	waitForUIUpdate(t, a, 3*time.Second, func() bool {
 		ss := a.adeSessionsState()
@@ -136,15 +124,15 @@ func TestADESessionsSidebarActivityBarFilterSwitchSplitAndTinyRectReset(t *testi
 	})
 
 	a.draw()
-	foundActivityBtn := false
-	for _, b := range a.buttons {
-		if b.Command == "activity.adeSessions" {
-			foundActivityBtn = true
+	foundDrawerSessionsTab := false
+	for _, tab := range a.ensureMux().DrawerTabHits {
+		if tab.View == "Sessions" {
+			foundDrawerSessionsTab = true
 			break
 		}
 	}
-	if !foundActivityBtn {
-		t.Fatalf("ADE Activity Bar should contain activity.adeSessions button")
+	if !foundDrawerSessionsTab {
+		t.Fatalf("Drawer top switcher should expose Sessions tab")
 	}
 
 	ss := a.adeSessionsState()

@@ -223,7 +223,9 @@ func TestArchitectureGuardADEMuxTinyTerminalAndModalBarrier(t *testing.T) {
 	a.screen.Sync()
 
 	// Enter ADE mode, create 2 lanes in SplitH layout, and render on a normal screen
-	// (including with the Sessions sidebar open, where lane bar width is tighter).
+	// (including with the Sessions drawer open, where width is tighter).
+	a.ade = nil
+	a.mux = nil
 	a.enterADEMode()
 	a.sidebar = true
 	a.sidebarView = "Sessions"
@@ -239,37 +241,22 @@ func TestArchitectureGuardADEMuxTinyTerminalAndModalBarrier(t *testing.T) {
 	if !a.inADEMode() {
 		t.Fatal("expected app to be in ADE mode")
 	}
-	if a.adeMux.laneBarRect.W == 0 || len(a.adeMux.laneDividers) == 0 {
-		t.Fatalf("expected non-empty lane bar and split dividers, got bar=%+v dividers=%d", a.adeMux.laneBarRect, len(a.adeMux.laneDividers))
+	if a.mux == nil || a.mux.TopBarRect.W == 0 || len(a.mux.Dividers) == 0 {
+		t.Fatalf("expected non-empty mux top bar and split dividers, got bar=%+v dividers=%d", a.mux.TopBarRect, len(a.mux.Dividers))
 	}
-	if lane1.PaneRect.W == 0 || lane2.PaneRect.W == 0 || lane1.TabRect.W == 0 || lane2.TabRect.W == 0 {
-		t.Fatalf("expected non-empty lane rects in SplitH, got lane1=%+v/%+v lane2=%+v/%+v", lane1.TabRect, lane1.PaneRect, lane2.TabRect, lane2.PaneRect)
-	}
-	if a.ade.stageBarRect.W == 0 || a.ade.stageBodyRect.W == 0 || a.ade.stageDividerRect.H == 0 {
-		t.Fatalf("expected non-empty stage rects, got bar=%+v body=%+v div=%+v", a.ade.stageBarRect, a.ade.stageBodyRect, a.ade.stageDividerRect)
+	if lane1.PaneRect.W == 0 || lane2.PaneRect.W == 0 {
+		t.Fatalf("expected non-empty lane rects in SplitH, got lane1=%+v lane2=%+v", lane1.PaneRect, lane2.PaneRect)
 	}
 
-	// Modal Z-order barrier: clicking the IDE/ADE mode toggle or a stage tab must be blocked while modal is open.
-	modeBtn := a.ade.modeToggleIDE
-	var stageBtn rect
-	for _, h := range a.ade.stageTabHits {
-		if h.Tab == adeStageCode {
-			stageBtn = h.rect
-			break
-		}
-	}
-	a.showText("Guard Modal", "modal blocks ADE chrome clicks")
+	// Modal Z-order barrier: clicking top bar controls must be blocked while modal is open.
+	newTabBtn := a.mux.NewTabBtnR
+	wsBefore := len(a.mux.Workspaces)
+	a.palette()
 	a.draw()
-	if modeBtn.W > 0 {
-		click(a, modeBtn.X, modeBtn.Y)
-		if !a.inADEMode() {
-			t.Fatal("modal barrier failed: clicking mode toggle exited ADE mode")
-		}
-	}
-	if stageBtn.W > 0 {
-		click(a, stageBtn.X, stageBtn.Y)
-		if a.ade.stageTab == adeStageCode {
-			t.Fatal("modal barrier failed: clicking stage tab switched stage behind modal")
+	if newTabBtn.W > 0 {
+		click(a, newTabBtn.X+1, newTabBtn.Y)
+		if len(a.mux.Workspaces) != wsBefore {
+			t.Fatal("clicking top bar + tab leaked through open modal")
 		}
 	}
 	a.closeModal(true)
@@ -278,6 +265,9 @@ func TestArchitectureGuardADEMuxTinyTerminalAndModalBarrier(t *testing.T) {
 	mt.SetSize(vt.Coord{X: 16, Y: 5})
 	a.screen.Sync()
 	a.draw()
+	if a.mux.TopBarRect != (rect{}) || a.mux.CanvasRect != (rect{}) || len(a.mux.Dividers) != 0 {
+		t.Fatalf("mux transient rects not zeroed on tiny terminal: top=%+v canvas=%+v divs=%d", a.mux.TopBarRect, a.mux.CanvasRect, len(a.mux.Dividers))
+	}
 	if a.ade.stageBarRect != (rect{}) || a.ade.stageBodyRect != (rect{}) || a.ade.stageDividerRect != (rect{}) ||
 		a.ade.overviewRect != (rect{}) || a.ade.narrowBarRect != (rect{}) ||
 		a.ade.modeToggleIDE != (rect{}) || a.ade.modeToggleADE != (rect{}) {

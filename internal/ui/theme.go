@@ -13,9 +13,9 @@ import (
 // Surfaces follow the configured background/foreground so custom themes retain
 // the same hierarchy as the default SunBook night workbench.
 type palette struct {
-	border, raised, hover, inset, line, selection   tcell.Color
-	muted, disabled, folder, success, warning, info tcell.Color
-	danger, shadow, onAccent                        tcell.Color
+	border, borderFocus, raised, hover, inset, line, selection tcell.Color
+	muted, disabled, folder, success, warning, info            tcell.Color
+	danger, shadow, onAccent                                   tcell.Color
 }
 
 type resolvedTheme struct {
@@ -52,7 +52,7 @@ func resolveThemeStyle(theme config.Theme, termColors terminal.DefaultColors) re
 	}
 	base := tcell.StyleDefault.Background(bg).Foreground(fg)
 	colors := palette{
-		border: mix(bg, fg, 18), raised: mix(bg, fg, 13), hover: mix(bg, fg, 23),
+		border: mix(bg, fg, 18), borderFocus: mix(accent, fg, 15), raised: mix(bg, fg, 13), hover: mix(bg, fg, 23),
 		inset: mix(bg, tcell.ColorBlack, 18), line: mix(bg, fg, 4),
 		selection: mix(bg, accent, 24), muted: mix(bg, fg, 64), disabled: mix(bg, fg, 36),
 		folder: tcell.GetColor("#8ABEB7"), success: tcell.GetColor("#9BC99A"), warning: tcell.GetColor("#E5C07B"), info: tcell.GetColor("#7AA2F7"), danger: tcell.GetColor("#E79A95"),
@@ -110,7 +110,7 @@ func resolveThemeStyle(theme config.Theme, termColors terminal.DefaultColors) re
 	termPalette := theme.Name == "terminal-default" || (theme.Name == "auto" && !termColors.Background.Valid())
 	if termPalette {
 		base = base.Foreground(tcell.ColorDefault).Background(tcell.ColorDefault)
-		colors.muted, colors.disabled, colors.border = tcell.ColorGray, tcell.ColorGray, tcell.ColorGray
+		colors.muted, colors.disabled, colors.border, colors.borderFocus = tcell.ColorGray, tcell.ColorGray, tcell.ColorGray, tcell.ColorBlue
 		colors.folder, colors.success, colors.warning, colors.info, colors.danger = tcell.ColorBlue, tcell.ColorGreen, tcell.ColorYellow, tcell.ColorBlue, tcell.ColorRed
 		colors.onAccent = tcell.ColorDefault
 		muted = base.Foreground(colors.muted)

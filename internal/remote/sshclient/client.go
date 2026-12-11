@@ -464,7 +464,7 @@ func Connect(ctx context.Context, opts ConnectOptions) (*RemoteBackend, error) {
 		return nil, err
 	}
 	if opts.Version == "" {
-		opts.Version = "0.6.8"
+		opts.Version = "0.0.1"
 	}
 	if opts.ServerBuildID == "" {
 		opts.ServerBuildID = opts.Version

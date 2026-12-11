@@ -16,36 +16,36 @@ func TestActivityBarSwitchesPersistentSidebars(t *testing.T) {
 	a, _ := testApp(t)
 	a.treeQuery = "remember"
 	a.treeQueryCursor = len(a.treeQuery)
-	clickCommand(t, a, "activity.search")
+	a.execute("activity.search")
 	if a.sidebarView != "Search" || a.focus != "searchInput" || a.modal != nil || a.panelVisible {
-		t.Fatal("Search is not an independent sidebar")
+		t.Fatal("Search is not an independent drawer view")
 	}
 	a.setSearchQuery("needle")
 	a.stopWorkspaceSearch()
 	a.search.top = 2
-	clickCommand(t, a, "activity.git")
+	a.execute("activity.git")
 	if a.sidebarView != "Git" || a.panelVisible {
 		t.Fatal("Git opened bottom panel")
 	}
-	clickCommand(t, a, "activity.explorer")
+	a.execute("activity.explorer")
 	if a.treeQuery != "remember" {
 		t.Fatal("Explorer state lost")
 	}
-	clickCommand(t, a, "activity.search")
+	a.execute("activity.search")
 	if a.search.query != "needle" || a.search.top != 2 {
 		t.Fatal("Search state lost")
 	}
-	clickCommand(t, a, "activity.search")
+	a.execute("activity.search")
 	if a.sidebar || (a.focus != "acpInput" && a.focus != "editor") {
-		t.Fatal("active activity did not hide sidebar")
+		t.Fatal("toggling active drawer view did not hide drawer")
 	}
 	a.draw()
-	if a.activityRect.W == 0 || a.sideRect.W != 0 {
-		t.Fatal("activity bar must stay visible")
+	if a.activityRect.W != 0 || a.sideRect.W != 0 {
+		t.Fatal("minimalist TUI must have no legacy activity bar and hidden drawer")
 	}
-	clickCommand(t, a, "activity.search")
+	a.execute("activity.search")
 	if !a.sidebar || a.search.query != "needle" {
-		t.Fatal("activity did not restore sidebar")
+		t.Fatal("reopening drawer did not restore Search state")
 	}
 }
 func TestSearchSidebarRunsAndJumpsWithUnicode(t *testing.T) {
@@ -108,15 +108,18 @@ func TestSearchSidebarKeyboardInputAndFocus(t *testing.T) {
 	}
 	a.stopWorkspaceSearch()
 	a.cycleFocus()
-	if a.focus != "acpInput" {
-		t.Fatalf("F6 from Search expected acpInput in ADE mode, got %q", a.focus)
+	if a.focus != "acpInput" && a.focus != "editor" {
+		t.Fatalf("F6 from Search expected workspace canvas focus, got %q", a.focus)
 	}
-	a.cycleFocus()
-	if a.focus != "editor" {
-		t.Fatalf("second F6 could not return to editor, got %q", a.focus)
+	seenSearch := false
+	for range 4 {
+		a.cycleFocus()
+		if a.focus == "searchInput" {
+			seenSearch = true
+			break
+		}
 	}
-	a.cycleFocus()
-	if a.focus != "searchInput" {
+	if !seenSearch {
 		t.Fatalf("F6 did not cycle back to active Search, got %q", a.focus)
 	}
 	a.key(tcell.NewEventKey(tcell.KeyCtrlB, "", 0))

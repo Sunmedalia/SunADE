@@ -63,23 +63,8 @@ Host gpu-node
 	}
 	defer a.Close()
 
-	// Local mode shows bottom-left >< badge and clicking opens Remote-SSH menu.
+	// Local mode keeps the bottom bar uncluttered; remote.menu command opens Remote-SSH modal.
 	a.draw()
-	_, h := s.Size()
-	statusLine := screenRowText(a, h-1)
-	if !strings.Contains(statusLine, "><") {
-		t.Fatalf("status bar missing local remote badge: %q", statusLine)
-	}
-	var remoteBtn *button
-	for i := range a.buttons {
-		if a.buttons[i].Command == "remote.menu" {
-			remoteBtn = &a.buttons[i]
-			break
-		}
-	}
-	if remoteBtn == nil {
-		t.Fatal("remote.menu status bar button not registered")
-	}
 	a.execute("remote.menu")
 	if a.modal == nil || a.modal.Title != "Remote-SSH" {
 		t.Fatalf("expected Remote-SSH menu modal, got %+v", a.modal)

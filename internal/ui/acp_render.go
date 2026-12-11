@@ -1027,23 +1027,18 @@ func (a *App) renderACPWelcomeLines(st *acpState, width int) []markdownLine {
 
 	lines := []markdownLine{
 		{},
-		{{Text: fitLabel(star+"SunADE Agent Workspace", width), Style: &accent}},
+		{{Text: fitLabel(star+"SunADE · "+agentLbl+" ("+modeLbl+")", width), Style: &accent}},
 		{{Text: rule, Style: &border}},
 		{
-			{Text: "Agent:  ", Style: &muted},
-			{Text: fitLabel(agentLbl+" · "+modeLbl, max(6, width-8)), Style: &info},
-		},
-		{
-			{Text: "Skills: ", Style: &muted},
-			{Text: fmt.Sprintf("%d enabled", skillCount), Style: &info},
-			{Text: "   MCP: ", Style: &muted},
-			{Text: fmt.Sprintf("%d/%d connected", mcpConn, mcpTotal), Style: &folder},
+			{Text: "Skills ", Style: &muted},
+			{Text: fmt.Sprintf("%d", skillCount), Style: &info},
+			{Text: "  ·  MCP ", Style: &muted},
+			{Text: fmt.Sprintf("%d/%d", mcpConn, mcpTotal), Style: &folder},
 		},
 		{},
-		{{Text: fitLabel("Quick Start:", width), Style: &accent}},
-		{{Text: fitLabel("  @file / @selection / @diagnostics / @skill: / @mcp:", width), Style: &muted}},
-		{{Text: fitLabel("  /auto  /plan  /ask  /bypass  /context  /compact", width), Style: &muted}},
-		{{Text: fitLabel("  Shortcuts: F1 → Help: Keyboard Shortcuts", width), Style: &muted}},
+		{{Text: fitLabel("  @file · @selection · @diagnostics · /auto /plan /ask /compact", width), Style: &muted}},
+		{{Text: fitLabel("  Alt+d/s Split · Alt+hjkl Navigate · Alt+z Zoom · Alt+t New Tab", width), Style: &muted}},
+		{{Text: fitLabel("  Alt+Shift+T/R/E Term/Review/Code · Alt+b Drawer · F1 Commands", width), Style: &muted}},
 	}
 	return lines
 }

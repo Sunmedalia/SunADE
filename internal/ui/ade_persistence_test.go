@@ -38,7 +38,7 @@ func TestADESessionPersistenceV2RoundTripAndBackwardCompat(t *testing.T) {
 		t.Fatalf("saveSession: %v", err)
 	}
 
-	// Verify saved JSON retains Version 2 and ADE fields.
+	// Verify saved JSON uses Version 3 and preserves ADE + Mux fields.
 	sessPath := sessionFilePath(a.cfg.FilePath, a.root)
 	raw, err := os.ReadFile(sessPath)
 	if err != nil {
@@ -48,8 +48,9 @@ func TestADESessionPersistenceV2RoundTripAndBackwardCompat(t *testing.T) {
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		t.Fatalf("unmarshal session: %v", err)
 	}
-	if saved.Version != 2 || !saved.ADEMode || saved.ADEStageTab != string(adeStageCode) ||
-		saved.ADEMuxLayout != config.ADEMuxLayoutSplitV || math.Abs(saved.ADEAgentRatio-0.64) > 0.001 {
+	if saved.Version != 3 || !saved.ADEMode || saved.ADEStageTab != string(adeStageCode) ||
+		saved.ADEMuxLayout != config.ADEMuxLayoutSplitV || math.Abs(saved.ADEAgentRatio-0.64) > 0.001 ||
+		len(saved.MuxWorkspaces) == 0 {
 		t.Fatalf("unexpected saved session fields: %+v", saved)
 	}
 
