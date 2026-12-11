@@ -64,11 +64,11 @@ func TestLocalHostWritePreservesCRLFAndBOM(t *testing.T) {
 func TestSanitizedCommandEnvStripsProviderKeys(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("MY_CUSTOM_KEY", "x")
-	t.Setenv("SUNBOOK_AGENT_SECRET_X", "y")
+	t.Setenv("DODO_AGENT_SECRET_X", "y")
 	for _, kv := range SanitizedCommandEnv("my_custom_key") {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "OPENAI_API_KEY", "MY_CUSTOM_KEY", "SUNBOOK_AGENT_SECRET_X":
+		case "OPENAI_API_KEY", "MY_CUSTOM_KEY", "DODO_AGENT_SECRET_X":
 			t.Fatalf("%s leaked into command env", k)
 		}
 	}

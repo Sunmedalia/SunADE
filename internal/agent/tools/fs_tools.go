@@ -13,9 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/editor"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/editor"
 )
 
 const (

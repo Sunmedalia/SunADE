@@ -14,12 +14,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/skills"
-	"sunade/internal/agent/tools"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/skills"
+	"dodo/internal/agent/tools"
+	"dodo/internal/config"
 )
 
 // EventKind categorizes real-time Harness lifecycle events streamed to UI / CLI / ACP server.
@@ -95,7 +95,7 @@ type Options struct {
 	HomeDir       string // optional override for tests
 	Config        config.NativeAgentConfig
 	MCPSecrets    map[string]config.BoundMCPSecret
-	// WorkspaceMCPTrusted controls whether project-level .sunbook/mcp.json and
+	// WorkspaceMCPTrusted controls whether project-level .dodo/mcp.json and
 	// .mcp.json servers may be discovered and launched. Defaults to false unless
 	// explicitly granted by a trusted TUI workspace, saved trustedFolders match,
 	// or explicit CLI opt-in.
@@ -196,7 +196,7 @@ func NewSession(opts Options) (*Session, error) {
 		return nil, errors.New("harness: HostEnv is required")
 	}
 	if opts.AgentName == "" {
-		opts.AgentName = "SunADE Native"
+		opts.AgentName = "Dodo Native"
 	}
 	wsKey := opts.WorkspaceKey
 	if wsKey == "" {
@@ -312,7 +312,7 @@ func (s *Session) deriveSessionContext(ctx context.Context) (context.Context, fu
 
 // ConnectMCPServers attaches configured global MCP servers and, only when the
 // workspace is explicitly trusted for project MCP execution, workspace-declared
-// .sunbook/mcp.json / .mcp.json servers.
+// .dodo/mcp.json / .mcp.json servers.
 func (s *Session) ConnectMCPServers(ctx context.Context) []string {
 	rev := s.AllocateMCPRevision()
 	notes, _ := s.ConnectMCPServersWithRevision(ctx, rev)
@@ -559,7 +559,7 @@ func (s *Session) Close() {
 }
 
 func scratchBaseDir() string {
-	return filepath.Join(os.TempDir(), "sunade-agent-scratch")
+	return filepath.Join(os.TempDir(), "dodo-agent-scratch")
 }
 
 // isStrictChild reports whether child lies strictly inside base (never base itself).
@@ -2072,7 +2072,7 @@ func (s *Session) handleSlashCommand(ctx context.Context, raw string) (handled b
 	case "/skills":
 		list := s.Skills(ctx)
 		if len(list) == 0 {
-			s.emit(Event{Kind: EventSystemNotice, SystemKind: "skill", Text: "No skills discovered (.sunade/skills, .sunbook/skills, .agents/skills, .claude/skills, or user config/skills)."})
+			s.emit(Event{Kind: EventSystemNotice, SystemKind: "skill", Text: "No skills discovered (.dodo/skills, .dodo/skills, .agents/skills, .claude/skills, or user config/skills)."})
 			return true, "", acp.StopReasonEndTurn, nil
 		}
 		var sb strings.Builder
@@ -2110,7 +2110,7 @@ func (s *Session) handleSlashCommand(ctx context.Context, raw string) (handled b
 	case "/mcp":
 		snaps := s.MCPStatus()
 		if len(snaps) == 0 {
-			s.emit(Event{Kind: EventSystemNotice, SystemKind: "mcp", Text: "No MCP servers configured. Open Agent Config → MCP tab or add .sunade/mcp.json."})
+			s.emit(Event{Kind: EventSystemNotice, SystemKind: "mcp", Text: "No MCP servers configured. Open Agent Config → MCP tab or add .dodo/mcp.json."})
 			return true, "", acp.StopReasonEndTurn, nil
 		}
 		var sb strings.Builder

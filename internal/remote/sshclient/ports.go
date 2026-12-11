@@ -17,8 +17,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"sunade/internal/remote/protocol"
-	"sunade/internal/workspace"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/workspace"
 )
 
 const (
@@ -879,7 +879,7 @@ func (pm *portManager) handleLocalConn(rule *portForwardRule, localConn net.Conn
 			rule.mu.Lock()
 			if !rule.stopped {
 				rule.state = workspace.PortStateError
-				rule.lastError = "remote server does not support port forwarding (update remote sunade)"
+				rule.lastError = "remote server does not support port forwarding (update remote dodo)"
 				rule.lastErrorAt = time.Now()
 			}
 			rule.mu.Unlock()

@@ -13,7 +13,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 type stubClientHandle struct {
@@ -105,10 +105,10 @@ func TestDaemonExitModalKeepAndQuit(t *testing.T) {
 		t.Fatal("expected dirty document")
 	}
 
-	// Ctrl+Q opens Exit SunADE modal with Keep in background selected by default.
+	// Ctrl+Q opens Exit Dodo modal with Keep in background selected by default.
 	a.confirmExit()
-	if modalKindOf(a.modal) != modalKindExitPrompt || a.modal.Title != "Exit SunADE" {
-		t.Fatalf("expected Exit SunADE modal, got %+v", a.modal)
+	if modalKindOf(a.modal) != modalKindExitPrompt || a.modal.Title != "Exit Dodo" {
+		t.Fatalf("expected Exit Dodo modal, got %+v", a.modal)
 	}
 	if len(a.modal.Items) != 3 || a.modal.Items[0].Label != "Keep in background" || a.modal.Selected != 0 {
 		t.Fatalf("unexpected exit modal items/selection: selected=%d items=%+v", a.modal.Selected, a.modal.Items)

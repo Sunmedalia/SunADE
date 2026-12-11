@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent/harness"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/agent/harness"
+	"dodo/internal/config"
 )
 
 type adeLaneIsolation uint8
@@ -169,7 +169,7 @@ func (a *App) newACPStateForAgent(agentID string) *acpState {
 		st.agentID, st.agentName, st.agentCfg = a.resolveInitialAgent()
 	case isNativeAgentID(agentID):
 		st.agentID = config.NativeAgentID
-		st.agentName = "SunADE Native"
+		st.agentName = "Dodo Native"
 	default:
 		agents := a.cfg.Agents
 		if len(agents) == 0 {
@@ -661,8 +661,8 @@ func (a *App) laneForACPState(st *acpState) *adeLane {
 func shortADEAgentLabel(name string) string {
 	name = strings.TrimSpace(name)
 	switch name {
-	case "", "SunADE Native", "SunBook Native":
-		return "Native"
+	case "", "Dodo Native", "dodo":
+		return "dodo"
 	case "Claude Code":
 		return "Claude"
 	default:

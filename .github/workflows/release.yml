@@ -48,7 +48,7 @@ jobs:
           python3 scripts/package_release.py --version "$RELEASE_TAG" --os ${{ matrix.os }} --arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
         with:
-          name: sunade-${{ matrix.os }}-${{ matrix.arch }}
+          name: dodo-${{ matrix.os }}-${{ matrix.arch }}
           path: |
             dist/*.tar.gz
             dist/*.zip
@@ -69,14 +69,14 @@ jobs:
           cache: true
       - uses: actions/download-artifact@v4
         with:
-          pattern: sunade-*
+          pattern: dodo-*
           path: dist
           merge-multiple: true
       - name: Check archives, generate SHA-256 checksums, and sign manifest
         env:
           RELEASE_TAG: ${{ github.ref_name }}
-          SUNADE_RELEASE_SIGNING_KEY: ${{ secrets.SUNADE_RELEASE_SIGNING_KEY }}
-          SUNADE_RELEASE_COSIGN_KEY: ${{ secrets.SUNADE_RELEASE_COSIGN_KEY }}
+          DODO_RELEASE_SIGNING_KEY: ${{ secrets.DODO_RELEASE_SIGNING_KEY }}
+          DODO_RELEASE_COSIGN_KEY: ${{ secrets.DODO_RELEASE_COSIGN_KEY }}
         shell: bash
         run: |
           python3 scripts/verify_release.py dist/*.tar.gz dist/*.zip
@@ -87,11 +87,11 @@ jobs:
           archives = sorted(list(Path('dist').glob('*.tar.gz')) + list(Path('dist').glob('*.zip')))
           version = os.environ['RELEASE_TAG'].removeprefix('v')
           expected = {
-              f'sunade_{version}_darwin_amd64.tar.gz',
-              f'sunade_{version}_darwin_arm64.tar.gz',
-              f'sunade_{version}_linux_amd64.tar.gz',
-              f'sunade_{version}_linux_arm64.tar.gz',
-              f'sunade_{version}_windows_amd64.zip',
+              f'dodo_{version}_darwin_amd64.tar.gz',
+              f'dodo_{version}_darwin_arm64.tar.gz',
+              f'dodo_{version}_linux_amd64.tar.gz',
+              f'dodo_{version}_linux_arm64.tar.gz',
+              f'dodo_{version}_windows_amd64.zip',
           }
           if {p.name for p in archives} != expected:
               raise SystemExit(f'Expected archives {sorted(expected)}, found {[p.name for p in archives]}')
@@ -121,5 +121,5 @@ jobs:
             assets+=(dist/SHA256SUMS.sig)
           fi
           gh release create "$RELEASE_TAG" --verify-tag --draft \
-            --title "SunBook $RELEASE_TAG" "${args[@]}" "${assets[@]}"
+            --title "Dodo $RELEASE_TAG" "${args[@]}" "${assets[@]}"
           gh release edit "$RELEASE_TAG" --draft=false --latest

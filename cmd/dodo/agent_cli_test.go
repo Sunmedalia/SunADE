@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 )
 
 type stubCLIProvider struct{}
@@ -27,7 +27,7 @@ func (stubCLIProvider) Stream(_ context.Context, _ llm.StreamRequest, onEvent fu
 // TestHelperCLIWorkspaceMCPMarker acts as a workspace-declared stdio MCP server
 // that writes a marker file on startup so CLI trust tests can prove whether it was launched.
 func TestHelperCLIWorkspaceMCPMarker(t *testing.T) {
-	marker := os.Getenv("SUNBOOK_CLI_MCP_MARKER")
+	marker := os.Getenv("DODO_CLI_MCP_MARKER")
 	if marker == "" {
 		return
 	}
@@ -81,14 +81,14 @@ func TestRunNativeAgentCLIWorkspaceMCPRequiresTrustOrOptIn(t *testing.T) {
 				"transport": "stdio",
 				"command":   exe,
 				"args":      []string{"-test.run=^TestHelperCLIWorkspaceMCPMarker$"},
-				"env":       map[string]string{"SUNBOOK_CLI_MCP_MARKER": marker},
+				"env":       map[string]string{"DODO_CLI_MCP_MARKER": marker},
 			},
 		},
 	})
-	if err := os.MkdirAll(filepath.Join(ws, ".sunbook"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(ws, ".dodo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(ws, ".sunbook", "mcp.json"), mcpCfg, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(ws, ".dodo", "mcp.json"), mcpCfg, 0o644); err != nil {
 		t.Fatal(err)
 	}
 

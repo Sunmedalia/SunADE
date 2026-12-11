@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
-	"sunade/internal/text"
+	"dodo/internal/acp"
+	"dodo/internal/text"
 )
 
 type boxGlyphs struct {
@@ -39,7 +39,7 @@ func (a *App) muxPaneFrameHeader(ws *muxWorkspace, p *muxPane, ascii bool) (icon
 	}
 	switch p.Kind {
 	case muxPaneAgent:
-		icon = "✦"
+		icon = "◆"
 		if ascii {
 			icon = "*"
 		}
@@ -53,39 +53,42 @@ func (a *App) muxPaneFrameHeader(ws *muxWorkspace, p *muxPane, ascii bool) (icon
 				}
 				switch {
 				case acpLanePendingPermCount(st) > 0:
-					status = fmt.Sprintf("⚠ PERM(%d)", acpLanePendingPermCount(st))
+					status = fmt.Sprintf("⚠ perm(%d)", acpLanePendingPermCount(st))
 					if ascii {
-						status = fmt.Sprintf("! PERM(%d)", acpLanePendingPermCount(st))
+						status = fmt.Sprintf("! perm(%d)", acpLanePendingPermCount(st))
 					}
 					statusColor = a.colors.warning
 				case st.turnActive || st.state.Busy():
-					status = acpSpinnerGlyph(st.animFrame, ascii) + " WORKING"
+					status = acpSpinnerGlyph(st.animFrame, ascii) + " thinking"
 					statusColor = a.accent.GetForeground()
 				case st.state == acp.StateError:
-					status = "✕ ERROR"
+					status = "✕ error"
 					if ascii {
-						status = "x ERROR"
+						status = "x error"
 					}
 					statusColor = a.colors.danger
 				case st.state == acp.StateReady:
-					status = "● READY"
+					status = "● ready"
 					if ascii {
-						status = "+ READY"
+						status = "+ ready"
 					}
 					statusColor = a.colors.success
 				case p.Lane.Unread:
-					status = "● NEW"
+					status = "● new"
 					if ascii {
-						status = "* NEW"
+						status = "* new"
 					}
 					statusColor = a.colors.info
 				}
 			}
 		} else {
-			title = "Agent"
+			title = "dodo"
 		}
 	case muxPaneTerminal:
-		icon = "$"
+		icon = "›"
+		if ascii {
+			icon = "$"
+		}
 		iconColor = a.colors.success
 		if p.TermPane != nil && p.TermPane.ActiveTerm != nil {
 			t := p.TermPane.ActiveTerm
@@ -94,20 +97,20 @@ func (a *App) muxPaneFrameHeader(ws *muxWorkspace, p *muxPane, ascii bool) (icon
 				title += fmt.Sprintf(" (%d)", len(p.TermPane.Terms))
 			}
 			if t.exited {
-				status = fmt.Sprintf("EXIT(%d)", t.exitCode)
+				status = fmt.Sprintf("exit(%d)", t.exitCode)
 				statusColor = a.colors.warning
 			} else if t.selectMode {
-				status = "SELECT"
+				status = "select"
 				statusColor = a.colors.info
 			} else if t.shortcutsDisabled {
-				status = "KEYS OFF"
+				status = "keys off"
 				statusColor = a.colors.warning
 			}
 		} else {
-			title = "Terminal"
+			title = "terminal"
 		}
 	case muxPaneCode:
-		icon = "◈"
+		icon = "◇"
 		if ascii {
 			icon = "#"
 		}
@@ -127,7 +130,7 @@ func (a *App) muxPaneFrameHeader(ws *muxWorkspace, p *muxPane, ascii bool) (icon
 				title += fmt.Sprintf(" [%d]", len(p.EditorPane.Tabs))
 			}
 		} else {
-			title = "Code"
+			title = "code"
 		}
 	case muxPaneReview:
 		icon = "Δ"
@@ -139,15 +142,15 @@ func (a *App) muxPaneFrameHeader(ws *muxWorkspace, p *muxPane, ascii bool) (icon
 		sum := a.reviewSummaryForUI(st)
 		title = "Review"
 		if sum.PendingFiles > 0 {
-			title = fmt.Sprintf("Review (%d files)", sum.PendingFiles)
+			title = fmt.Sprintf("Review (%d)", sum.PendingFiles)
 			status = fmt.Sprintf("+%d -%d", sum.Added, sum.Removed)
 			statusColor = a.colors.success
 		} else {
-			status = "CLEAN"
+			status = "clean"
 			statusColor = a.colors.muted
 		}
 		if st != nil && st.Editing {
-			status = "EDITING"
+			status = "editing"
 			statusColor = a.colors.warning
 		}
 	case muxPaneOverview:
@@ -156,12 +159,12 @@ func (a *App) muxPaneFrameHeader(ws *muxWorkspace, p *muxPane, ascii bool) (icon
 			icon = "@"
 		}
 		iconColor = a.colors.folder
-		title = "Mission Control"
+		title = "Overview"
 		if n := a.acpRunningLaneCount(); n > 0 {
-			status = fmt.Sprintf("%d RUNNING", n)
+			status = fmt.Sprintf("%d active", n)
 			statusColor = a.accent.GetForeground()
 		} else {
-			status = fmt.Sprintf("%d LANES", a.acpLaneCount())
+			status = fmt.Sprintf("%d lanes", a.acpLaneCount())
 			statusColor = a.colors.muted
 		}
 	}
@@ -179,30 +182,58 @@ func (a *App) drawMuxPaneFrame(ws *muxWorkspace, p *muxPane, focused bool) {
 	ascii := a.effectiveActivityIcons() == "ascii"
 
 	borderColor := a.colors.border
+	softBorderColor := a.colors.border
 	if focused {
 		borderColor = a.colors.borderFocus
 		if !borderColor.Valid() {
 			borderColor = a.accent.GetForeground()
 		}
+		// Directional warm editorial light: crisp terracotta on top & left rail,
+		// gently softened warm edge on right & bottom so the pane feels sculpted.
+		softBorderColor = mix(a.colors.border, borderColor, 48)
+		if !softBorderColor.Valid() {
+			softBorderColor = borderColor
+		}
 	}
 	bStyle := a.base.Foreground(borderColor)
+	softStyle := a.base.Foreground(softBorderColor)
 
 	// Corners
 	a.put(r.X, r.Y, 1, g.tl, bStyle)
-	a.put(r.X+r.W-1, r.Y, 1, g.tr, bStyle)
+	a.put(r.X+r.W-1, r.Y, 1, g.tr, softStyle)
 	a.put(r.X, r.Y+r.H-1, 1, g.bl, bStyle)
-	a.put(r.X+r.W-1, r.Y+r.H-1, 1, g.br, bStyle)
+	a.put(r.X+r.W-1, r.Y+r.H-1, 1, g.br, softStyle)
 
 	// Top & bottom horizontal borders
 	if r.W > 2 {
 		line := strings.Repeat(g.h, r.W-2)
 		a.put(r.X+1, r.Y, r.W-2, line, bStyle)
-		a.put(r.X+1, r.Y+r.H-1, r.W-2, line, bStyle)
+		a.put(r.X+1, r.Y+r.H-1, r.W-2, line, softStyle)
 	}
-	// Left & right vertical borders
+	// Left & right vertical borders: signature terracotta focus rail (┃) on active pane.
+	leftGlyph := g.v
+	leftStyle := bStyle
+	if focused && !ascii {
+		leftGlyph = "┃"
+		leftStyle = bStyle.Bold(true)
+	}
 	for y := r.Y + 1; y < r.Y+r.H-1; y++ {
-		a.put(r.X, y, 1, g.v, bStyle)
-		a.put(r.X+r.W-1, y, 1, g.v, bStyle)
+		a.put(r.X, y, 1, leftGlyph, leftStyle)
+		a.put(r.X+r.W-1, y, 1, g.v, softStyle)
+	}
+
+	// Subtle bottom-right pane ID tag (%N) on multi-pane workspaces for instant dodo mux targeting.
+	if ws != nil && len(ws.leaves()) > 1 && p.ID > 0 && r.W >= 18 {
+		idTag := fmt.Sprintf(" %%%d ", p.ID)
+		idW := text.Width(idTag, 4)
+		idX := r.X + r.W - 2 - idW
+		if idX > r.X+2 {
+			idSt := a.base.Foreground(a.colors.disabled)
+			if focused {
+				idSt = a.base.Foreground(a.colors.muted)
+			}
+			a.put(idX, r.Y+r.H-1, idW, idTag, idSt)
+		}
 	}
 
 	// Right-aligned inline border controls: [⤢] [×]
@@ -275,18 +306,23 @@ func (a *App) drawMuxPaneFrame(ws *muxWorkspace, p *muxPane, focused bool) {
 		return
 	}
 	fittedTitle := fitLabel(title, titleAvail)
-	titleStyle := a.base.Foreground(a.colors.muted)
+	pillBG := a.base.GetBackground()
 	if focused {
-		titleStyle = a.base.Bold(true)
+		pillBG = a.colors.raised
+	}
+	pillBase := a.base.Background(pillBG)
+	titleStyle := pillBase.Foreground(a.colors.muted)
+	if focused {
+		titleStyle = pillBase.Foreground(a.base.GetForeground()).Bold(true)
 	}
 	// Leading space + icon
 	if icon != "" {
-		a.put(tx, r.Y, 1, " ", a.base)
-		a.put(tx+1, r.Y, text.Width(icon, 4), icon, a.base.Foreground(iconColor).Bold(focused))
-		a.put(tx+1+text.Width(icon, 4), r.Y, 1, " ", a.base)
+		a.put(tx, r.Y, 1, " ", pillBase)
+		a.put(tx+1, r.Y, text.Width(icon, 4), icon, pillBase.Foreground(iconColor).Bold(focused))
+		a.put(tx+1+text.Width(icon, 4), r.Y, 1, " ", pillBase)
 		tx += prefixW
 	} else {
-		a.put(tx, r.Y, 1, " ", a.base)
+		a.put(tx, r.Y, 1, " ", pillBase)
 		tx++
 	}
 	tw := text.Width(fittedTitle, 4)
@@ -294,14 +330,14 @@ func (a *App) drawMuxPaneFrame(ws *muxWorkspace, p *muxPane, focused bool) {
 	tx += tw
 	if status != "" {
 		sep := " · "
-		a.put(tx, r.Y, 3, sep, a.base.Foreground(a.colors.border))
+		a.put(tx, r.Y, 3, sep, pillBase.Foreground(a.colors.border))
 		tx += 3
 		sw := text.Width(status, 4)
-		a.put(tx, r.Y, sw, status, a.base.Foreground(statusColor).Bold(focused))
+		a.put(tx, r.Y, sw, status, pillBase.Foreground(statusColor).Bold(focused))
 		tx += sw
 	}
 	if tx < rightX {
-		a.put(tx, r.Y, 1, " ", a.base)
+		a.put(tx, r.Y, 1, " ", pillBase)
 	}
 }
 

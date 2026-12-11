@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/agent"
-	"sunade/internal/config"
+	"dodo/internal/agent"
+	"dodo/internal/config"
 )
 
 // HookDecision represents the structured outcome returned by a lifecycle hook.

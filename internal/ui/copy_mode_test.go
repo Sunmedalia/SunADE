@@ -10,9 +10,9 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	gitservice "sunade/internal/git"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
+	"dodo/internal/text"
 )
 
 func dragMouse(a *App, x1, y1, x2, y2 int) {

@@ -12,7 +12,7 @@ func TestNativeAgentConfigDefaultsAndMerge(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
 	raw := `{
-  "defaultAgent": "sunbook-native",
+  "defaultAgent": "dodo-native",
   "nativeAgent": {
     "defaultProvider": "anthropic",
     "defaultModel": "claude-opus-4-6",
@@ -135,10 +135,10 @@ func TestNativeAgentConfigValidationRejectsInsecureAndInvalid(t *testing.T) {
 }
 
 func TestResolveProviderAPIKeyFallbackToEnv(t *testing.T) {
-	t.Setenv("TEST_SUNBOOK_LLM_KEY", "env-key-42")
-	p := LLMProviderConfig{Kind: "openai-chat", APIKeyEnv: "TEST_SUNBOOK_LLM_KEY"}
+	t.Setenv("TEST_DODO_LLM_KEY", "env-key-42")
+	p := LLMProviderConfig{Kind: "openai-chat", APIKeyEnv: "TEST_DODO_LLM_KEY"}
 	key, src := ResolveProviderAPIKey("custom", p, nil)
-	if key != "env-key-42" || src != "env:TEST_SUNBOOK_LLM_KEY" {
+	if key != "env-key-42" || src != "env:TEST_DODO_LLM_KEY" {
 		t.Fatalf("got (%q, %q)", key, src)
 	}
 	// Secrets sidecar takes precedence over env.
@@ -151,7 +151,7 @@ func TestResolveProviderAPIKeyFallbackToEnv(t *testing.T) {
 func TestLoadSurvivesCorruptAgentSecrets(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"defaultAgent":"sunbook-native"}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"defaultAgent":"dodo-native"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(AgentSecretsPath(cfgPath), []byte("{not json"), 0o600); err != nil {
@@ -237,7 +237,7 @@ func TestAgentMCPSecretsWorkspaceMCPAndUIConfig(t *testing.T) {
 	// Binding a separate secret for workspace A must not leak into workspace B with the same relative command.
 	wsAStdio := DiscoveredMCPServer{
 		ID:           "localdb",
-		Source:       "workspace:.sunbook/mcp.json",
+		Source:       "workspace:.dodo/mcp.json",
 		BindingScope: "/tmp/ws-a",
 		Config:       MCPServerConfig{Command: "node", Args: []string{"./server.js"}},
 	}
@@ -288,7 +288,7 @@ func TestAgentMCPSecretsWorkspaceMCPAndUIConfig(t *testing.T) {
 		t.Fatalf("expected thinkingDisplay validation error, got %v", err)
 	}
 
-	// Workspace .mcp.json and .sunbook/mcp.json merge precedence + validation.
+	// Workspace .mcp.json and .dodo/mcp.json merge precedence + validation.
 	ws1, err := ParseMCPConfigFile([]byte(`{
   "mcpServers": {
     "fs": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]},
@@ -302,7 +302,7 @@ func TestAgentMCPSecretsWorkspaceMCPAndUIConfig(t *testing.T) {
   "mcpServers": {
     "fs": {"command": "mcp-fs-override"}
   }
-}`), "workspace:.sunbook/mcp.json")
+}`), "workspace:.dodo/mcp.json")
 	if err != nil {
 		t.Fatalf("ParseMCPConfigFile ws2: %v", err)
 	}
@@ -317,8 +317,8 @@ func TestAgentMCPSecretsWorkspaceMCPAndUIConfig(t *testing.T) {
 	for _, m := range merged {
 		byID[m.ID] = m
 	}
-	if byID["fs"].Config.Command != "mcp-fs-override" || byID["fs"].Source != "workspace:.sunbook/mcp.json" {
-		t.Fatalf("expected .sunbook/mcp.json override, got %+v", byID["fs"])
+	if byID["fs"].Config.Command != "mcp-fs-override" || byID["fs"].Source != "workspace:.dodo/mcp.json" {
+		t.Fatalf("expected .dodo/mcp.json override, got %+v", byID["fs"])
 	}
 	if byID["bad"].Error == "" || !strings.Contains(byID["bad"].Error, "HTTPS") {
 		t.Fatalf("expected insecure remote http MCP flagged with error, got %+v", byID["bad"])

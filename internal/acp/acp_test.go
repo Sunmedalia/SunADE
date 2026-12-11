@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 type pipeConn struct {
@@ -544,17 +544,17 @@ func TestApprovalMemoryAndPermissionQueue(t *testing.T) {
 
 // Helper subprocess test verifying real OS process start, stderr TailBuffer, and clean teardown.
 func TestHelperACPProcess(t *testing.T) {
-	if os.Getenv("SUNBOOK_TEST_ACP_HELPER") != "1" {
+	if os.Getenv("DODO_TEST_ACP_HELPER") != "1" {
 		return
 	}
 	_, _ = os.Stderr.WriteString("helper stderr boot\n")
-	if pidFile := os.Getenv("SUNBOOK_TEST_ACP_GRANDCHILD_PID_FILE"); pidFile != "" && runtime.GOOS != "windows" {
+	if pidFile := os.Getenv("DODO_TEST_ACP_GRANDCHILD_PID_FILE"); pidFile != "" && runtime.GOOS != "windows" {
 		child := exec.Command("sleep", "30")
 		if err := child.Start(); err == nil {
 			_ = os.WriteFile(pidFile, []byte(strconv.Itoa(child.Process.Pid)), 0644)
 		}
 	}
-	if os.Getenv("SUNBOOK_TEST_ACP_CRASH") == "1" {
+	if os.Getenv("DODO_TEST_ACP_CRASH") == "1" {
 		rw := &pipeConn{r: os.Stdin, w: os.Stdout}
 		agent := &mockAgentHandler{}
 		conn := jsonrpc2.NewConn(
@@ -596,8 +596,8 @@ func TestStartLocalSubprocessLifecycleAndGrandchildCleanup(t *testing.T) {
 		Command: exe,
 		Args:    []string{"-test.run=^TestHelperACPProcess$"},
 		Env: map[string]string{
-			"SUNBOOK_TEST_ACP_HELPER":              "1",
-			"SUNBOOK_TEST_ACP_GRANDCHILD_PID_FILE": pidFile,
+			"DODO_TEST_ACP_HELPER":              "1",
+			"DODO_TEST_ACP_GRANDCHILD_PID_FILE": pidFile,
 		},
 		Root: t.TempDir(),
 	}, &recordingHost{})
@@ -656,8 +656,8 @@ func TestSubprocessCrashTriggersOnProcessExit(t *testing.T) {
 		Command: exe,
 		Args:    []string{"-test.run=^TestHelperACPProcess$"},
 		Env: map[string]string{
-			"SUNBOOK_TEST_ACP_HELPER": "1",
-			"SUNBOOK_TEST_ACP_CRASH":  "1",
+			"DODO_TEST_ACP_HELPER": "1",
+			"DODO_TEST_ACP_CRASH":  "1",
 		},
 		Root: t.TempDir(),
 	}, exitHost)

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/daemon"
+	"dodo/internal/daemon"
 )
 
 func startMuxControlTestApp(t *testing.T) *App {
@@ -22,7 +22,7 @@ func startMuxControlTestApp(t *testing.T) *App {
 	a.cfg.ShellArgs = nil
 	a.daemon = &DaemonHost{
 		SelfID:     "testd001",
-		SocketPath: "/tmp/sunade-testd001.sock",
+		SocketPath: "/tmp/dodo-testd001.sock",
 	}
 	a.ade = nil
 	a.mux = nil
@@ -174,16 +174,16 @@ func TestMuxControlTerminalSendCaptureWaitExecAndEnvInjection(t *testing.T) {
 	}
 	paneTarget := fmt.Sprintf("%%%d", splitResp.Pane.PaneID)
 
-	// 2. Verify injected SUNADE_* env vars via mux.exec!
+	// 2. Verify injected DODO_* env vars via mux.exec!
 	execEnv, err := invokeMuxControl[daemon.MuxExecRequest, daemon.MuxExecResponse](t, a, ctx, daemon.ActionMuxExec, daemon.MuxExecRequest{
 		Target:    paneTarget,
-		Command:   `printf '%s|%s|%s|%s' "$SUNADE_DAEMON_ID" "$SUNADE_DAEMON_SOCK" "$SUNADE_WORKSPACE_ID" "$SUNADE_PANE_ID"`,
+		Command:   `printf '%s|%s|%s|%s' "$DODO_DAEMON_ID" "$DODO_DAEMON_SOCK" "$DODO_WORKSPACE_ID" "$DODO_PANE_ID"`,
 		TimeoutMs: 8000,
 	})
 	if err != nil {
 		t.Fatalf("mux.exec env check failed: %v", err)
 	}
-	wantEnv := fmt.Sprintf("testd001|/tmp/sunade-testd001.sock|%d|%%%d", splitResp.Pane.WorkspaceID, splitResp.Pane.PaneID)
+	wantEnv := fmt.Sprintf("testd001|/tmp/dodo-testd001.sock|%d|%%%d", splitResp.Pane.WorkspaceID, splitResp.Pane.PaneID)
 	if execEnv.ExitCode != 0 || !strings.Contains(execEnv.Output, wantEnv) {
 		t.Fatalf("unexpected injected env: rc=%d out=%q want substring %q", execEnv.ExitCode, execEnv.Output, wantEnv)
 	}
@@ -277,7 +277,7 @@ func TestMuxControlAgentPaneCapture(t *testing.T) {
 		b1 := &acpTranscriptBlock{Kind: acpBlockUser}
 		b1.Text.WriteString("explain mux")
 		b2 := &acpTranscriptBlock{Kind: acpBlockAssistant}
-		b2.Text.WriteString("SunADE uses a unified BSP split tree.")
+		b2.Text.WriteString("Dodo uses a unified BSP split tree.")
 		ap.Lane.ACP.blocks = append(ap.Lane.ACP.blocks, b1, b2)
 		return nil
 	})

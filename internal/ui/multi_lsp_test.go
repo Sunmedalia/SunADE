@@ -13,11 +13,11 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 )
 
 func (a *App) bindTestLSP(d *editor.Document, serverKey string, c *lsp.Client) {

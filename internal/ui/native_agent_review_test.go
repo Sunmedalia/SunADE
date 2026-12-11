@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 )
 
 // startTestNativeSession starts a Native Agent session backed by a mock
@@ -28,7 +28,7 @@ func startTestNativeSession(t *testing.T, a *App) *int {
 		*builds++
 		return &uiMockProvider{}, nil
 	}
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 	if a.acp == nil || a.acp.nativeSession == nil || a.acp.state != acp.StateReady {
 		t.Fatalf("expected native session ready, got %+v", a.acp)
 	}
@@ -167,9 +167,9 @@ func TestNativeSessionRebuiltWhenStale(t *testing.T) {
 func TestScrubbedSecretEnvBlanksProviderKeys(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-leak")
 	t.Setenv("MY_GATEWAY_KEY", "gw-should-not-leak")
-	t.Setenv("SUNBOOK_HARMLESS_VAR", "keep")
+	t.Setenv("DODO_HARMLESS_VAR", "keep")
 	env := strings.Join(scrubbedSecretEnv([]string{"MY_GATEWAY_KEY"}), "\n")
-	if !strings.Contains(env, "MY_GATEWAY_KEY=") || strings.Contains(env, "leak") || strings.Contains(env, "SUNBOOK_HARMLESS_VAR") {
+	if !strings.Contains(env, "MY_GATEWAY_KEY=") || strings.Contains(env, "leak") || strings.Contains(env, "DODO_HARMLESS_VAR") {
 		t.Fatalf("unexpected scrub list:\n%s", env)
 	}
 }

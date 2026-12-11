@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	gitservice "sunade/internal/git"
-	"sunade/internal/text"
+	gitservice "dodo/internal/git"
+	"dodo/internal/text"
 )
 
 func gitGroup(f gitservice.File, staged bool) string {

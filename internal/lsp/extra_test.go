@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 func TestParseHoverFormats(t *testing.T) {
@@ -222,7 +222,7 @@ func (extraFakeServer) Handle(ctx context.Context, c *jsonrpc2.Conn, r *jsonrpc2
 }
 
 func TestExtraLSPHelper(t *testing.T) {
-	if os.Getenv("SUNBOOK_LSP_EXTRA_HELPER") != "1" {
+	if os.Getenv("DODO_LSP_EXTRA_HELPER") != "1" {
 		return
 	}
 	ctx := context.Background()
@@ -232,7 +232,7 @@ func TestExtraLSPHelper(t *testing.T) {
 }
 
 func TestClientSignatureHelpAndWorkspaceSymbols(t *testing.T) {
-	t.Setenv("SUNBOOK_LSP_EXTRA_HELPER", "1")
+	t.Setenv("DODO_LSP_EXTRA_HELPER", "1")
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

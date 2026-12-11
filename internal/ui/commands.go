@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/clipboard"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/text"
+	"dodo/internal/clipboard"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/text"
 )
 
 func (a *App) registerCommands() {
@@ -38,7 +38,7 @@ func (a *App) registerCommands() {
 		{"explorer.move", "Explorer: Move / Copy Selected…", "", a.moveOrCopyExplorerSelected},
 		{"explorer.delete", "Explorer: Delete Selected File…", "", a.deleteExplorerFile},
 		{"file.reload", "File: Reload from Disk", "", a.reload},
-		{"app.quit", "Quit SunADE", "ctrl+q", a.confirmExit},
+		{"app.quit", "Quit Dodo", "ctrl+q", a.confirmExit},
 		{"session.detach", "Session: Detach to Background", "", a.detachToBackground},
 		{"session.quitCompletely", "Session: Quit Completely (Stop Daemon)", "", a.confirmQuitDocuments},
 		{"session.daemons", "Session: Manage Background Daemons…", "", a.manageBackgroundDaemons},
@@ -62,7 +62,7 @@ func (a *App) registerCommands() {
 		{"view.fileIcons", "Preferences: File Icon Theme…", "", a.chooseFileIcons},
 		{"view.actionIcons", "Preferences: Button & Sidebar Icons…", "", a.chooseActionIcons},
 		{"app.doctor", "Help: Dependency Check", "", a.showDoctor},
-		{"app.checkUpdate", "SunADE: Check for Updates…", "", a.openAppUpdater},
+		{"app.checkUpdate", "Dodo: Check for Updates…", "", a.openAppUpdater},
 		{"edit.undo", "Edit: Undo", "ctrl+z", func() {
 			if a.requireEditorWritable() {
 				return
@@ -180,7 +180,7 @@ func (a *App) registerCommands() {
 			}
 		}},
 		{"terminal.scrollToBottom", "Terminal: Scroll to Bottom", "", a.scrollTerminalToBottom},
-		{"terminal.toggleShortcuts", "Terminal: Toggle SunADE Shortcuts", "", a.toggleTerminalShortcuts},
+		{"terminal.toggleShortcuts", "Terminal: Toggle Dodo Shortcuts", "", a.toggleTerminalShortcuts},
 		{"terminal.switch", "Terminal: Switch Session…", "", a.chooseTerminal},
 		{"terminal.next", "Terminal: Next Session", "", func() { a.nextTerminal(1) }},
 		{"terminal.previous", "Terminal: Previous Session", "", func() { a.nextTerminal(-1) }},
@@ -608,7 +608,7 @@ Alt+M                    Toggle Content Copy Mode (bounded select & copy inside 
 Alt+C / n (Copy Mode)    Open Native Copy Sheet (borderless full-screen view with mouse off for browser select; Esc/Enter done, b back, w wrap)
 Alt+Shift+M              Toggle global mouse capture (off = host terminal selects/copies; fallback without OSC 52)
 Find / Alt+Click         Search scrollback output / open file:line:col in editor
-Keys / Keys Off          Disable SunADE shortcuts in terminal so agent/shell keys pass through
+Keys / Keys Off          Disable Dodo shortcuts in terminal so agent/shell keys pass through
 Enter / R (exited)       Restart exited shell in-place; Kill closes session
 Hide                     Hide terminal while keeping shell running
 Kill                     Close current session; switch to another if available
@@ -621,12 +621,12 @@ Esc                      Close a dialog
 
 BACKGROUND DAEMON
 Ctrl+Q                   Choose Keep in background, Quit completely, or Cancel
-Re-run sunade            Reattaches to project daemon; subfolders reveal in Explorer
+Re-run dodo            Reattaches to project daemon; subfolders reveal in Explorer
 --list-daemons           List running background project daemons
 --kill-daemon [dir]      Stop daemon (refuses unsaved edits; add --force to discard)
 
 ONLINE UPDATE
-Settings / F1            SunADE: Check for Updates… (syncs GitHub Releases)
+Settings / F1            Dodo: Check for Updates… (syncs GitHub Releases)
 Ctrl+D / Ctrl+G / Ctrl+R Update / toggle gh-proxy (auto fallback) / refresh
 --check-update           Check latest GitHub Release from CLI (--gh-proxy optional)
 --update                 Download, verify SHA-256, and atomically update (--stop-daemons optional)

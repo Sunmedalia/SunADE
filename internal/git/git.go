@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"sunade/internal/toolpath"
+	"dodo/internal/toolpath"
 )
 
 type File struct{ Path, OldPath, Index, Worktree string }

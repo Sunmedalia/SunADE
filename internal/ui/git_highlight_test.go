@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-	gitservice "sunade/internal/git"
-	"sunade/internal/text"
+	gitservice "dodo/internal/git"
+	"dodo/internal/text"
 )
 
 func comparisonToken(t *testing.T, a *App, pane int, line, token string) (string, tcell.Style) {

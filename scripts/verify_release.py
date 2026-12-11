@@ -48,8 +48,8 @@ def _verify_pe_binary(path: Path, data: bytes, expected_arch: str | None = None)
                 rsrc_data = data[raw_ptr : raw_ptr + raw_size]
             break
     if not rsrc_data:
-        raise ValueError(f"{path}: sunade.exe is missing embedded .rsrc version metadata section")
-    for marker in ("VS_VERSION_INFO", "SunADE", "sunade.exe"):
+        raise ValueError(f"{path}: dodo.exe is missing embedded .rsrc version metadata section")
+    for marker in ("VS_VERSION_INFO", "Dodo", "dodo.exe"):
         if marker.encode("utf-16le") + b"\x00\x00" not in rsrc_data:
             raise ValueError(f"{path}: embedded PE VersionInfo missing {marker!r}")
 
@@ -57,12 +57,12 @@ def _verify_pe_binary(path: Path, data: bytes, expected_arch: str | None = None)
 def _verify_zip(path: Path, expected_arch: str | None = None) -> None:
     with zipfile.ZipFile(path, "r") as bundle:
         infos = bundle.infolist()
-        if len(infos) != 1 or infos[0].filename != "sunade.exe":
-            raise ValueError(f"{path}: expected only a root-level sunade.exe binary")
+        if len(infos) != 1 or infos[0].filename != "dodo.exe":
+            raise ValueError(f"{path}: expected only a root-level dodo.exe binary")
         info = infos[0]
         unix_type = (info.external_attr >> 16) & 0o170000
         if info.is_dir() or (unix_type not in (0, 0o100000)) or info.file_size < 64:
-            raise ValueError(f"{path}: sunade.exe must be a regular executable file")
+            raise ValueError(f"{path}: dodo.exe must be a regular executable file")
         data = bundle.read(info)
         _verify_pe_binary(path, data, expected_arch=expected_arch)
 
@@ -70,11 +70,11 @@ def _verify_zip(path: Path, expected_arch: str | None = None) -> None:
 def _verify_targz(path: Path) -> None:
     with tarfile.open(path, "r:gz") as bundle:
         members = bundle.getmembers()
-        if len(members) != 1 or members[0].name != "sunade":
-            raise ValueError(f"{path}: expected only a root-level sunade binary")
+        if len(members) != 1 or members[0].name != "dodo":
+            raise ValueError(f"{path}: expected only a root-level dodo binary")
         member = members[0]
         if not member.isfile() or member.mode != 0o755 or member.size < 4:
-            raise ValueError(f"{path}: sunade must be a regular executable (0755)")
+            raise ValueError(f"{path}: dodo must be a regular executable (0755)")
         with bundle.extractfile(member) as binary:
             if binary.read(4) not in (b"\x7fELF", b"\xcf\xfa\xed\xfe"):
                 raise ValueError(f"{path}: expected an ELF or Mach-O binary")

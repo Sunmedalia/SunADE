@@ -7,9 +7,9 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/text"
 )
 
 func TestFindLiveFloatingBarNavigationAndRepeat(t *testing.T) {

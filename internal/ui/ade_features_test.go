@@ -12,10 +12,10 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
-	gitservice "sunade/internal/git"
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
 )
 
 func waitForUIUpdate(t *testing.T, a *App, timeout time.Duration, done func() bool) {
@@ -39,10 +39,10 @@ func runGitCmdForTest(t *testing.T, dir string, args ...string) string {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
-		"GIT_AUTHOR_NAME=SunBook Test",
-		"GIT_AUTHOR_EMAIL=test@sunbook.local",
-		"GIT_COMMITTER_NAME=SunBook Test",
-		"GIT_COMMITTER_EMAIL=test@sunbook.local",
+		"GIT_AUTHOR_NAME=Dodo Test",
+		"GIT_AUTHOR_EMAIL=test@dodo.local",
+		"GIT_COMMITTER_NAME=Dodo Test",
+		"GIT_COMMITTER_EMAIL=test@dodo.local",
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -75,7 +75,7 @@ func TestADESessionsSidebarActivityBarFilterSwitchSplitAndTinyRectReset(t *testi
 	configureMockNativeProvider(t, a, func(string) llm.Provider {
 		return &adeStreamingMockProvider{reply: "ok"}
 	})
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 
 	// Seed a real saved Native Agent session in the isolated temp config dir.
 	wsKey, sessDir, _ := a.agentHistoryPaths()
@@ -225,7 +225,7 @@ func TestADEWorktreeLaneLifecycleDirtyGuardAndMerge(t *testing.T) {
 	configureMockNativeProvider(t, a, func(string) llm.Provider {
 		return &adeStreamingMockProvider{reply: "worktree ok"}
 	})
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 
 	// 1. Create an isolated Worktree lane asynchronously.
 	var (
@@ -394,7 +394,7 @@ func TestADEBroadcastModalSubsetFanOutAndSplitLayout(t *testing.T) {
 	})
 
 	a.enterADEMode()
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 	lane1 := a.activeADELane()
 
 	// With only 1 lane, openADEBroadcastModal should offer creating a 2nd lane.

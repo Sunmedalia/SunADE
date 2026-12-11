@@ -9,10 +9,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 )
 
 // Regression tests for PR #57 review findings.

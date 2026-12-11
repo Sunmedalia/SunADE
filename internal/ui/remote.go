@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
-	"sunade/internal/config"
-	"sunade/internal/remote/askpass"
-	"sunade/internal/remote/sshcfg"
-	"sunade/internal/remote/sshclient"
-	"sunade/internal/workspace"
+	"dodo/internal/acp"
+	"dodo/internal/config"
+	"dodo/internal/remote/askpass"
+	"dodo/internal/remote/sshcfg"
+	"dodo/internal/remote/sshclient"
+	"dodo/internal/workspace"
 )
 
 // BuildInfo carries version and server compatibility identifiers injected from main.
@@ -81,7 +81,7 @@ func (a *App) ensureRemote() *remoteUIState {
 }
 
 // NewRemote constructs an App targeting an SSH destination (e.g. from CLI
-// `sunbook --remote ssh://host/path`). Connection begins automatically once
+// `dodo --remote ssh://host/path`). Connection begins automatically once
 // App.Run() starts so progress and interactive SSH_ASKPASS prompts render in TUI.
 func NewRemote(screen tcell.Screen, cfg config.Config, target sshcfg.Target) (*App, error) {
 	app, err := New(screen, cfg, "")
@@ -263,7 +263,7 @@ func (a *App) remoteMenu() {
 	items = append(items,
 		item{Label: "Show Connection Log", Detail: fmt.Sprintf("%s/%s · PID %d", t.OS, t.Arch, t.ServerPID), Action: a.remoteShowLog},
 		item{Label: "Remote-SSH Settings…", Detail: "Server download: " + a.cfg.SSH.ServerDownload, Action: a.remoteSettingsMenu},
-		item{Label: "Kill Remote Server on " + t.Authority() + "…", Detail: "Stop ~/.sunade-server daemon", Action: func() { a.confirmKillRemoteServer(sshcfg.Target{Host: t.Host, User: t.User, Port: t.Port}) }},
+		item{Label: "Kill Remote Server on " + t.Authority() + "…", Detail: "Stop ~/.dodo-server daemon", Action: func() { a.confirmKillRemoteServer(sshcfg.Target{Host: t.Host, User: t.User, Port: t.Port}) }},
 		item{Label: "Close Remote Connection", Detail: "Return to local workspace (" + filepath.Base(a.localRoot) + ")", Action: a.disconnectRemote},
 	)
 	a.setModal(&modal{
@@ -327,7 +327,7 @@ func (a *App) chooseRemoteDownloadStrategy() {
 		{"auto", "Auto (Recommended)", "Remote download → fallback to local download / binary upload"},
 		{"local", "Local Upload Only", "Always prepare server binary locally and upload over SSH"},
 		{"remote", "Remote Download Only", "Download from GitHub Releases directly on remote host"},
-		{"off", "Off (Pre-installed Only)", "Require ~/.sunade-server binary to already exist on remote"},
+		{"off", "Off (Pre-installed Only)", "Require ~/.dodo-server binary to already exist on remote"},
 	}
 	items := make([]item, 0, len(modes))
 	for _, m := range modes {
@@ -811,19 +811,19 @@ func (a *App) remoteKillServerPrompt() {
 		return
 	}
 	a.setModal(&modal{
-		Title:        "Kill Remote SunADE Server",
+		Title:        "Kill Remote Dodo Server",
 		InputEnabled: true,
 		Filter:       true,
 		AutoHeight:   true,
 		Items:        items,
-		Hint:         "Choose a host to stop its remote sunade-server daemon",
+		Hint:         "Choose a host to stop its remote dodo-server daemon",
 	})
 }
 
 func (a *App) confirmKillRemoteServer(target sshcfg.Target) {
-	a.choose("Kill SunADE server on "+target.Display()+"?", []item{
+	a.choose("Kill Dodo server on "+target.Display()+"?", []item{
 		{Label: "Kill Remote Server", Detail: "Stops daemon and active remote terminals on host", Action: func() {
-			a.notify("Stopping remote SunADE server on " + target.Display() + "…")
+			a.notify("Stopping remote Dodo server on " + target.Display() + "…")
 			opts := sshclient.ConnectOptions{
 				Target:        target,
 				Config:        a.cfg,
@@ -840,7 +840,7 @@ func (a *App) confirmKillRemoteServer(target sshcfg.Target) {
 						a.showError(err)
 						return
 					}
-					a.notify("Stopped remote SunADE server on " + target.Display())
+					a.notify("Stopped remote Dodo server on " + target.Display())
 				})
 			}()
 		}},

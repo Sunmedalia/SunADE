@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sunade/internal/terminal"
-	"sunade/internal/toolmgr"
-	"sunade/internal/toolpath"
+	"dodo/internal/terminal"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
 )
 
 func ValidFileIconMode(mode string) bool {
@@ -161,9 +161,9 @@ func ExpandServerTemplates(root string, s Server, cacheBaseDir string) (Server, 
 		base := cacheBaseDir
 		if base == "" {
 			if ucd, err := os.UserCacheDir(); err == nil && ucd != "" {
-				base = filepath.Join(ucd, "SunADE", "lsp")
+				base = filepath.Join(ucd, "dodo", "lsp")
 			} else {
-				base = filepath.Join(os.TempDir(), "sunade-lsp-cache")
+				base = filepath.Join(os.TempDir(), "dodo-lsp-cache")
 			}
 		}
 		key := sanitizeCacheKey(s.CacheKey)
@@ -285,7 +285,7 @@ func Path() string {
 	if err != nil {
 		dir = "."
 	}
-	return filepath.Join(dir, "SunADE", "config.json")
+	return filepath.Join(dir, "dodo", "config.json")
 }
 func Load(path string) (Config, error) {
 	c := Default()
@@ -718,7 +718,7 @@ func ValidateToolOverridePath(toolID, raw string) error {
 
 // ValidateRemoteToolOverridePath validates a tool override path targeting a
 // remote SSH host, accepting POSIX absolute paths (such as /usr/local/bin/rg)
-// even when SunBook runs on Windows.
+// even when Dodo runs on Windows.
 func ValidateRemoteToolOverridePath(toolID, raw string) error {
 	return validateToolOverridePath(toolID, raw, true)
 }
@@ -795,7 +795,7 @@ func DoctorWithOptions(c Config, opts DoctorOptions) string {
 	if r == nil {
 		r = toolpath.NewResolver(c.ToolResolverConfig(opts.HostAlias, false))
 	}
-	out := "SunADE dependency check\n\n"
+	out := "Dodo dependency check\n\n"
 	serverOrder := []string{"go", "python", "typescript"}
 	seenServers := map[string]bool{"go": true, "python": true, "typescript": true}
 	for _, key := range sortedMapKeys(c.Servers) {
@@ -928,7 +928,7 @@ func DoctorWithOptions(c Config, opts DoctorOptions) string {
 		out += fmt.Sprintf("  File icons:     %s (effective: %s)\n", c.FileIcons, effFiles)
 		out += fmt.Sprintf("  Button icons:   %s (effective: %s)\n", c.ActivityIcons, effButtons)
 	}
-	out += "  Override:       SUNADE_ICONS=nerd|expressive|unicode|classic|ascii (takes precedence over config)\n"
+	out += "  Override:       DODO_ICONS=nerd|expressive|unicode|classic|ascii (takes precedence over config)\n"
 	mouseState := "on"
 	if !c.MouseCapture {
 		mouseState = "off (native terminal select & copy)"

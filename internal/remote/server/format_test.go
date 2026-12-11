@@ -8,21 +8,21 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/remote/protocol"
-	"sunade/internal/workspace"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/workspace"
 )
 
 func TestServerFormatHelperProcess(t *testing.T) {
-	mode := os.Getenv("SUNBOOK_SRV_FMT_HELPER")
+	mode := os.Getenv("DODO_SRV_FMT_HELPER")
 	if mode == "" {
 		return
 	}
 	if mode == "sleep_mark" {
-		if started := os.Getenv("SUNBOOK_SRV_FMT_STARTED"); started != "" {
+		if started := os.Getenv("DODO_SRV_FMT_STARTED"); started != "" {
 			_ = os.WriteFile(started, []byte("started"), 0o644)
 		}
 		time.Sleep(10 * time.Second)
-		if finished := os.Getenv("SUNBOOK_SRV_FMT_FINISHED"); finished != "" {
+		if finished := os.Getenv("DODO_SRV_FMT_FINISHED"); finished != "" {
 			_ = os.WriteFile(finished, []byte("finished"), 0o644)
 		}
 		os.Exit(0)
@@ -61,7 +61,7 @@ func TestServerFormatExternalCancelTerminatesSubprocessAndEarlyCancelRace(t *tes
 				Content:    "x = 1\n",
 				Command:    exe,
 				Args:       []string{"-test.run=^TestServerFormatHelperProcess$"},
-				Env:        map[string]string{"SUNBOOK_SRV_FMT_HELPER": "sleep_mark", "SUNBOOK_SRV_FMT_STARTED": startedFile, "SUNBOOK_SRV_FMT_FINISHED": finishedFile},
+				Env:        map[string]string{"DODO_SRV_FMT_HELPER": "sleep_mark", "DODO_SRV_FMT_STARTED": startedFile, "DODO_SRV_FMT_FINISHED": finishedFile},
 				TimeoutSec: 10,
 			},
 		})
@@ -106,7 +106,7 @@ func TestServerFormatExternalCancelTerminatesSubprocessAndEarlyCancelRace(t *tes
 			Content:    "x = 1\n",
 			Command:    exe,
 			Args:       []string{"-test.run=^TestServerFormatHelperProcess$"},
-			Env:        map[string]string{"SUNBOOK_SRV_FMT_HELPER": "sleep_mark", "SUNBOOK_SRV_FMT_STARTED": earlyStarted},
+			Env:        map[string]string{"DODO_SRV_FMT_HELPER": "sleep_mark", "DODO_SRV_FMT_STARTED": earlyStarted},
 			TimeoutSec: 10,
 		},
 	})

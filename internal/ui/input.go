@@ -8,8 +8,8 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/text"
 )
 
 var zeroTime time.Time
@@ -1620,7 +1620,7 @@ func (a *App) mouse(e *tcell.EventMouse) {
 		if hb, ok := a.hitboxes.HitTop(x, y, func(h Hitbox) bool { return h.Kind == hitPaneTab }); ok {
 			tab := paneTabHit{rect: hb.Rect, PaneID: hb.PaneID, Doc: hb.Doc, Special: hb.ID}
 			if tab.Special == "settings" {
-				a.hoverHint = "Settings · Manage SunADE preferences (click × or Ctrl+W to close)"
+				a.hoverHint = "Settings · Manage Dodo preferences (click × or Ctrl+W to close)"
 				if !fresh {
 					return
 				}

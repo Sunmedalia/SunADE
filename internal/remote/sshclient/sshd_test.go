@@ -21,11 +21,11 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/remote/protocol"
-	"sunade/internal/remote/sshcfg"
-	"sunade/internal/terminal"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/remote/sshcfg"
+	"dodo/internal/terminal"
+	"dodo/internal/workspace"
 )
 
 type syncBuffer struct {
@@ -88,9 +88,9 @@ func TestRealSSHDBootstrapAttachAndReconnect(t *testing.T) {
 	if err != nil || strings.TrimSpace(curUser.Username) == "" {
 		t.Skipf("cannot determine current user: %v", err)
 	}
-	repoRoot := findSunADESourceRoot("")
+	repoRoot := findDodoSourceRoot("")
 	if repoRoot == "" {
-		t.Skip("sunade source root not found")
+		t.Skip("dodo source root not found")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -112,14 +112,14 @@ func TestRealSSHDBootstrapAttachAndReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Build a real sunade binary with a unique test build ID.
+	// Build a real dodo binary with a unique test build ID.
 	buildTag := "realsshd-" + randomNonce()[:8]
 	serverID := "0.4.0-" + buildTag
-	builtBin := filepath.Join(workDir, "sunade")
-	buildCmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version=0.4.0 -X main.buildID="+buildTag, "-o", builtBin, "./cmd/sunade")
+	builtBin := filepath.Join(workDir, "dodo")
+	buildCmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version=0.4.0 -X main.buildID="+buildTag, "-o", builtBin, "./cmd/dodo")
 	buildCmd.Dir = repoRoot
 	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build sunade failed: %s (%v)", string(out), err)
+		t.Fatalf("go build dodo failed: %s (%v)", string(out), err)
 	}
 
 	// Generate ephemeral ED25519 host and client keys.
@@ -257,7 +257,7 @@ SetEnv "HOME=%s" "TMPDIR=%s"
 			_ = os.Remove(ctlSock)
 		}
 		if curUser.HomeDir != "" {
-			_ = os.RemoveAll(filepath.Join(curUser.HomeDir, ".sunade-server", "bin", serverID))
+			_ = os.RemoveAll(filepath.Join(curUser.HomeDir, ".dodo-server", "bin", serverID))
 		}
 	})
 
@@ -282,7 +282,7 @@ SetEnv "HOME=%s" "TMPDIR=%s"
 		t.Fatal("expected non-empty remote home from real sshd bootstrap")
 	}
 	t.Logf("real sshd bootstrap effectiveHome=%q (requested SetEnv HOME=%q)", effectiveHome, remoteHome)
-	deployedBin := filepath.Join(effectiveHome, ".sunade-server", "bin", serverID, "sunade")
+	deployedBin := filepath.Join(effectiveHome, ".dodo-server", "bin", serverID, "dodo")
 	if _, err := os.Stat(deployedBin); err != nil {
 		t.Fatalf("expected deployed server binary at %s: %v", deployedBin, err)
 	}
@@ -403,9 +403,9 @@ func TestRealSSHDRemoteWatcherAndPortForwardingReconnect(t *testing.T) {
 	if err != nil || strings.TrimSpace(curUser.Username) == "" {
 		t.Skipf("cannot determine current user: %v", err)
 	}
-	repoRoot := findSunADESourceRoot("")
+	repoRoot := findDodoSourceRoot("")
 	if repoRoot == "" {
-		t.Skip("sunade source root not found")
+		t.Skip("dodo source root not found")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -431,11 +431,11 @@ func TestRealSSHDRemoteWatcherAndPortForwardingReconnect(t *testing.T) {
 
 	buildTag := "realsshdwp-" + randomNonce()[:8]
 	serverID := "0.5.8-" + buildTag
-	builtBin := filepath.Join(workDir, "sunade")
-	buildCmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version=0.5.8 -X main.buildID="+buildTag, "-o", builtBin, "./cmd/sunade")
+	builtBin := filepath.Join(workDir, "dodo")
+	buildCmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version=0.5.8 -X main.buildID="+buildTag, "-o", builtBin, "./cmd/dodo")
 	buildCmd.Dir = repoRoot
 	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build sunade failed: %s (%v)", string(out), err)
+		t.Fatalf("go build dodo failed: %s (%v)", string(out), err)
 	}
 
 	hostKey := filepath.Join(workDir, "host_ed25519_key")
@@ -566,7 +566,7 @@ SetEnv "HOME=%s" "TMPDIR=%s"
 			_ = os.Remove(ctlSock)
 		}
 		if curUser.HomeDir != "" {
-			_ = os.RemoveAll(filepath.Join(curUser.HomeDir, ".sunade-server", "bin", serverID))
+			_ = os.RemoveAll(filepath.Join(curUser.HomeDir, ".dodo-server", "bin", serverID))
 		}
 	})
 

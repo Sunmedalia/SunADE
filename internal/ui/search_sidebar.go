@@ -7,7 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 type searchGroupHit struct {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/lsp"
+	"dodo/internal/lsp"
 )
 
 const (

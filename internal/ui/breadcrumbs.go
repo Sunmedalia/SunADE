@@ -3,9 +3,9 @@ package ui
 import (
 	"strings"
 
-	"sunade/internal/editor"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 )
 
 const breadcrumbSeparator = " › "

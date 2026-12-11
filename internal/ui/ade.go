@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
-	"sunade/internal/config"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/acp"
+	"dodo/internal/config"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 type adeStageTab string

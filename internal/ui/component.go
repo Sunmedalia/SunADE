@@ -2,7 +2,7 @@ package ui
 
 import (
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 // Layer is a Helix-style composable UI overlay drawn above the base workbench.

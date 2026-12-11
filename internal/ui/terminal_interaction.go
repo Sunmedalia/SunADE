@@ -8,7 +8,7 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/terminal"
+	"dodo/internal/terminal"
 )
 
 type termPos struct {

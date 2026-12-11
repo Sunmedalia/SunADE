@@ -6,12 +6,12 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 )
 
-// drawTopWorkspaceBar renders SunADE's single-row minimalist top bar:
+// drawTopWorkspaceBar renders Dodo's single-row minimalist top bar:
 // Left: brand mark + clickable Workspace Tabs (with live status & worktree branch) + [+]
 // Right: live concurrent telemetry pills (running agents, pending perms, review diff, SSH, Drawer, F1)
 func (a *App) drawTopWorkspaceBar(w int) {
@@ -179,14 +179,14 @@ func (a *App) drawTopWorkspaceBar(w int) {
 		}
 	}
 
-	// --- Left-aligned Brand + Workspace Tabs + [+] ---
+	// --- Left-aligned Brand + Workspace Capsule Tabs + [+] ---
 	x := 1
-	brand := "✦ SunADE"
+	brand := "◆ dodo"
 	if ascii {
-		brand = "* SunADE"
+		brand = "* dodo"
 	}
 	if w < 64 {
-		brand = "✦"
+		brand = "◆"
 		if ascii {
 			brand = "*"
 		}
@@ -195,11 +195,11 @@ func (a *App) drawTopWorkspaceBar(w int) {
 	a.put(x, 0, bw, brand, a.accent.Background(a.chrome.GetBackground()).Bold(true))
 	x += bw + 1
 
-	sep := "│"
+	sep := "·"
 	if ascii {
 		sep = "|"
 	}
-	a.put(x, 0, 1, sep, a.chrome.Foreground(a.colors.border))
+	a.put(x, 0, 1, sep, a.chrome.Foreground(a.colors.disabled))
 	x += 2
 
 	newBtnReserve := 4
@@ -258,11 +258,15 @@ func (a *App) drawTopWorkspaceBar(w int) {
 
 		tabStyle := a.chrome.Foreground(a.colors.muted)
 		if isActive {
-			tabStyle = a.base.Bold(true)
+			tabStyle = a.base.Background(a.colors.raised).Foreground(a.base.GetForeground()).Bold(true)
 		}
 		a.fill(rect{x, 0, tw, 1}, tabStyle)
 		if isActive {
-			a.put(x, 0, 1, "▎", a.accent.Background(a.base.GetBackground()).Bold(true))
+			railGlyph := "┃"
+			if ascii {
+				railGlyph = ">"
+			}
+			a.put(x, 0, 1, railGlyph, a.accent.Background(a.colors.raised).Bold(true))
 		}
 		cx := x + 1
 		lw := max(0, tw-2)
@@ -430,7 +434,7 @@ func (a *App) drawBottomStatusBar(w, y int) {
 		x += pw + 1
 	}
 
-	// 3. Branch of active workspace (Worktree branch takes precedence over main repo branch)
+	// 3. Branch + active pane ID (%N) of active workspace
 	branch := a.git.Branch
 	if ws != nil && ws.Isolation == adeLaneWorktree && strings.TrimSpace(ws.Branch) != "" {
 		branch = ws.Branch
@@ -443,7 +447,17 @@ func (a *App) drawBottomStatusBar(w, y int) {
 		bText := fitLabel(bPrefix+branch, min(24, w/4))
 		bw := text.Width(bText, 4)
 		a.put(x, y, bw, bText, a.chrome.Foreground(a.colors.muted))
-		x += bw + 2
+		x += bw + 1
+	}
+	if ws != nil && ws.ActivePaneID > 0 && w >= 56 {
+		pTag := fmt.Sprintf("· %%%d", ws.ActivePaneID)
+		pw := text.Width(pTag, 4)
+		if x+pw < w-4 {
+			a.put(x, y, pw, pTag, a.chrome.Foreground(a.colors.disabled))
+			x += pw + 2
+		}
+	} else {
+		x++
 	}
 
 	// 4. Right side: concise contextual hints (or code position + diagnostics)
@@ -511,7 +525,7 @@ func (a *App) bottomModeBadge(ws *muxWorkspace) (string, tcell.Style) {
 		if sidebarFocus(a.focus) {
 			return " DRAWER ", a.base.Background(a.colors.raised).Foreground(a.accent.GetForeground()).Bold(true)
 		}
-		return " SUNADE ", a.base.Background(a.accent.GetForeground()).Foreground(a.colors.onAccent).Bold(true)
+		return " DODO ", a.base.Background(a.accent.GetForeground()).Foreground(a.colors.onAccent).Bold(true)
 	}
 }
 

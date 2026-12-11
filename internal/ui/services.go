@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 )
 
 // readTree checks cancellation and the limit for every entry, including flat directories.

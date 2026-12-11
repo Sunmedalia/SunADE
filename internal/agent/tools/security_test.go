@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/agent"
-	"sunade/internal/config"
+	"dodo/internal/agent"
+	"dodo/internal/config"
 )
 
 func TestSearchFilesWithholdsSensitiveFiles(t *testing.T) {
@@ -101,7 +101,7 @@ func TestMCPToolNameIsProviderSafe(t *testing.T) {
 
 // TestHelperMCPServer is a tiny stdio MCP server used by the MCP client tests.
 func TestHelperMCPServer(t *testing.T) {
-	if os.Getenv("SUNBOOK_TEST_MCP_HELPER") != "1" {
+	if os.Getenv("DODO_TEST_MCP_HELPER") != "1" {
 		return
 	}
 	in := bufio.NewScanner(os.Stdin)
@@ -163,7 +163,7 @@ func TestMCPStdioClientRecoversAfterTimeout(t *testing.T) {
 	cfg := config.MCPServerConfig{
 		Command: exe,
 		Args:    []string{"-test.run=^TestHelperMCPServer$"},
-		Env:     map[string]string{"SUNBOOK_TEST_MCP_HELPER": "1"},
+		Env:     map[string]string{"DODO_TEST_MCP_HELPER": "1"},
 	}
 	ctx := context.Background()
 	c, err := ConnectMCP(ctx, "helper", cfg)

@@ -56,7 +56,7 @@ func buildSandboxedShellCommand(ctx context.Context, root, cwd, command string, 
 }
 
 // credentialReadDenies blocks sandboxed commands from reading common credential
-// stores in the user's home directory (SSH keys, cloud CLIs, GPG, SunBook's own
+// stores in the user's home directory (SSH keys, cloud CLIs, GPG, Dodo's own
 // agent secrets), which a prompt-injected command could otherwise exfiltrate.
 func credentialReadDenies(esc func(string) string) string {
 	home, err := os.UserHomeDir()
@@ -74,8 +74,8 @@ func credentialReadDenies(esc func(string) string) string {
 		if real, err := filepath.EvalSymlinks(cfgDir); err == nil {
 			cfgDir = real
 		}
-		fmt.Fprintf(&b, "(deny file-read* (subpath \"%s\"))\n", esc(filepath.Join(cfgDir, "SunADE")))
-		fmt.Fprintf(&b, "(deny file-read* (subpath \"%s\"))\n", esc(filepath.Join(cfgDir, "SunBook")))
+		fmt.Fprintf(&b, "(deny file-read* (subpath \"%s\"))\n", esc(filepath.Join(cfgDir, "Dodo")))
+		fmt.Fprintf(&b, "(deny file-read* (subpath \"%s\"))\n", esc(filepath.Join(cfgDir, "Dodo")))
 	}
 	return b.String()
 }

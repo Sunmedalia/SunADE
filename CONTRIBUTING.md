@@ -1,4 +1,4 @@
-# Contributing to SunBook
+# Contributing to Dodo
 
 Keep editor mutations on the UI event loop. File IO, Git operations, language
 servers and plugins must deliver bounded background results and reject stale
@@ -16,7 +16,7 @@ go mod verify
 Use focused tests during development, then run these gates before submitting.
 The existing CI runs them on macOS and Linux. Changes to rendering should be
 checked in both a dark and a light theme, with keyboard and mouse input and a
-narrow terminal. `SUNBOOK_PREVIEW_DIR=/absolute/output/path go test ./internal/ui
+narrow terminal. `DODO_PREVIEW_DIR=/absolute/output/path go test ./internal/ui
 -run TestExtensionPreviewArtifact` exports actual extension UI cells for review.
 
 ## Plugin changes

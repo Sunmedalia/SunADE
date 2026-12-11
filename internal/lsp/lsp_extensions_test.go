@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 type pipeRWC struct {

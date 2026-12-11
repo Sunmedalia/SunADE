@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	"sunade/internal/review"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/review"
+	"dodo/internal/text"
 )
 
 func reviewFileVisible(st *agentReviewState, rf *review.File) bool {

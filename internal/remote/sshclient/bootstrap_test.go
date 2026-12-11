@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/remote/mux"
-	"sunade/internal/remote/sshcfg"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/remote/mux"
+	"dodo/internal/remote/sshcfg"
+	"dodo/internal/workspace"
 )
 
 func TestParseBootstrapOutputIgnoresNoisyMOTD(t *testing.T) {
@@ -23,17 +23,17 @@ func TestParseBootstrapOutputIgnoresNoisyMOTD(t *testing.T) {
 Welcome to Ubuntu 24.04 LTS!
 *** System restart required ***
 STATUS=GARBAGE_FROM_BASHRC
-SUNADE_BOOTSTRAP_BEGIN_abc12345
+DODO_BOOTSTRAP_BEGIN_abc12345
 STATUS=READY
 OS=linux
 ARCH=amd64
 HOME=/home/alice
 SHELL=/bin/bash
-BIN=/home/alice/.sunade-server/bin/0.4.0/sunade
-SOCKET=/home/alice/.sunade-server/run/s-deadbeef.sock
+BIN=/home/alice/.dodo-server/bin/0.4.0/dodo
+SOCKET=/home/alice/.dodo-server/run/s-deadbeef.sock
 TOKEN=0123456789abcdef
 PID=4242
-SUNADE_BOOTSTRAP_END_abc12345
+DODO_BOOTSTRAP_END_abc12345
 Logout banner
 `
 	res, err := parseBootstrapOutput(raw, nonce)
@@ -46,12 +46,12 @@ Logout banner
 }
 
 func TestParseSHA256Sums(t *testing.T) {
-	sums := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  sunade_0.4.0_linux_amd64.tar.gz\n" +
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa *sunade_0.4.0_darwin_arm64.tar.gz\n"
-	if got := parseSHA256Sums(sums, "sunade_0.4.0_linux_amd64.tar.gz"); got != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
+	sums := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  dodo_0.4.0_linux_amd64.tar.gz\n" +
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa *dodo_0.4.0_darwin_arm64.tar.gz\n"
+	if got := parseSHA256Sums(sums, "dodo_0.4.0_linux_amd64.tar.gz"); got != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
 		t.Fatalf("unexpected linux hash: %q", got)
 	}
-	if got := parseSHA256Sums(sums, "sunade_0.4.0_darwin_arm64.tar.gz"); got != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+	if got := parseSHA256Sums(sums, "dodo_0.4.0_darwin_arm64.tar.gz"); got != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
 		t.Fatalf("unexpected darwin hash: %q", got)
 	}
 	if got := parseSHA256Sums(sums, "missing.tar.gz"); got != "" {
@@ -66,23 +66,23 @@ func TestMockSSHFullBootstrapDeployAttachReuseAndKill(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	// Build the real sunade binary into a temp directory.
+	// Build the real dodo binary into a temp directory.
 	binDir := t.TempDir()
-	builtBin := filepath.Join(binDir, "sunade")
-	repoRoot := findSunADESourceRoot("")
+	builtBin := filepath.Join(binDir, "dodo")
+	repoRoot := findDodoSourceRoot("")
 	if repoRoot == "" {
-		t.Skip("sunade source root not found")
+		t.Skip("dodo source root not found")
 	}
 	buildTag := "testmock-" + randomNonce()[:8]
 	expectedServerID := "0.4.0-" + buildTag
-	buildCmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version=0.4.0 -X main.buildID="+buildTag, "-o", builtBin, "./cmd/sunade")
+	buildCmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version=0.4.0 -X main.buildID="+buildTag, "-o", builtBin, "./cmd/dodo")
 	buildCmd.Dir = repoRoot
 	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build sunade failed: %s (%v)", string(out), err)
+		t.Fatalf("go build dodo failed: %s (%v)", string(out), err)
 	}
 	idOut, err := exec.CommandContext(ctx, builtBin, "--server-id").Output()
 	if err != nil {
-		t.Fatalf("sunade --server-id failed: %v", err)
+		t.Fatalf("dodo --server-id failed: %v", err)
 	}
 	serverID := strings.TrimSpace(string(idOut))
 	if serverID != expectedServerID {
@@ -90,7 +90,7 @@ func TestMockSSHFullBootstrapDeployAttachReuseAndKill(t *testing.T) {
 	}
 
 	// Create an isolated fake remote HOME (with a space to exercise shell quoting)
-	// & TMPDIR so ~/.sunade-server stays inside temp dir.
+	// & TMPDIR so ~/.dodo-server stays inside temp dir.
 	remoteHomeBase, err := os.MkdirTemp("", "sb-rhome-")
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ exec /bin/sh -c "$cmd"
 		t.Fatalf("expected valid remote server PID, got %d", pid1)
 	}
 
-	deployedBin := filepath.Join(remoteHome, ".sunade-server", "bin", serverID, "sunade")
+	deployedBin := filepath.Join(remoteHome, ".dodo-server", "bin", serverID, "dodo")
 	if _, err := os.Stat(deployedBin); err != nil {
 		t.Fatalf("expected deployed server binary at %s: %v", deployedBin, err)
 	}
@@ -210,7 +210,7 @@ exec /bin/sh -c "$cmd"
 	}
 	callsAfter, _ := os.ReadFile(invocationsLog)
 	newCalls := strings.TrimPrefix(string(callsAfter), string(callsBefore))
-	if strings.Contains(newCalls, ".sunade.upload") {
+	if strings.Contains(newCalls, ".dodo.upload") {
 		t.Fatalf("second Connect unexpectedly re-uploaded binary: %s", newCalls)
 	}
 	_ = rb2.Close()
@@ -229,17 +229,17 @@ func TestReconnectRetiresOldTransportAndSerializesConcurrentDisconnect(t *testin
 	defer cancel()
 
 	binDir := t.TempDir()
-	builtBin := filepath.Join(binDir, "sunade")
-	repoRoot := findSunADESourceRoot("")
+	builtBin := filepath.Join(binDir, "dodo")
+	repoRoot := findDodoSourceRoot("")
 	if repoRoot == "" {
-		t.Skip("sunade source root not found")
+		t.Skip("dodo source root not found")
 	}
 	buildTag := "testreconn-" + randomNonce()[:8]
 	serverID := "0.4.0-" + buildTag
-	buildCmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version=0.4.0 -X main.buildID="+buildTag, "-o", builtBin, "./cmd/sunade")
+	buildCmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version=0.4.0 -X main.buildID="+buildTag, "-o", builtBin, "./cmd/dodo")
 	buildCmd.Dir = repoRoot
 	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build sunade failed: %s (%v)", string(out), err)
+		t.Fatalf("go build dodo failed: %s (%v)", string(out), err)
 	}
 
 	remoteHome, err := os.MkdirTemp("", "sb-reconn-home-")
@@ -441,17 +441,17 @@ func TestFallbackSocketsIsolatedAcrossLongRemoteHomes(t *testing.T) {
 	defer cancel()
 
 	binDir := t.TempDir()
-	builtBin := filepath.Join(binDir, "sunade")
-	repoRoot := findSunADESourceRoot("")
+	builtBin := filepath.Join(binDir, "dodo")
+	repoRoot := findDodoSourceRoot("")
 	if repoRoot == "" {
-		t.Skip("sunade source root not found")
+		t.Skip("dodo source root not found")
 	}
 	buildTag := "testfb-" + randomNonce()[:8]
 	serverID := "0.4.0-" + buildTag
-	buildCmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version=0.4.0 -X main.buildID="+buildTag, "-o", builtBin, "./cmd/sunade")
+	buildCmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version=0.4.0 -X main.buildID="+buildTag, "-o", builtBin, "./cmd/dodo")
 	buildCmd.Dir = repoRoot
 	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build sunade failed: %s (%v)", string(out), err)
+		t.Fatalf("go build dodo failed: %s (%v)", string(out), err)
 	}
 
 	makeMockHost := func(name string) (string, ConnectOptions) {

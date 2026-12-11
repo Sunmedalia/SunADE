@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

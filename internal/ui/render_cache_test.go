@@ -10,8 +10,8 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
 	"github.com/rivo/uniseg"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 func TestSegmentLineGraphemesMatchesUniseg(t *testing.T) {

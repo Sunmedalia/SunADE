@@ -16,12 +16,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
-	"sunade/internal/review"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
+	"dodo/internal/review"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 )
 
 const reviewEditRecomputeDelay = 120 * time.Millisecond
@@ -1036,7 +1036,7 @@ func (a *App) onACPFileWrittenWithState(absPath, diskBase string, diskExists, di
 	rawHash := savedState.Hash
 	hasRawHash := rawHash != ([32]byte{})
 
-	// Check if file is open in SunBook right now.
+	// Check if file is open in Dodo right now.
 	var openDoc *editor.Document
 	for _, d := range a.docs {
 		if d != nil && sameCanonicalPath(d.Path, absPath) {

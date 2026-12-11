@@ -5,22 +5,22 @@ import (
 	"path/filepath"
 	"strings"
 
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 )
 
-// remoteToolsDir returns ~/.sunade-server/tools so remote managed tools live
-// alongside ~/.sunade-server/bin and ~/.sunade-server/run.
+// remoteToolsDir returns ~/.dodo-server/tools so remote managed tools live
+// alongside ~/.dodo-server/bin and ~/.dodo-server/run.
 func remoteToolsDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
-		return filepath.Join(os.TempDir(), "sunade-server-tools")
+		return filepath.Join(os.TempDir(), "dodo-server-tools")
 	}
-	return filepath.Join(home, ".sunade-server", "tools")
+	return filepath.Join(home, ".dodo-server", "tools")
 }
 
 // configureServerTools wires the headless remote server's LocalBackend with
-// SunADE's unified 6-tier tool resolver and ~/.sunade-server/tools managed
+// Dodo's unified 6-tier tool resolver and ~/.dodo-server/tools managed
 // tools root. Unless skipEnvProbe is set (in tests), it kicks off a non-blocking
 // Tier 6 background probe so login shell and toolchain dirs are warmed quickly.
 func configureServerTools(local *workspace.LocalBackend, skipEnvProbe bool) {

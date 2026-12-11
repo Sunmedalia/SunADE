@@ -19,9 +19,9 @@ import (
 	extast "github.com/yuin/goldmark/extension/ast"
 	mdtext "github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
-	"sunade/internal/config"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 )
 
 type markdownRole uint32

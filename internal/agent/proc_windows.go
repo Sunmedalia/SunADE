@@ -58,7 +58,7 @@ func (c *winJobCloser) Close() error {
 
 // AttachProcessJob attaches a started subprocess to a Windows Job Object with
 // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE so closing the returned handle or exiting
-// SunBook terminates the entire descendant tree cleanly.
+// Dodo terminates the entire descendant tree cleanly.
 func AttachProcessJob(cmd *exec.Cmd) io.Closer {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
 		return noopCloser{}

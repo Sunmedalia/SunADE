@@ -29,7 +29,7 @@ func TestMuxMinimalistChromeRoundedFramesAndUnfocusedCompactComposer(t *testing.
 
 	// 2. Single-row top workspace bar (row 0) and single-row bottom status bar (row H-1).
 	topRow := screenRowText(a, 0)
-	if !strings.Contains(topRow, "SunADE") || !strings.Contains(topRow, "+") || !strings.Contains(topRow, "F1") {
+	if !strings.Contains(topRow, "◆ dodo") || !strings.Contains(topRow, "+") || !strings.Contains(topRow, "F1") {
 		t.Fatalf("unexpected top workspace bar: %q", topRow)
 	}
 	botRow := screenRowText(a, 35)
@@ -37,7 +37,7 @@ func TestMuxMinimalistChromeRoundedFramesAndUnfocusedCompactComposer(t *testing.
 		t.Fatalf("expected AGENT mode badge on single-row bottom bar, got %q", botRow)
 	}
 
-	// 3. Rounded frame border rendered around the active pane.
+	// 3. Rounded frame border + signature terracotta left focus rail (┃) around active pane.
 	ap := a.activeMuxPane()
 	if ap == nil || ap.OuterRect.W <= 0 || ap.InnerRect.W <= 0 {
 		t.Fatalf("expected valid active pane geometry, got %+v", ap)
@@ -45,6 +45,10 @@ func TestMuxMinimalistChromeRoundedFramesAndUnfocusedCompactComposer(t *testing.
 	tl, _, _ := a.screen.Get(ap.OuterRect.X, ap.OuterRect.Y)
 	if tl != "╭" {
 		t.Fatalf("expected rounded top-left frame glyph '╭', got %q", tl)
+	}
+	rail, _, _ := a.screen.Get(ap.OuterRect.X, ap.OuterRect.Y+1)
+	if rail != "┃" {
+		t.Fatalf("expected signature left focus rail '┃' on active pane, got %q", rail)
 	}
 
 	// 4. Split right with a second Agent pane: unfocused Agent pane collapses composer to 1 row!

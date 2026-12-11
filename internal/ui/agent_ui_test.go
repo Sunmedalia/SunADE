@@ -12,10 +12,10 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
-	"sunade/internal/workspace"
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
+	"dodo/internal/workspace"
 )
 
 func TestAgentUIThinkingStreamAutoCollapseAndToggle(t *testing.T) {
@@ -23,7 +23,7 @@ func TestAgentUIThinkingStreamAutoCollapseAndToggle(t *testing.T) {
 	a.openACPPanel()
 	st := a.ensureACP()
 	st.agentID = config.NativeAgentID
-	st.agentName = "SunBook Native"
+	st.agentName = "Dodo Native"
 
 	// 1. Default stream_collapse: thinking expands live while streaming.
 	a.applyNativeAgentEvent(harness.Event{
@@ -168,7 +168,7 @@ func TestAgentUIToolCardArgsInspectorAndActivityBar(t *testing.T) {
 
 func TestAgentUISkillMentionAndSlashCompletion(t *testing.T) {
 	a, _ := testApp(t)
-	skillDir := filepath.Join(a.root, ".sunbook", "skills", "perf-audit")
+	skillDir := filepath.Join(a.root, ".dodo", "skills", "perf-audit")
 	if err := os.MkdirAll(skillDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -321,12 +321,12 @@ func TestAgentControlCenterTabsSkillsMCPAndTinyTerminalGuard(t *testing.T) {
 	a.cfg.NativeAgent = config.DefaultNativeAgentConfig()
 
 	// Seed a workspace skill so Skills tab has an item.
-	skillDir := filepath.Join(a.root, ".sunbook", "skills", "go-check")
+	skillDir := filepath.Join(a.root, ".dodo", "skills", "go-check")
 	_ = os.MkdirAll(skillDir, 0o755)
 	_ = os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: go-check\ndescription: Run go vet and tests\n---\nRun go test ./...\n"), 0o644)
 
 	a.configureNativeAgent()
-	if a.modal == nil || modalKindOf(a.modal) != modalKindAgentConfig || !strings.Contains(a.modal.Title, "Configure SunADE Native Agent") {
+	if a.modal == nil || modalKindOf(a.modal) != modalKindAgentConfig || !strings.Contains(a.modal.Title, "Configure Dodo Native Agent") {
 		t.Fatalf("expected Agent Control Center modal, got %+v", a.modal)
 	}
 	a.draw()
@@ -437,8 +437,8 @@ func TestAgentMCPBadgeCachesEmptyAndPopulatedWorkspaceDiscovery(t *testing.T) {
 		t.Fatal("background workspace MCP discovery did not settle")
 	}
 	afterFirst := spy.previewCalls.Load()
-	if afterFirst != 3 {
-		t.Fatalf("expected exactly 3 ReadPreview calls (.mcp.json + .sunbook/mcp.json + .sunade/mcp.json), got %d", afterFirst)
+	if afterFirst != 2 {
+		t.Fatalf("expected exactly 2 ReadPreview calls (.mcp.json + .dodo/mcp.json), got %d", afterFirst)
 	}
 	for i := 0; i < 5; i++ {
 		a.agentMCPCounts()
@@ -448,11 +448,11 @@ func TestAgentMCPBadgeCachesEmptyAndPopulatedWorkspaceDiscovery(t *testing.T) {
 		t.Fatalf("expected cached empty workspace MCP result with 0 extra reads during redraws, got %d -> %d", afterFirst, got)
 	}
 
-	// 2. Adding .sunbook/mcp.json + config reload triggers one background refresh and caches populated result.
-	if err := os.MkdirAll(filepath.Join(a.root, ".sunbook"), 0o755); err != nil {
+	// 2. Adding .dodo/mcp.json + config reload triggers one background refresh and caches populated result.
+	if err := os.MkdirAll(filepath.Join(a.root, ".dodo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(a.root, ".sunbook", "mcp.json"), []byte(`{"mcpServers":{"proj":{"transport":"http","url":"https://proj.local/rpc"}}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(a.root, ".dodo", "mcp.json"), []byte(`{"mcpServers":{"proj":{"transport":"http","url":"https://proj.local/rpc"}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	a.onNativeAgentConfigReloaded()
@@ -564,13 +564,13 @@ func TestAgentMCPWorkspaceWatcherRefreshesIdleCacheOnCreateWriteDelete(t *testin
 		t.Fatal("watcher WatchWrite on .mcp.json did not refresh idle MCP cache")
 	}
 
-	// 4. Create .sunbook/mcp.json and deliver WatchCreate event.
-	sbDir := filepath.Join(a.root, ".sunbook")
+	// 4. Create .dodo/mcp.json and deliver WatchCreate event.
+	sbDir := filepath.Join(a.root, ".dodo")
 	if err := os.MkdirAll(sbDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	sbMCP := filepath.Join(sbDir, "mcp.json")
-	if err := os.WriteFile(sbMCP, []byte(`{"mcpServers":{"from-sunbook":{"transport":"http","url":"https://sb.local/rpc"}}}`), 0o644); err != nil {
+	if err := os.WriteFile(sbMCP, []byte(`{"mcpServers":{"from-dodo":{"transport":"http","url":"https://sb.local/rpc"}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	a.handleWatchBatch(workspace.WatchBatch{
@@ -579,7 +579,7 @@ func TestAgentMCPWorkspaceWatcherRefreshesIdleCacheOnCreateWriteDelete(t *testin
 	if !drainUpdates(a, 2*time.Second, func() bool {
 		return a.acp != nil && a.acp.mcpWorkspaceLoaded && len(a.acp.mcpWorkspaceCache) == 3
 	}) {
-		t.Fatal("watcher WatchCreate on .sunbook/mcp.json did not refresh idle MCP cache")
+		t.Fatal("watcher WatchCreate on .dodo/mcp.json did not refresh idle MCP cache")
 	}
 
 	// 5. Delete both files and deliver WatchRemove events.

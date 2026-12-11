@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"sunade/internal/remote/protocol"
-	"sunade/internal/workspace"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/workspace"
 )
 
 const portProbeCacheTTL = 2 * time.Second

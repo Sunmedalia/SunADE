@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/remote/sshcfg"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
+	"dodo/internal/remote/sshcfg"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 )
 
 type remoteRow struct {

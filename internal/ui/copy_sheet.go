@@ -10,9 +10,9 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
 
-	"sunade/internal/clipboard"
-	"sunade/internal/config"
-	"sunade/internal/text"
+	"dodo/internal/clipboard"
+	"dodo/internal/config"
+	"dodo/internal/text"
 )
 
 type copySheetVisualLine struct {

@@ -13,9 +13,9 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/lsp"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/lsp"
+	"dodo/internal/workspace"
 )
 
 func TestEditorConfigPerDocumentIndentStatusSaveNormalizeAndWatchRefresh(t *testing.T) {

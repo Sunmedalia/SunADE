@@ -113,7 +113,7 @@ func TestDetectAgentProcessesAndFalsePositives(t *testing.T) {
 				PGID: 206,
 				Args: []string{"node", "/tmp/custom-launcher.js"},
 			}},
-			title:     "✳ Claude Code · SunBook",
+			title:     "✳ Claude Code · Dodo",
 			wantAgent: "claude",
 			wantName:  "Claude Code",
 			wantFG:    "node",

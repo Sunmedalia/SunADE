@@ -8,10 +8,10 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/lsp"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/lsp"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 )
 
 func screenRowText(a *App, y int) string {

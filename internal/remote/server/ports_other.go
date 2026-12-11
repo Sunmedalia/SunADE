@@ -8,7 +8,7 @@ import (
 	"net"
 	"os"
 
-	"sunade/internal/remote/protocol"
+	"dodo/internal/remote/protocol"
 )
 
 func supportsOSPortOwnerVerification() bool {

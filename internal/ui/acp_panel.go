@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
-	"sunade/internal/text"
+	"dodo/internal/acp"
+	"dodo/internal/text"
 )
 
 type composerVisualLine struct {
@@ -670,7 +670,7 @@ func (a *App) drawACPPanelWithLane(lane *adeLane, isActive bool) {
 		addBtn("Opts", "acp.configOption", "Configure ACP session options (Model / Effort / Config)", false)
 	}
 	if isNativeAgentID(st.agentID) {
-		addBtn("Cfg", "agent.configureNative", "Open SunADE Native Agent Control Center", false)
+		addBtn("Cfg", "agent.configureNative", "Open Dodo Native Agent Control Center", false)
 
 		skLbl := "Skills"
 		if n := a.agentEnabledSkillCount(); n > 0 {
@@ -856,11 +856,18 @@ func (a *App) drawACPPanelWithLane(lane *adeLane, isActive bool) {
 	ir := st.inputRect
 	inputBg := a.base.Background(a.colors.inset)
 	railStyle := a.chrome.Foreground(a.colors.border)
+	railGlyph := "▎"
+	if ascii {
+		railGlyph = "|"
+	}
 	if isActive && a.focus == "acpInput" {
 		railStyle = a.accent.Background(a.chrome.GetBackground()).Bold(true)
+		if !ascii {
+			railGlyph = "┃"
+		}
 	}
 	for row := 0; row < ir.H; row++ {
-		a.put(cr.X+1, ir.Y+row, 1, "▎", railStyle)
+		a.put(cr.X+1, ir.Y+row, 1, railGlyph, railStyle)
 	}
 	a.fill(ir, inputBg)
 	cursorAllowed := isActive && a.focus == "acpInput" && a.modal == nil && !(acpPermissionOverlay{}).Active(a) && !(acpDropdownOverlay{}).Active(a)
@@ -929,9 +936,9 @@ func formatACPActivityBar(st *acpState, ascii bool) string {
 // Native Agent is running.
 func acpComposerPlaceholder(st *acpState) string {
 	if st.turnActive && st.nativeSession != nil && st.state != acp.StateCancelling {
-		return "Steer agent (Enter) · Queue follow-up (Alt+Enter)…"
+		return "Steer dodo (Enter) · Queue follow-up (Alt+Enter)…"
 	}
-	return "Ask agent…"
+	return "Ask dodo…"
 }
 
 func formatACPActivityStatus(st *acpState, ascii bool) string {

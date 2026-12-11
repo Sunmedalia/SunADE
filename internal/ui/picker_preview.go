@@ -10,11 +10,11 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 )
 
 const (

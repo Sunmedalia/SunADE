@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"sunade/internal/agent"
+	"dodo/internal/agent"
 )
 
 // FileBaseline captures a file's state right before a turn modifies it.
@@ -58,7 +58,7 @@ func defaultCheckpointBaseDir(baseDir string) string {
 	if err != nil || ucd == "" {
 		ucd = os.TempDir()
 	}
-	return filepath.Join(ucd, "SunADE", "agent-checkpoints")
+	return filepath.Join(ucd, "Dodo", "agent-checkpoints")
 }
 
 func checkpointSessionIndexPath(baseDir, workspaceKey, sessionID string) string {

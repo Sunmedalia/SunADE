@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/agent"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/tools"
-	"sunade/internal/config"
+	"dodo/internal/agent"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/tools"
+	"dodo/internal/config"
 )
 
 type parallelCmdMockHost struct {

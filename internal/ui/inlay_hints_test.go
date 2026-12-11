@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 func TestInlayHintsRenderClickShiftAndToggle(t *testing.T) {

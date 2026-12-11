@@ -17,17 +17,17 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/odvcencio/gotreesitter"
-	"sunade/internal/agent/llm"
-	"sunade/internal/clipboard"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/review"
-	"sunade/internal/syntax"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
+	"dodo/internal/agent/llm"
+	"dodo/internal/clipboard"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/review"
+	"dodo/internal/syntax"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 )
 
 type rect struct{ X, Y, W, H int }
@@ -530,7 +530,7 @@ func (a *App) Run() error {
 		case <-reloadConfigCh:
 			a.reloadConfigFromDisk(true, true)
 		case <-shutdownCh:
-			a.shutdownFromDaemon("SunADE daemon stopped")
+			a.shutdownFromDaemon("Dodo daemon stopped")
 		case <-clientDisc:
 			a.detachClient("disconnect", "", 0, true)
 		case batch, ok := <-watchCh:
@@ -547,7 +547,7 @@ func (a *App) Run() error {
 			}
 		case <-sigs:
 			if a.daemon != nil {
-				a.shutdownFromDaemon("SunADE daemon stopped")
+				a.shutdownFromDaemon("Dodo daemon stopped")
 			} else {
 				a.confirmExit()
 			}

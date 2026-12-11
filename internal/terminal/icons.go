@@ -14,7 +14,7 @@ type IconCapabilities struct {
 	NerdFont         bool
 	Emoji            bool
 	Unicode          bool
-	ExplicitOverride bool   // True when SUNADE_ICONS explicitly requests a session override.
+	ExplicitOverride bool   // True when DODO_ICONS explicitly requests a session override.
 	FileIcons        string // Resolved auto/override mode: "nerd", "expressive", or "classic"
 	ActivityIcons    string // Resolved auto/override mode: "nerd", "unicode", or "ascii"
 }
@@ -25,7 +25,7 @@ func DetectCurrentIconCapabilities() IconCapabilities {
 }
 
 // DetectIconCapabilities computes conservative, zero-I/O terminal icon defaults
-// so SunBook avoids tofu boxes out of the box while enabling Nerd Font on
+// so Dodo avoids tofu boxes out of the box while enabling Nerd Font on
 // terminals that bundle Nerd Font symbols natively or when explicitly opted in.
 func DetectIconCapabilities(getenv func(string) string, goos string) IconCapabilities {
 	get := func(key string) string {
@@ -40,38 +40,38 @@ func DetectIconCapabilities(getenv func(string) string, goos string) IconCapabil
 
 	// Explicit user environment override takes highest precedence over both auto
 	// detection and saved config values (reverting automatically once unset).
-	switch strings.ToLower(get("SUNADE_ICONS")) {
+	switch strings.ToLower(get("DODO_ICONS")) {
 	case "nerd":
 		return IconCapabilities{
-			Terminal: name, Reason: "SUNADE_ICONS=nerd",
+			Terminal: name, Reason: "DODO_ICONS=nerd",
 			NerdFont: true, Emoji: true, Unicode: true,
 			ExplicitOverride: true,
 			FileIcons:        "nerd", ActivityIcons: "nerd",
 		}
 	case "expressive":
 		return IconCapabilities{
-			Terminal: name, Reason: "SUNADE_ICONS=expressive",
+			Terminal: name, Reason: "DODO_ICONS=expressive",
 			Emoji: true, Unicode: true,
 			ExplicitOverride: true,
 			FileIcons:        "expressive", ActivityIcons: "unicode",
 		}
 	case "unicode":
 		return IconCapabilities{
-			Terminal: name, Reason: "SUNADE_ICONS=unicode",
+			Terminal: name, Reason: "DODO_ICONS=unicode",
 			Unicode:          true,
 			ExplicitOverride: true,
 			FileIcons:        "classic", ActivityIcons: "unicode",
 		}
 	case "classic":
 		return IconCapabilities{
-			Terminal: name, Reason: "SUNADE_ICONS=classic",
+			Terminal: name, Reason: "DODO_ICONS=classic",
 			Unicode:          true,
 			ExplicitOverride: true,
 			FileIcons:        "classic", ActivityIcons: "unicode",
 		}
 	case "ascii":
 		return IconCapabilities{
-			Terminal: name, Reason: "SUNADE_ICONS=ascii",
+			Terminal: name, Reason: "DODO_ICONS=ascii",
 			ExplicitOverride: true,
 			FileIcons:        "classic", ActivityIcons: "ascii",
 		}

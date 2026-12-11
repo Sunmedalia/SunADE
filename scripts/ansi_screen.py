@@ -1,6 +1,6 @@
 """Small screen reader for tcell's cursor-addressed PTY output in smoke tests.
 
-It handles the drawing sequences emitted by SunBook, not arbitrary terminal apps.
+It handles the drawing sequences emitted by Dodo, not arbitrary terminal apps.
 Assertions must inspect the reconstructed screen: a valid differential update can
 omit letters that were already present at the same coordinates.
 """

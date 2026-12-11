@@ -14,8 +14,11 @@ func TestThemePresetsInvariantsAndTones(t *testing.T) {
 	if len(presets) < 18 {
 		t.Fatalf("expected expanded theme preset list, got %d", len(presets))
 	}
-	if presets[0].Theme.Name != "sunbook" {
-		t.Fatalf("default theme preset must remain sunbook, got %q", presets[0].Theme.Name)
+	if presets[0].Theme.Name != "dodo" || presets[0].Theme.Background != "#121110" || presets[0].Theme.Accent != "#E87A48" {
+		t.Fatalf("default theme preset must be dodo Warm Editorial Craft, got %+v", presets[0].Theme)
+	}
+	if _, ok := FindTheme("dodo-paper"); !ok {
+		t.Fatalf("missing companion light theme preset dodo-paper")
 	}
 	seenName := map[string]bool{}
 	seenLabel := map[string]bool{}
@@ -124,7 +127,7 @@ func TestThemeSelectionPersistsWithoutChangingOtherSettings(t *testing.T) {
 	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0640) {
 		t.Fatal("save changed file permissions", info.Mode(), err)
 	}
-	missing := filepath.Join(t.TempDir(), "SunBook", "config.json")
+	missing := filepath.Join(t.TempDir(), "Dodo", "config.json")
 	if err := SaveTheme(missing, "nord"); err != nil {
 		t.Fatal(err)
 	}

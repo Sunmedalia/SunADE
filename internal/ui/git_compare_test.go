@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 func TestComparisonAlignsInsertionsAndPreservesEditor(t *testing.T) {

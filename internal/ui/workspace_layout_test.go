@@ -7,8 +7,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
 )
 
 func layoutDocs(t *testing.T, a *App) []*editor.Document {

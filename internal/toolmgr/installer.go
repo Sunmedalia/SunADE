@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/toolpath"
+	"dodo/internal/toolpath"
 )
 
 const (
@@ -691,7 +691,7 @@ func (m *Manager) installGitHubRelease(ctx context.Context, stagingDir string, r
 		return "", err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "SunADE-ToolManager")
+	req.Header.Set("User-Agent", "Dodo-ToolManager")
 	resp, err := m.httpClient().Do(req)
 	if err != nil {
 		return "", fmt.Errorf("fetch release metadata: %w", err)
@@ -773,7 +773,7 @@ func (m *Manager) downloadBytes(ctx context.Context, rawURL string) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "SunADE-ToolManager")
+	req.Header.Set("User-Agent", "Dodo-ToolManager")
 	resp, err := m.httpClient().Do(req)
 	if err != nil {
 		return nil, err

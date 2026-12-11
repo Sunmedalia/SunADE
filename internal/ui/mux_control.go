@@ -14,8 +14,8 @@ import (
 	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
-	"sunade/internal/daemon"
-	"sunade/internal/terminal"
+	"dodo/internal/daemon"
+	"dodo/internal/terminal"
 )
 
 const (
@@ -158,7 +158,7 @@ func (a *App) callOnUILoop(ctx context.Context, fn func() error) error {
 	if a.shuttingDown.Load() {
 		return &daemon.ControlError{
 			Code:    daemon.CodeShutdownInProgress,
-			Message: "SunADE daemon is shutting down",
+			Message: "Dodo daemon is shutting down",
 		}
 	}
 	done := make(chan error, 1)
@@ -166,7 +166,7 @@ func (a *App) callOnUILoop(ctx context.Context, fn func() error) error {
 		if a.quit || a.shuttingDown.Load() {
 			done <- &daemon.ControlError{
 				Code:    daemon.CodeShutdownInProgress,
-				Message: "SunADE daemon is shutting down",
+				Message: "Dodo daemon is shutting down",
 			}
 			return
 		}
@@ -177,7 +177,7 @@ func (a *App) callOnUILoop(ctx context.Context, fn func() error) error {
 	case <-a.ctx.Done():
 		return &daemon.ControlError{
 			Code:    daemon.CodeShutdownInProgress,
-			Message: "SunADE daemon is shutting down",
+			Message: "Dodo daemon is shutting down",
 		}
 	case <-ctx.Done():
 		return ctx.Err()
@@ -188,7 +188,7 @@ func (a *App) callOnUILoop(ctx context.Context, fn func() error) error {
 	case <-a.ctx.Done():
 		return &daemon.ControlError{
 			Code:    daemon.CodeShutdownInProgress,
-			Message: "SunADE daemon is shutting down",
+			Message: "Dodo daemon is shutting down",
 		}
 	case <-ctx.Done():
 		return ctx.Err()
@@ -355,7 +355,7 @@ func (a *App) resolveMuxTargetLocked(target string) (*muxWorkspace, *muxPane, er
 		}
 		return nil, nil, &daemon.ControlError{
 			Code:    daemon.CodeControlNotFound,
-			Message: fmt.Sprintf("no %s pane open (use 'sunade mux split --kind %s' to open one)", muxPaneKindSlug(kind), muxPaneKindSlug(kind)),
+			Message: fmt.Sprintf("no %s pane open (use 'dodo mux split --kind %s' to open one)", muxPaneKindSlug(kind), muxPaneKindSlug(kind)),
 		}
 	}
 
@@ -1226,7 +1226,7 @@ func (a *App) handleMuxWait(ctx context.Context, req daemon.MuxWaitRequest) (*da
 		case <-a.ctx.Done():
 			return nil, &daemon.ControlError{
 				Code:    daemon.CodeShutdownInProgress,
-				Message: "SunADE daemon is shutting down",
+				Message: "Dodo daemon is shutting down",
 			}
 		}
 	}
@@ -1243,14 +1243,14 @@ func randomHexToken(nBytes int) string {
 func wrapShellExecCommand(shell, cmd, token string) string {
 	base := strings.ToLower(filepath.Base(shell))
 	if strings.Contains(base, "fish") {
-		return fmt.Sprintf("printf '\\n__SA_B_%%s__\\n' '%s'; %s; set __sa_rc $status; printf '\\n__SA_E_%%s__:%%d\\n' '%s' $__sa_rc", token, cmd, token)
+		return fmt.Sprintf("printf '\\n__DODO_B_%%s__\\n' '%s'; %s; set __dodo_rc $status; printf '\\n__DODO_E_%%s__:%%d\\n' '%s' $__dodo_rc", token, cmd, token)
 	}
-	return fmt.Sprintf("printf '\\n__SA_B_%%s__\\n' '%s'; %s; __sa_rc=$?; printf '\\n__SA_E_%%s__:%%d\\n' '%s' \"$__sa_rc\"", token, cmd, token)
+	return fmt.Sprintf("printf '\\n__DODO_B_%%s__\\n' '%s'; %s; __dodo_rc=$?; printf '\\n__DODO_E_%%s__:%%d\\n' '%s' \"$__dodo_rc\"", token, cmd, token)
 }
 
 func extractSentinelOutput(lines []string, token string) (output string, exitCode int, ok bool) {
-	beginMarker := "__SA_B_" + token + "__"
-	endPrefix := "__SA_E_" + token + "__:"
+	beginMarker := "__DODO_B_" + token + "__"
+	endPrefix := "__DODO_E_" + token + "__:"
 	endIdx := -1
 	for i := len(lines) - 1; i >= 0; i-- {
 		trimmed := strings.TrimSpace(lines[i])
@@ -1372,7 +1372,7 @@ func (a *App) handleMuxExec(ctx context.Context, req daemon.MuxExecRequest) (*da
 		return nil, err
 	}
 
-	endPattern := fmt.Sprintf(`(?m)^\s*__SA_E_%s__:-?\d+\s*$`, regexp.QuoteMeta(token))
+	endPattern := fmt.Sprintf(`(?m)^\s*__DODO_E_%s__:-?\d+\s*$`, regexp.QuoteMeta(token))
 	wResp, wErr := a.handleMuxWait(ctx, daemon.MuxWaitRequest{
 		Target:          fmt.Sprintf("%%%d", paneID),
 		Match:           endPattern,
@@ -1517,7 +1517,7 @@ func (a *App) handleMuxNewWorkspace(ctx context.Context, req daemon.MuxNewWorksp
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-a.ctx.Done():
-			return nil, &daemon.ControlError{Code: daemon.CodeShutdownInProgress, Message: "SunADE daemon is shutting down"}
+			return nil, &daemon.ControlError{Code: daemon.CodeShutdownInProgress, Message: "Dodo daemon is shutting down"}
 		}
 		if got.err != nil {
 			return nil, got.err

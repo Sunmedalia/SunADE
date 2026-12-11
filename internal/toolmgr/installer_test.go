@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"sunade/internal/toolpath"
+	"dodo/internal/toolpath"
 )
 
 func boolPtr(v bool) *bool { return &v }
@@ -315,7 +315,7 @@ func buildOfflineTestWheel(t *testing.T, dir string) string {
 	files := map[string]string{
 		"demo_tool/__init__.py":                      "def main():\n    print('demo-entry 1.0.0')\n",
 		"demo_tool-1.0.0.dist-info/METADATA":         "Metadata-Version: 2.1\nName: demo-tool\nVersion: 1.0.0\n",
-		"demo_tool-1.0.0.dist-info/WHEEL":            "Wheel-Version: 1.0\nGenerator: sunbook-test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+		"demo_tool-1.0.0.dist-info/WHEEL":            "Wheel-Version: 1.0\nGenerator: dodo-test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
 		"demo_tool-1.0.0.dist-info/entry_points.txt": "[console_scripts]\ndemo-entry = demo_tool:main\n",
 		"demo_tool-1.0.0.dist-info/RECORD":           "",
 	}

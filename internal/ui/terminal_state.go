@@ -4,7 +4,7 @@ import (
 	"sync"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/terminal"
+	"dodo/internal/terminal"
 )
 
 // terminalState owns integrated terminal sessions, tabs, scrollback mirrors,

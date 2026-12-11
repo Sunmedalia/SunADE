@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 // Shared surfaces keep the three sidebars visually aligned without consuming

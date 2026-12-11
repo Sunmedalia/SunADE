@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/remote/protocol"
-	"sunade/internal/workspace"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/workspace"
 )
 
 type formatRPCTestHandler func(ctx context.Context, method string, params json.RawMessage) (any, *jsonrpc2.Error)

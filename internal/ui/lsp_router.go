@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
 )
 
 var (
@@ -132,7 +132,7 @@ func (a *App) requestPrimary(method, capability string, extra map[string]any, do
 func (a *App) requestPrimaryWithParams(method, capability string, params map[string]any, staleMsg string, done func(*editor.Document, json.RawMessage)) {
 	d := a.view().Doc
 	if len(a.docLSPBindings(d)) == 0 {
-		a.notify("Language server unavailable. Run sunade --doctor or Restart Language Servers.")
+		a.notify("Language server unavailable. Run dodo --doctor or Restart Language Servers.")
 		return
 	}
 	b := a.primaryLSPBinding(d, capability)
@@ -181,7 +181,7 @@ func (a *App) requestFanOut(method, capability string, extra map[string]any, don
 func (a *App) requestFanOutWithParams(method, capability, staleMsg string, buildParams func(*docLSPBinding) map[string]any, done func(*editor.Document, []lspFanOutResult)) {
 	d := a.view().Doc
 	if len(a.docLSPBindings(d)) == 0 {
-		a.notify("Language server unavailable. Run sunade --doctor or Restart Language Servers.")
+		a.notify("Language server unavailable. Run dodo --doctor or Restart Language Servers.")
 		return
 	}
 	bindings := a.capableLSPBindings(d, capability)

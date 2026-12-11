@@ -8,13 +8,13 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/workspace"
+	"dodo/internal/workspace"
 )
 
 func TestFullConfigHotReloadAppliesChangesAndSurvivesMalformedJSON(t *testing.T) {
 	a, _ := testApp(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"tabSize": 4, "wordWrap": "off", "theme": {"name": "sunbook"}}`), 0600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"tabSize": 4, "wordWrap": "off", "theme": {"name": "dodo"}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	a.cfg.FilePath = cfgPath
@@ -121,7 +121,7 @@ func TestDaemonAttachRefreshesIconCapabilitiesAndThemeCache(t *testing.T) {
 	a.iconCaps.ActivityIcons = "nerd"
 	a.themeColorCache = map[tcell.Color]tcell.Color{} // ensure non-nil check passes via initTheme reset
 
-	t.Setenv("SUNADE_ICONS", "ascii")
+	t.Setenv("DODO_ICONS", "ascii")
 	_, mt := testApp(t)
 	_ = mt
 	a.attachClient(AttachEvent{Screen: a.screen})

@@ -184,13 +184,13 @@ func TestSessionKittyStacksOSC7OSC52AndBell(t *testing.T) {
 
 	// OSC 7 CWD
 	if runtime.GOOS == "windows" {
-		s.Feed([]byte("\x1b]7;file:///C:/sunbook%20cwd\x07"))
-		if s.CWD != `C:\sunbook cwd` {
+		s.Feed([]byte("\x1b]7;file:///C:/dodo%20cwd\x07"))
+		if s.CWD != `C:\dodo cwd` {
 			t.Fatalf("CWD = %q", s.CWD)
 		}
 	} else {
-		s.Feed([]byte("\x1b]7;file:///tmp/sunbook%20cwd\x07"))
-		if s.CWD != "/tmp/sunbook cwd" {
+		s.Feed([]byte("\x1b]7;file:///tmp/dodo%20cwd\x07"))
+		if s.CWD != "/tmp/dodo cwd" {
 			t.Fatalf("CWD = %q", s.CWD)
 		}
 	}

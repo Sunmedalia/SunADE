@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 func (a *App) refreshGit() {

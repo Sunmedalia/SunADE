@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
 )
 
 // overviewKind orders scrollbar overview annotations by ascending visual priority.

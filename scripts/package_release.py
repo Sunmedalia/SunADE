@@ -84,28 +84,28 @@ def main():
     root = Path(__file__).resolve().parent.parent
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    name = f"sunade_{version}_{args.os}_{args.arch}"
+    name = f"dodo_{version}_{args.os}_{args.arch}"
     is_windows = args.os == "windows"
     ext = ".zip" if is_windows else ".tar.gz"
-    bin_name = "sunade.exe" if is_windows else "sunade"
+    bin_name = "dodo.exe" if is_windows else "dodo"
     archive = output / f"{name}{ext}"
 
     build_env = dict(os.environ, GOOS=args.os, GOARCH=args.arch, CGO_ENABLED="0")
-    syso_path = root / "cmd" / "sunade" / f"rsrc_windows_{args.arch}.syso"
-    static_meta = f"SUNADE_BIN_META_V1:{version}:release:END_META"
+    syso_path = root / "cmd" / "dodo" / f"rsrc_windows_{args.arch}.syso"
+    static_meta = f"DODO_BIN_META_V1:{version}:release:END_META"
     ldflags = (
         f"-s -w -X main.version={version} -X main.buildID=release"
-        f" -X sunade/internal/updater.embeddedReleaseMeta={static_meta}"
+        f" -X dodo/internal/updater.embeddedReleaseMeta={static_meta}"
     )
     if release_pubkey:
-        ldflags += f" -X sunade/internal/updater.defaultReleasePublicKeyHex={release_pubkey}"
+        ldflags += f" -X dodo/internal/updater.defaultReleasePublicKeyHex={release_pubkey}"
     if additional_pubkeys:
         ldflags += (
-            " -X sunade/internal/updater.defaultAdditionalReleasePublicKeysHex="
+            " -X dodo/internal/updater.defaultAdditionalReleasePublicKeysHex="
             + ",".join(additional_pubkeys)
         )
 
-    with tempfile.TemporaryDirectory(prefix="sunade-release-") as temp:
+    with tempfile.TemporaryDirectory(prefix="dodo-release-") as temp:
         binary = Path(temp) / bin_name
         try:
             if is_windows:
@@ -117,7 +117,7 @@ def main():
                 ], cwd=root, check=True)
             subprocess.run([
                 "go", "build", "-trimpath", "-ldflags", ldflags,
-                "-o", str(binary), "./cmd/sunade",
+                "-o", str(binary), "./cmd/dodo",
             ], cwd=root, env=build_env, check=True)
         finally:
             if is_windows:

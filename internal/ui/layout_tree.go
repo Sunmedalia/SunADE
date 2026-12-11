@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"sunade/internal/editor"
+	"dodo/internal/editor"
 )
 
 type splitAxis uint8

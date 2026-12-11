@@ -11,12 +11,12 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/remote/askpass"
-	"sunade/internal/remote/server"
-	"sunade/internal/remote/sshcfg"
-	"sunade/internal/remote/sshclient"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/remote/askpass"
+	"dodo/internal/remote/server"
+	"dodo/internal/remote/sshcfg"
+	"dodo/internal/remote/sshclient"
+	"dodo/internal/workspace"
 )
 
 func newRemoteTestScreen(t *testing.T, w, h int) tcell.Screen {

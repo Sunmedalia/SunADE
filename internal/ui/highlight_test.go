@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 func TestShiftSpansMatchesMapOffset(t *testing.T) {

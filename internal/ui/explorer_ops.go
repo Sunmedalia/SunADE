@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"sunade/internal/editor"
-	"sunade/internal/workspace"
+	"dodo/internal/editor"
+	"dodo/internal/workspace"
 )
 
 func (a *App) isPathOrChild(path, root string) bool {

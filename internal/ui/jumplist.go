@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 const (
@@ -253,7 +253,7 @@ func (a *App) workspaceSymbols() {
 		if hasAnyClient {
 			a.notify("Language server does not support workspace/symbol")
 		} else {
-			a.notify("Language server unavailable. Run sunade --doctor or Restart Language Servers.")
+			a.notify("Language server unavailable. Run dodo --doctor or Restart Language Servers.")
 		}
 		return
 	}

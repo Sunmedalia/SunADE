@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/agent"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/skills"
-	"sunade/internal/agent/tools"
-	"sunade/internal/config"
-	"sunade/internal/text"
+	"dodo/internal/agent"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/skills"
+	"dodo/internal/agent/tools"
+	"dodo/internal/config"
+	"dodo/internal/text"
 )
 
 const (
@@ -460,14 +460,14 @@ func (c *agentConfigModal) renderHarnessDetail(a *App, area rect, key string) {
 func (c *agentConfigModal) renderSkillDetail(a *App, area rect, key string) {
 	innerW := max(8, area.W-4)
 	if key == "__new_ws_skill__" || key == "__new_user_skill__" {
-		scopeLabel := "Workspace (.sunade/skills/<slug>/SKILL.md)"
+		scopeLabel := "Workspace (.dodo/skills/<slug>/SKILL.md)"
 		if key == "__new_user_skill__" {
 			scopeLabel = "User Global (<configDir>/skills/<slug>/SKILL.md)"
 		}
 		lines := []configDetailLine{
 			{key: "Location", val: scopeLabel, style: a.base.Foreground(a.colors.info)},
 			{val: "", style: a.base},
-			{val: "Creates a structured SKILL.md template with YAML frontmatter and opens it in SunADE for editing.", style: a.base},
+			{val: "Creates a structured SKILL.md template with YAML frontmatter and opens it in Dodo for editing.", style: a.base},
 			{val: "", style: a.base},
 			{val: "Skills can be loaded automatically by the agent via load_skill(name) or invoked directly via /skill <name>, /<name>, or @skill:<name>.", style: a.muted},
 		}
@@ -489,7 +489,7 @@ func (c *agentConfigModal) renderSkillDetail(a *App, area rect, key string) {
 			{val: "No skills discovered yet.", style: a.muted},
 			{val: "", style: a.base},
 			{val: "Searched directories:", style: a.base},
-			{val: "  • .sunade/skills/ (workspace)", style: a.muted},
+			{val: "  • .dodo/skills/ (workspace)", style: a.muted},
 			{val: "  • .agents/skills/ & .claude/skills/ (workspace compat)", style: a.muted},
 			{val: "  • <configDir>/skills/ (user global)", style: a.muted},
 			{val: "  • ~/.agents/skills/ & ~/.claude/skills/ (user compat)", style: a.muted},
@@ -569,7 +569,7 @@ func (c *agentConfigModal) renderMCPDetail(a *App, area rect, key string) {
 			{val: "  • Resources (resources/list + @mcp: context + mcp_read_resource)", style: a.muted},
 			{val: "  • Prompts (prompts/list + /mcp:<server>:<prompt> slash commands)", style: a.muted},
 			{val: "", style: a.base},
-			{val: "Tip: Trusted workspaces can also declare project servers in .sunade/mcp.json, .sunbook/mcp.json, or .mcp.json.", style: a.muted},
+			{val: "Tip: Trusted workspaces can also declare project servers in .dodo/mcp.json, .dodo/mcp.json, or .mcp.json.", style: a.muted},
 		}
 		c.drawDetailPane(a, area, "+ Add MCP Server", "Global config.json + 0600 .agent-secrets.json", a.accent.Background(a.base.GetBackground()).Bold(true), lines, []agentModalAction{
 			{ID: "mcp.add", Label: "Add Server", Primary: true},
@@ -1069,7 +1069,7 @@ func (a *App) runAgentConfigAction(c *agentConfigModal, m *modal, actionID, key 
 		}
 	case "prov.open":
 		a.closeModal(true)
-		a.selectACPAgent(config.NativeAgentID, "SunADE Native", config.AgentConfig{})
+		a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 	case "prov.delete":
 		a.deleteCustomNativeProvider(key)
 	case "harness.apply":
@@ -1143,7 +1143,7 @@ func (a *App) runAgentConfigAction(c *agentConfigModal, m *modal, actionID, key 
 	_ = c
 }
 
-// openAgentConfigModal opens SunBook's 5-tab split-pane Agent Control Center.
+// openAgentConfigModal opens Dodo's 5-tab split-pane Agent Control Center.
 func (a *App) openAgentConfigModal(tab, selectKey string) {
 	na := a.cfg.NativeAgent
 	if len(na.Providers) == 0 {
@@ -1230,7 +1230,7 @@ func (a *App) openAgentConfigModal(tab, selectKey string) {
 				enabled++
 			}
 		}
-		subtitle = fmt.Sprintf("%d/%d skill(s) enabled · .sunade / .agents / .claude / user", enabled, len(skList))
+		subtitle = fmt.Sprintf("%d/%d skill(s) enabled · .dodo / .agents / .claude / user", enabled, len(skList))
 		hint = "Tab/1-5 Tabs · Enter/e Toggle · p Pin to Chat · o Open · n New · r Reload · Esc Close"
 		for _, sk := range skList {
 			sk := sk
@@ -1251,7 +1251,7 @@ func (a *App) openAgentConfigModal(tab, selectKey string) {
 		items = append(items,
 			item{
 				Label:     "+ New Workspace Skill…",
-				Detail:    ".sunade/skills/",
+				Detail:    ".dodo/skills/",
 				Path:      "__new_ws_skill__",
 				BadgeKind: "info",
 				Action:    func() { a.createNewSkillWizard(true) },
@@ -1463,7 +1463,7 @@ func (a *App) openAgentConfigModal(tab, selectKey string) {
 	a.setModal(&modal{
 		Kind:     modalKindAgentConfig,
 		Content:  ctrl,
-		Title:    "Configure SunADE Native Agent",
+		Title:    "Configure Dodo Native Agent",
 		Subtitle: subtitle,
 		Items:    items,
 		Selected: selected,
@@ -1709,7 +1709,7 @@ func harnessSettingMeta(a *App, key string) harnessMeta {
 			"Applies across read_file, search_files, and git_inspect."}
 	case "h:cmdPerm":
 		return harnessMeta{"Require Command Permission", onOff(na.EffectiveRequireCommandPermission()), "On", "nativeAgent.requireCommandPermission",
-			"Prompts via SunADE's permission overlay before running shell commands via run_command.",
+			"Prompts via Dodo's permission overlay before running shell commands via run_command.",
 			"High-risk destructive commands always require explicit single-use confirmation."}
 	case "h:permTimeout":
 		return harnessMeta{"Permission Timeout", fmt.Sprintf("%ds", na.EffectivePermissionTimeoutSec()), "600s", "nativeAgent.permissionTimeoutSec",
@@ -1729,8 +1729,8 @@ func harnessSettingMeta(a *App, key string) harnessMeta {
 			"Applies immediately to rendered transcript blocks."}
 	case "h:compatSkills":
 		return harnessMeta{"Skills: Compat Directories", onOff(!na.Skills.DisableCompatDirs), "On", "nativeAgent.skills.disableCompatDirs",
-			"When enabled, automatically discovers skills in .agents/skills, .claude/skills, ~/.agents/skills, and ~/.claude/skills in addition to SunADE's native .sunade/skills (and legacy .sunbook/skills) and user config/skills.",
-			"SunADE native .sunade/skills always takes highest precedence on name collisions."}
+			"When enabled, automatically discovers skills in .agents/skills, .claude/skills, ~/.agents/skills, and ~/.claude/skills in addition to Dodo's native .dodo/skills (and legacy .dodo/skills) and user config/skills.",
+			"Dodo native .dodo/skills always takes highest precedence on name collisions."}
 	}
 	return harnessMeta{title: "Harness Settings", desc: "Select a setting on the left to inspect and edit."}
 }
@@ -2053,7 +2053,7 @@ func (a *App) createNewSkillWizard(workspaceScope bool) {
 			return
 		}
 	}
-	scopeTitle := "Workspace Skill (.sunade/skills)"
+	scopeTitle := "Workspace Skill (.dodo/skills)"
 	if !workspaceScope {
 		scopeTitle = "User Global Skill"
 	}
@@ -2068,9 +2068,9 @@ func (a *App) createNewSkillWizard(workspaceScope bool) {
 			scope := skills.ScopeUser
 			srcLabel := "user:skills"
 			if workspaceScope {
-				baseDir = filepath.Join(a.root, ".sunade", "skills")
+				baseDir = filepath.Join(a.root, ".dodo", "skills")
 				scope = skills.ScopeWorkspace
-				srcLabel = ".sunade/skills"
+				srcLabel = ".dodo/skills"
 			}
 			created, err := skills.CreateTemplate(baseDir, name, desc, scope, srcLabel)
 			if err != nil {
@@ -2206,7 +2206,7 @@ func (a *App) reconcileActiveNativeMCPAsync() {
 func (a *App) editMCPServerMenu(id string) {
 	mcfg, ok := a.cfg.NativeAgent.MCPServers[id]
 	if !ok {
-		a.notify("Workspace MCP servers must be edited in .sunade/mcp.json, .sunbook/mcp.json, or .mcp.json")
+		a.notify("Workspace MCP servers must be edited in .dodo/mcp.json, .dodo/mcp.json, or .mcp.json")
 		return
 	}
 	isHTTP := mcfg.EffectiveTransport() == "http"
@@ -2285,7 +2285,7 @@ func (a *App) editMCPServerMenu(id string) {
 func (a *App) toggleMCPServerDisabled(id string) {
 	mcfg, ok := a.cfg.NativeAgent.MCPServers[id]
 	if !ok {
-		a.notify("Workspace MCP servers are controlled via .sunade/mcp.json, .sunbook/mcp.json, or .mcp.json")
+		a.notify("Workspace MCP servers are controlled via .dodo/mcp.json, .dodo/mcp.json, or .mcp.json")
 		return
 	}
 	mcfg.Disabled = !mcfg.Disabled
@@ -2456,7 +2456,7 @@ func (a *App) showMCPServerLogs(id string) {
 func (a *App) removeMCPServer(id string) {
 	mcfg, ok := a.cfg.NativeAgent.MCPServers[id]
 	if !ok {
-		a.notify("Workspace MCP servers must be removed from .sunade/mcp.json, .sunbook/mcp.json, or .mcp.json")
+		a.notify("Workspace MCP servers must be removed from .dodo/mcp.json, .dodo/mcp.json, or .mcp.json")
 		return
 	}
 	delete(a.cfg.NativeAgent.MCPServers, id)

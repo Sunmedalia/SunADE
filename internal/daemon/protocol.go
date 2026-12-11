@@ -29,7 +29,7 @@ var (
 	// ErrUnsupported is returned on platforms where background daemons are not supported.
 	ErrUnsupported = errors.New("background daemon mode is not supported on this platform")
 	// ErrProtocolMismatch indicates client and daemon speak incompatible protocol versions.
-	ErrProtocolMismatch = errors.New("sunade daemon protocol version mismatch")
+	ErrProtocolMismatch = errors.New("dodo daemon protocol version mismatch")
 	// ErrUnsavedChanges indicates the daemon refused a shutdown request because
 	// one or more open buffers have unsaved modifications.
 	ErrUnsavedChanges = errors.New("background daemon has unsaved changes")
@@ -239,7 +239,7 @@ func CollectClientEnv() map[string]string {
 }
 
 // clientToolEnvAllowlist lists toolchain & runtime environment variables
-// forwarded on daemon attach to update SunADE's layered tool resolver without
+// forwarded on daemon attach to update Dodo's layered tool resolver without
 // mutating global terminal state.
 var clientToolEnvAllowlist = []string{
 	"HOME",

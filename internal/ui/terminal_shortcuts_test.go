@@ -11,11 +11,11 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/tty"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 )
 
-func TestTerminalShortcutToggleDisablesAndRestoresSunBookShortcuts(t *testing.T) {
+func TestTerminalShortcutToggleDisablesAndRestoresDodoShortcuts(t *testing.T) {
 	a, _ := testApp(t)
 	a.cfg.Shell = testShell()
 	a.showTerminal()
@@ -23,7 +23,7 @@ func TestTerminalShortcutToggleDisablesAndRestoresSunBookShortcuts(t *testing.T)
 
 	tab := a.terminalActive
 	if tab == nil || tab.shortcutsDisabled {
-		t.Fatal("expected new terminal tab to start with SunBook shortcuts enabled")
+		t.Fatal("expected new terminal tab to start with Dodo shortcuts enabled")
 	}
 
 	// Default behavior: Ctrl+B toggles sidebar and Ctrl+J toggles panel.
@@ -34,7 +34,7 @@ func TestTerminalShortcutToggleDisablesAndRestoresSunBookShortcuts(t *testing.T)
 	}
 	a.sidebar = sidebarBefore
 
-	// Click the header toggle button to disable SunBook shortcuts in this terminal.
+	// Click the header toggle button to disable Dodo shortcuts in this terminal.
 	clickCommand(t, a, "terminal.toggleShortcuts")
 	a.draw()
 	if !tab.shortcutsDisabled || !a.activeTerminalShortcutsDisabled() {
@@ -74,7 +74,7 @@ func TestTerminalShortcutToggleDisablesAndRestoresSunBookShortcuts(t *testing.T)
 	a.modal = nil
 	a.termFind = nil
 
-	// Global shortcuts must NOT trigger SunBook actions.
+	// Global shortcuts must NOT trigger Dodo actions.
 	a.key(tcell.NewEventKey(tcell.KeyF1, "", 0))
 	if a.modal != nil {
 		t.Fatal("F1 opened Command Palette while terminal shortcuts were disabled")
@@ -111,7 +111,7 @@ func TestTerminalShortcutToggleDisablesAndRestoresSunBookShortcuts(t *testing.T)
 	if a.termFind != nil {
 		t.Fatal("terminal.find binding fired while terminal shortcuts were disabled")
 	}
-	// Shift+PgUp must NOT scroll SunBook scrollback.
+	// Shift+PgUp must NOT scroll Dodo scrollback.
 	a.termOffset = 0
 	a.key(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModShift))
 	if a.termOffset != 0 {
@@ -135,7 +135,7 @@ func TestTerminalShortcutToggleDisablesAndRestoresSunBookShortcuts(t *testing.T)
 		t.Fatal("Esc did not close terminal find overlay when shortcuts were disabled")
 	}
 
-	// Moving focus to editor restores normal SunBook shortcuts immediately.
+	// Moving focus to editor restores normal Dodo shortcuts immediately.
 	a.focus = "editor"
 	a.key(tcell.NewEventKey(tcell.KeyCtrlB, "", tcell.ModCtrl))
 	if a.sidebar {

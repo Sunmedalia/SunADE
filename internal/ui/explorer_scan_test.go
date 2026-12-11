@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/workspace"
+	"dodo/internal/workspace"
 )
 
 type spyListFilesBackend struct {

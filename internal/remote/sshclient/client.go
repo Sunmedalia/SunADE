@@ -16,11 +16,11 @@ import (
 	"sync"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/remote/askpass"
-	"sunade/internal/remote/sshcfg"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/remote/askpass"
+	"dodo/internal/remote/sshcfg"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 )
 
 // ConnectOptions configures establishing an SSH Remote-SSH session.
@@ -350,7 +350,7 @@ func (r *sshRunner) openAttachTunnel(ctx context.Context, remoteBin, remoteSock 
 	return t, nil
 }
 
-// bootstrapAndStart ensures the remote SunADE server binary is installed and
+// bootstrapAndStart ensures the remote Dodo server binary is installed and
 // running, performing multi-strategy fallback upload if needed.
 func (r *sshRunner) bootstrapAndStart(ctx context.Context, broker *askpass.Broker) (bootstrapResult, error) {
 	progress := func(stage string) {
@@ -398,12 +398,12 @@ func (r *sshRunner) bootstrapAndStart(ctx context.Context, broker *askpass.Broke
 		if err != nil {
 			return res, fmt.Errorf("hash local server binary: %w", err)
 		}
-		progress(fmt.Sprintf("Uploading SunADE server (%s/%s) to %s…", res.OS, res.Arch, r.opts.Target.Display()))
+		progress(fmt.Sprintf("Uploading Dodo server (%s/%s) to %s…", res.OS, res.Arch, r.opts.Target.Display()))
 		if err := r.uploadBinary(ctx, localBin, res.BinDir, digest, broker); err != nil {
 			return res, fmt.Errorf("upload server binary: %w", err)
 		}
 
-		progress("Starting remote SunADE server daemon…")
+		progress("Starting remote Dodo server daemon…")
 		nonce2 := randomNonce()
 		script2, err := buildBootstrapScript(bootstrapParams{
 			Nonce:          nonce2,
@@ -457,7 +457,7 @@ func (r *sshRunner) uploadBinary(ctx context.Context, localBin, remoteBinDir, di
 	return nil
 }
 
-// Connect bootstraps/deploys the remote SunADE server, opens the multiplexed
+// Connect bootstraps/deploys the remote Dodo server, opens the multiplexed
 // tunnel, authenticates, and returns an active *RemoteBackend.
 func Connect(ctx context.Context, opts ConnectOptions) (*RemoteBackend, error) {
 	if err := opts.Target.Validate(); err != nil {
@@ -508,7 +508,7 @@ func Connect(ctx context.Context, opts ConnectOptions) (*RemoteBackend, error) {
 	return rb, nil
 }
 
-// KillRemoteServer terminates the remote sunade --server daemon for opts.Target.
+// KillRemoteServer terminates the remote dodo --server daemon for opts.Target.
 func KillRemoteServer(ctx context.Context, opts ConnectOptions) error {
 	if err := opts.Target.Validate(); err != nil {
 		return err

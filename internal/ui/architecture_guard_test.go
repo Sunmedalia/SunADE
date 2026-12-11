@@ -10,8 +10,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
 )
 
 func TestArchitectureGuardMouseZOrderAndModalBarrier(t *testing.T) {

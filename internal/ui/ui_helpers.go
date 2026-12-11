@@ -5,9 +5,9 @@ import (
 	"strings"
 
 	"github.com/rivo/uniseg"
-	"sunade/internal/config"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 )
 
 type terminalInspectSnapshot struct {

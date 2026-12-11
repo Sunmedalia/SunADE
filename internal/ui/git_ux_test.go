@@ -10,10 +10,10 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	gitservice "sunade/internal/git"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 func gitScreenRowText(a *App, x0, x1, y int) string {
@@ -200,7 +200,7 @@ func TestInlineGitBlameToggleRenderClippingAndThemes(t *testing.T) {
 	// Off by default.
 	a.draw()
 	r := a.rects[0]
-	if row0 := gitScreenRowText(a, r.X, r.X+r.W, r.Y); strings.Contains(row0, "SunBook Test") {
+	if row0 := gitScreenRowText(a, r.X, r.X+r.W, r.Y); strings.Contains(row0, "Dodo Test") {
 		t.Fatalf("inline blame rendered while disabled: %q", row0)
 	}
 
@@ -214,15 +214,15 @@ func TestInlineGitBlameToggleRenderClippingAndThemes(t *testing.T) {
 
 	row0 := gitScreenRowText(a, r.X, r.X+r.W, r.Y)
 	row1 := gitScreenRowText(a, r.X, r.X+r.W, r.Y+1)
-	if !strings.Contains(row0, "SunBook Test") || !strings.Contains(row0, "implement blame") {
+	if !strings.Contains(row0, "Dodo Test") || !strings.Contains(row0, "implement blame") {
 		t.Fatalf("expected inline blame virtual text on cursor line 0, got %q", row0)
 	}
-	if strings.Contains(row1, "SunBook Test") {
+	if strings.Contains(row1, "Dodo Test") {
 		t.Fatalf("non-cursor line 1 should not render inline blame: %q", row1)
 	}
 
 	// Verify muted italic styling on virtual text cell.
-	idx := strings.Index(row0, "SunBook Test")
+	idx := strings.Index(row0, "Dodo Test")
 	_, blameStyle, _ := a.screen.Get(r.X+idx, r.Y)
 	if blameStyle.GetForeground() != a.colors.muted || blameStyle.GetAttributes()&tcell.AttrItalic == 0 {
 		t.Fatalf("blame style fg=%v attrs=%v, want muted italic", blameStyle.GetForeground(), blameStyle.GetAttributes())
@@ -259,7 +259,7 @@ func TestInlineGitBlameToggleRenderClippingAndThemes(t *testing.T) {
 	// Toggling off hides virtual text immediately.
 	a.execute("git.blame")
 	a.draw()
-	if after := gitScreenRowText(a, a.rects[0].X, a.rects[0].X+a.rects[0].W, a.rects[0].Y); strings.Contains(after, "SunBook Test") {
+	if after := gitScreenRowText(a, a.rects[0].X, a.rects[0].X+a.rects[0].W, a.rects[0].Y); strings.Contains(after, "Dodo Test") {
 		t.Fatalf("inline blame remained visible after toggle off: %q", after)
 	}
 }
@@ -327,7 +327,7 @@ func TestWordLevelDiffSpansAndComparisonRendering(t *testing.T) {
 	c.highlight(a.base, a.themeSyntax)
 	a.comparison = c
 
-	for _, themeName := range []string{"sunbook", "github-light", "terminal-default"} {
+	for _, themeName := range []string{"dodo", "github-light", "terminal-default"} {
 		preset, _ := config.FindTheme(themeName)
 		a.applyTheme(preset.Theme)
 		c.highlight(a.base, a.themeSyntax)

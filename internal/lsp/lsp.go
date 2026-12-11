@@ -22,9 +22,9 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/text"
-	"sunade/internal/toolpath"
+	"dodo/internal/config"
+	"dodo/internal/text"
+	"dodo/internal/toolpath"
 )
 
 type Position struct {
@@ -711,7 +711,7 @@ func StartWithOptions(parent context.Context, root string, s config.Server, opts
 }
 
 // StartStream initializes an LSP client over an already-connected bidirectional
-// byte stream (for example, a multiplexed stream to a remote SunBook server).
+// byte stream (for example, a multiplexed stream to a remote Dodo server).
 func StartStream(parent context.Context, root string, s config.Server, rw io.ReadWriteCloser, wait func() error, closeExtra func(), onDiagnostics func(Diagnostics), onMessage func(string)) (*Client, error) {
 	return StartStreamWithStderr(parent, root, s, rw, nil, wait, closeExtra, onDiagnostics, onMessage)
 }
@@ -781,7 +781,7 @@ func startClient(ctx context.Context, cancel context.CancelFunc, root, targetOS 
 	if localPID {
 		processID = os.Getpid()
 	}
-	params := map[string]any{"processId": processID, "rootUri": c.URI(root), "clientInfo": map[string]any{"name": "SunBook", "version": "0.1.0"}, "workspaceFolders": []map[string]any{{"uri": c.URI(root), "name": baseForOS(root, c.targetOS)}}, "capabilities": map[string]any{
+	params := map[string]any{"processId": processID, "rootUri": c.URI(root), "clientInfo": map[string]any{"name": "Dodo", "version": "0.1.0"}, "workspaceFolders": []map[string]any{{"uri": c.URI(root), "name": baseForOS(root, c.targetOS)}}, "capabilities": map[string]any{
 		"general":   map[string]any{"positionEncodings": []string{"utf-16"}},
 		"window":    map[string]any{"workDoneProgress": true},
 		"workspace": map[string]any{"configuration": true, "workspaceFolders": true, "workspaceEdit": map[string]any{"documentChanges": true, "resourceOperations": []string{}}, "symbol": map[string]any{"dynamicRegistration": false}, "inlayHint": map[string]any{"refreshSupport": true}, "didChangeWatchedFiles": map[string]any{"dynamicRegistration": true}},
@@ -1066,7 +1066,7 @@ func (c *Client) loop() {
 				continue
 			}
 			c.requestID++
-			id := fmt.Sprintf("sunbook-%d", c.requestID)
+			id := fmt.Sprintf("dodo-%d", c.requestID)
 			// User cancellation completes the callback immediately, but must not
 			// close a healthy transport while a message is being written.
 			writeCtx, finishWrite := c.writeContext()

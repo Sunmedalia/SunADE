@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/text"
 )
 
 type completionTestServer struct {

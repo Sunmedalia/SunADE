@@ -15,11 +15,11 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 )
 
 type uiFakeCompletionLSP struct {

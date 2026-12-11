@@ -297,7 +297,7 @@ func TestSaveADEConfigRoundTrip(t *testing.T) {
 		DefaultMuxLayout:    "grid",
 		MaxActiveLanes:      10,
 		ShowSessionsSidebar: BoolPtr(false),
-		WorktreeBaseDir:     ".sunade-wt",
+		WorktreeBaseDir:     ".dodo-wt",
 	}
 	if err := SaveADEConfig(path, wantADE); err != nil {
 		t.Fatalf("SaveADEConfig failed: %v", err)
@@ -315,7 +315,7 @@ func TestSaveADEConfigRoundTrip(t *testing.T) {
 		cfg.ADE.DefaultMuxLayout != "grid" ||
 		cfg.ADE.MaxActiveLanes != 10 ||
 		cfg.ADE.EffectiveShowSessionsSidebar() ||
-		cfg.ADE.WorktreeBaseDir != ".sunade-wt" ||
+		cfg.ADE.WorktreeBaseDir != ".dodo-wt" ||
 		cfg.TabSize != 2 {
 		t.Fatalf("round-trip mismatch: tabSize=%d ade=%+v", cfg.TabSize, cfg.ADE)
 	}

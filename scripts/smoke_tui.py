@@ -18,8 +18,8 @@ import time
 
 
 def main():
-    binary = str(Path(sys.argv[1] if len(sys.argv) > 1 else "./sunbook").resolve())
-    with tempfile.TemporaryDirectory(prefix="sunbook-smoke-") as workspace:
+    binary = str(Path(sys.argv[1] if len(sys.argv) > 1 else "./dodo").resolve())
+    with tempfile.TemporaryDirectory(prefix="dodo-smoke-") as workspace:
         path = Path(workspace) / "notes.txt"
         path.write_text("original\n", encoding="utf-8")
         nested = Path(workspace) / "nested" / "needle.txt"
@@ -32,11 +32,11 @@ def main():
         history = Path(workspace) / "history.go"
         history.write_text('package history\nvar value = "committed"\n', encoding="utf-8")
         subprocess.run(["git", "init", "-q", workspace], check=True, capture_output=True)
-        for key, value in [("user.name", "SunBook Test"), ("user.email", "test@example.invalid"),
+        for key, value in [("user.name", "Dodo Test"), ("user.email", "test@example.invalid"),
                            ("commit.gpgsign", "false"), ("core.hooksPath", "/dev/null")]:
             subprocess.run(["git", "-C", workspace, "config", key, value], check=True, capture_output=True)
         subprocess.run(["git", "-C", workspace, "add", "--", "history.go"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", workspace, "-c", "user.name=SunBook Test",
+        subprocess.run(["git", "-C", workspace, "-c", "user.name=Dodo Test",
                         "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
                         "-c", "core.hooksPath=/dev/null", "commit", "--allow-empty", "-m", "SMOKE LOG"],
                        check=True, capture_output=True)
@@ -47,7 +47,7 @@ def main():
                    NO_COLOR="", TCELL_TRUECOLOR="enable",
                    TCELL_KEYBOARD_PROTOCOL="legacy", TCELL_NEGOTIATE="disable")
         env.pop("LC_CTYPE", None)
-        env.pop("SUNBOOK_ICONS", None)
+        env.pop("DODO_ICONS", None)
         env.pop("NERD_FONT", None)
         proc = subprocess.Popen([binary, "--config", str(config), str(path)], stdin=slave, stdout=slave,
                                 stderr=slave, cwd=workspace, env=env, start_new_session=True,
@@ -123,7 +123,7 @@ def main():
             return x, y
 
         try:
-            wait_for(lambda: has_text(b"SUNBOOK"), "first screen")
+            wait_for(lambda: has_text(b"DODO"), "first screen")
             wait_for(lambda: has_text("\ue73c".encode()) and has_text("\ue7a8".encode()),
                      "Python and Rust use Nerd Font auto icons in Explorer")
             # Bracketed paste is one edit and must preserve all UTF-8 graphemes.
@@ -147,49 +147,49 @@ def main():
             os.write(master, b"\x1bOS")
             wait_for(lambda: find_cell("\uf1f8", min_x=32) is not None, "terminal controls")
             panel_row = find_cell("\uf1f8", min_x=32)[1] - 1
-            paste("SUNBOOK_KEEP=retained; printf 'SHELL_%s\\n' READY\n")
+            paste("DODO_KEEP=retained; printf 'SHELL_%s\\n' READY\n")
             wait_for(lambda: has_text(b"SHELL_READY"), "shell command")
             clear_output()
             click_cell("\uf067", "terminal + button", row=panel_row, min_x=32)  # Terminal + creates a separate shell.
             wait_for(lambda: has_text("2 ·".encode()), "second terminal session active")
-            paste("SUNBOOK_SECOND=second; printf 'SECOND_%s\\n' \"${SUNBOOK_KEEP-unset}\"\n")
+            paste("DODO_SECOND=second; printf 'SECOND_%s\\n' \"${DODO_KEEP-unset}\"\n")
             wait_for(lambda: has_text(b"SECOND_unset"), "new terminal has independent environment")
             clear_output()
             sel_x, sel_y = click_cell("▾", "terminal session selector", row=panel_row, min_x=32)
             wait_for(lambda: has_text("✓".encode()), "terminal dropdown beneath its button")
             click(sel_x, sel_y + 2)  # First session, directly below the selector.
-            paste("printf 'FIRST_%s\\n' \"$SUNBOOK_KEEP\"\n")
+            paste("printf 'FIRST_%s\\n' \"$DODO_KEEP\"\n")
             wait_for(lambda: has_text(b"FIRST_retained"), "switching restores original shell")
             clear_output()
             sel_x, sel_y = click_cell("▾", "terminal session selector", row=panel_row, min_x=32)
             wait_for(lambda: has_text("✓".encode()), "terminal dropdown reopens")
             click(sel_x, sel_y + 3)  # Second session.
             click_cell("\uf1f8", "terminal kill button", row=panel_row, min_x=32)  # Kill only the second shell, automatically restoring the first.
-            paste("printf 'SURVIVING_%s\\n' \"$SUNBOOK_KEEP\"\n")
+            paste("printf 'SURVIVING_%s\\n' \"$DODO_KEEP\"\n")
             wait_for(lambda: has_text(b"SURVIVING_retained"), "Kill preserves other terminal sessions")
             clear_output()
             click_cell("\uf061", "right dock button", row=panel_row, min_x=32)  # Right docking control in the bottom panel header
             wait_for(lambda: find_cell("\uf063", row=1, min_x=32) is not None, "right dock control")
-            paste('printf \'DOCK_%s\\n\' "$SUNBOOK_KEEP"\n')
+            paste('printf \'DOCK_%s\\n\' "$DODO_KEEP"\n')
             wait_for(lambda: has_text(b"DOCK_retained"), "right dock preserves shell session")
             clear_output()
             click_cell("\uf063", "bottom dock button", row=1, min_x=32)  # Bottom docking control in the right panel header
             wait_for(lambda: find_cell("\uf061", row=panel_row, min_x=32) is not None, "bottom dock restored")
-            paste('printf \'BOTTOM_%s\\n\' "$SUNBOOK_KEEP"\n')
+            paste('printf \'BOTTOM_%s\\n\' "$DODO_KEEP"\n')
             wait_for(lambda: has_text(b"BOTTOM_retained"), "bottom dock preserves shell session")
             clear_output()
             os.write(master, b"\x0a\x1bOS")  # Ctrl+J hides, F4 opens same session
-            paste('printf \'SESSION_%s\\n\' "$SUNBOOK_KEEP"\n')
+            paste('printf \'SESSION_%s\\n\' "$DODO_KEEP"\n')
             wait_for(lambda: has_text(b"SESSION_retained"), "Ctrl+J preserves shell")
             clear_output()
             click_cell("\uf00d", "hide panel button", row=panel_row, min_x=32)  # Hide in a 110x32 terminal, default 12-row panel
             os.write(master, b"\x1bOS")
-            paste('printf \'HIDDEN_%s\\n\' "$SUNBOOK_KEEP"\n')
+            paste('printf \'HIDDEN_%s\\n\' "$DODO_KEEP"\n')
             wait_for(lambda: has_text(b"HIDDEN_retained"), "Hide button preserves shell")
             clear_output()
             click_cell("\uf1f8", "terminal kill button", row=panel_row, min_x=32)  # Kill, then F4 must create a new session
             os.write(master, b"\x1bOS")
-            paste('printf \'KILL_%s\\n\' "${SUNBOOK_KEEP-unset}"\n')
+            paste('printf \'KILL_%s\\n\' "${DODO_KEEP-unset}"\n')
             wait_for(lambda: has_text(b"KILL_unset"), "Kill ends shell session")
             os.write(master, b"\x0a")  # hide panel from shell focus
 
@@ -337,7 +337,7 @@ def main():
             for theme, label in [("catppuccin-mocha", "Catppuccin Mocha"),
                                  ("gruvbox-light", "Gruvbox Light"),
                                  ("github-light", "GitHub Light"), ("auto", "Auto"),
-                                 ("terminal-default", "Terminal Default"), ("sunbook", "SunBook")]:
+                                 ("terminal-default", "Terminal Default"), ("dodo", "Dodo")]:
                 clear_output()
                 click(3, 29)  # Settings gear: opens/focuses Settings tab with Theme as the first entry.
                 wait_for(lambda: "Settings" in screen.text and "Theme…" in screen.text, "theme Settings entry")
@@ -357,9 +357,9 @@ def main():
             if json.loads(config.read_text())["shell"] != "/bin/sh":
                 raise AssertionError("theme selection overwrote shell configuration")
 
-            # Live preview from fixed SunBook theme: Terminal Default must use host
+            # Live preview from fixed Dodo theme: Terminal Default must use host
             # terminal background for whitespace & plain text, and Auto must track host
-            # color changes without mutating active SunBook theme or config on Esc.
+            # color changes without mutating active Dodo theme or config on Esc.
             def find_row(needle):
                 for y, line in enumerate(screen.text.splitlines()):
                     x = line.find(needle)
@@ -400,7 +400,7 @@ def main():
                         f"Terminal Default preview text/whitespace at ({y_code},{x}) inherited bg {screen.bgs.get((y_code, x))}")
 
             # At 100x16 height the preview renders a scrollbar; its track & thumb must
-            # also use the host terminal background instead of SunBook's #161e2b.
+            # also use the host terminal background instead of Dodo's #161e2b.
             clear_output()
             fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 16, 100, 0, 0))
             wait_for(lambda: (row := find_row("ANSI terminal palette")) is not None
@@ -431,7 +431,7 @@ def main():
             fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 110, 0, 0))
             wait_for(lambda: find_row("DIFF & STATUS") is not None, "restore 110x32 after scrollable preview check")
 
-            # Change host palette from dark -> light while SunBook is active, then highlight Auto.
+            # Change host palette from dark -> light while Dodo is active, then highlight Auto.
             host_colors[b"10"], host_colors[b"11"] = b"rgb:2020/2020/2020", b"rgb:f8f8/f8f8/f8f8"
             clear_output()
             os.write(master, b"\x15")  # Ctrl+U clears filter
@@ -449,17 +449,17 @@ def main():
                      and screen.bgs.get((row[0], row[1])) == ("rgb", 18, 18, 18),
                      "Auto preview refreshes live when host terminal switches light to dark")
 
-            # Esc closes preview without changing active SunBook theme or saved config,
+            # Esc closes preview without changing active Dodo theme or saved config,
             # returning directly to the open Settings workspace tab.
             clear_output()
             os.write(master, b"\x1b")
             wait_for(lambda: "Color Theme" not in screen.text and "Filter settings" in screen.text,
                      "Esc cancels Auto preview cleanly and returns to Settings tab")
             after_esc = json.loads(config.read_text())
-            if after_esc.get("theme", {}).get("name") != "sunbook" or after_esc.get("shell") != "/bin/sh":
+            if after_esc.get("theme", {}).get("name") != "dodo" or after_esc.get("shell") != "/bin/sh":
                 raise AssertionError(f"Auto preview cancel altered saved config: {after_esc!r}")
             if ("rgb", 22, 30, 43) not in screen.bgs.values() or ("rgb", 18, 18, 18) in screen.bgs.values():
-                raise AssertionError("Auto preview cancel did not keep active SunBook theme background")
+                raise AssertionError("Auto preview cancel did not keep active Dodo theme background")
 
             # Settings live icon preview supports Auto, Nerd Font, Expressive, and Classic and persists each selection.
             # Settings tab stays open at Theme (index 0); move down once to File Icons (index 1).
@@ -478,7 +478,7 @@ def main():
                     wait_for(lambda: has_text("📄".encode()),
                              "Expressive file icons render pure width-2 file pictograms")
             saved_icons = json.loads(config.read_text())
-            if saved_icons.get("activityIcons") != "auto" or saved_icons.get("theme", {}).get("name") != "sunbook":
+            if saved_icons.get("activityIcons") != "auto" or saved_icons.get("theme", {}).get("name") != "dodo":
                 raise AssertionError("file icons overwrote theme or button icons")
 
             # Settings workspace tab: category switching, search, in-place stepper + reset, and Esc close back to editor.
@@ -650,7 +650,7 @@ def main():
             fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 100, 0, 0))
             clear_output()
             os.write(master, b"\x11")  # Ctrl+Q: opens daemon exit choice modal
-            wait_for(lambda: has_text(b"Exit SunBook") and has_text(b"Keep in background") and has_text(b"Quit completely"),
+            wait_for(lambda: has_text(b"Exit Dodo") and has_text(b"Keep in background") and has_text(b"Quit completely"),
                      "Ctrl+Q exit confirmation modal")
             os.write(master, b"\x1b[B\r")  # Choose Quit completely
             deadline = time.monotonic() + 5
@@ -691,7 +691,7 @@ def ade_smoke(binary, workspace, config, path):
                NO_COLOR="", TCELL_TRUECOLOR="enable",
                TCELL_KEYBOARD_PROTOCOL="legacy", TCELL_NEGOTIATE="disable")
     env.pop("LC_CTYPE", None)
-    env.pop("SUNBOOK_ICONS", None)
+    env.pop("DODO_ICONS", None)
     env.pop("NERD_FONT", None)
     proc = subprocess.Popen(
         [binary, "--ade", "--no-daemon", "--no-session", "--config", str(config), str(path)],

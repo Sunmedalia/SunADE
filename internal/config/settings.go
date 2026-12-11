@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sunade/internal/toolmgr"
+	"dodo/internal/toolmgr"
 )
 
 func SaveIcons(path, files, activity string) error {
@@ -67,7 +67,7 @@ func saveSettingsMode(path string, changes map[string]any, private bool) error {
 	if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".sunade-config-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".dodo-config-*")
 	if err != nil {
 		return err
 	}
@@ -156,7 +156,7 @@ func SaveMarkdownPreviewSyncScroll(path string, enabled bool) error {
 	return saveSettings(path, map[string]any{"markdownPreviewSyncScroll": enabled})
 }
 
-// SaveMouseCapture records whether SunBook captures the mouse. Turning it off
+// SaveMouseCapture records whether Dodo captures the mouse. Turning it off
 // lets the host terminal (for example a browser terminal without OSC 52) do
 // its own text selection and copy.
 func SaveMouseCapture(path string, enabled bool) error {
@@ -215,7 +215,7 @@ func LoadMouseCapture(path string) (bool, error) {
 	return ParseMouseCapture(data)
 }
 
-// SaveCompactUI records whether SunBook uses compact icon-only toolbar/panel
+// SaveCompactUI records whether Dodo uses compact icon-only toolbar/panel
 // labels and abbreviated terminal session titles.
 func SaveCompactUI(path string, enabled bool) error {
 	return saveSettings(path, map[string]any{"compactUI": enabled})

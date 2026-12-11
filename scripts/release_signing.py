@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage persistent SunADE release signing config and publish-time guards."""
+"""Manage persistent Dodo release signing config and publish-time guards."""
 
 from __future__ import annotations
 
@@ -145,8 +145,8 @@ def sign_release(
     config_path: Path,
     sums_path: Path,
     sig_path: Path,
-    key_env: str = "SUNADE_RELEASE_SIGNING_KEY",
-    cosign_key_env: str = "SUNADE_RELEASE_COSIGN_KEY",
+    key_env: str = "DODO_RELEASE_SIGNING_KEY",
+    cosign_key_env: str = "DODO_RELEASE_COSIGN_KEY",
     repo_root: Path = REPO_ROOT,
 ) -> None:
     cfg = load_signing_config(config_path)
@@ -253,8 +253,8 @@ def main(argv: list[str] | None = None) -> int:
     p_sign.add_argument("--config", type=Path, default=DEFAULT_SIGNING_CONFIG)
     p_sign.add_argument("--sums", type=Path, required=True)
     p_sign.add_argument("--sig", type=Path, required=True)
-    p_sign.add_argument("--key-env", default="SUNADE_RELEASE_SIGNING_KEY")
-    p_sign.add_argument("--cosign-key-env", default="SUNADE_RELEASE_COSIGN_KEY")
+    p_sign.add_argument("--key-env", default="DODO_RELEASE_SIGNING_KEY")
+    p_sign.add_argument("--cosign-key-env", default="DODO_RELEASE_COSIGN_KEY")
     p_sign.add_argument("--repo-root", type=Path, default=REPO_ROOT)
 
     p_ver = sub.add_parser("verify-assets", help="verify SHA256SUMS.sig presence and validity before publishing")

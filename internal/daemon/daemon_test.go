@@ -101,12 +101,12 @@ func TestRuntimeDirLengthAndIsolation(t *testing.T) {
 	if !Supported() {
 		t.Skip("daemon unsupported on this platform")
 	}
-	t.Setenv("SUNADE_DAEMON_DIR", "")
-	dirA, err := RuntimeDir("/some/very/long/path/to/configA/sunade/config.json")
+	t.Setenv("DODO_DAEMON_DIR", "")
+	dirA, err := RuntimeDir("/some/very/long/path/to/configA/dodo/config.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirB, err := RuntimeDir("/some/very/long/path/to/configB/sunade/config.json")
+	dirB, err := RuntimeDir("/some/very/long/path/to/configB/dodo/config.json")
 	if err != nil {
 		t.Fatal(err)
 	}

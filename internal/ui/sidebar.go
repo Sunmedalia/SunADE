@@ -2,7 +2,7 @@ package ui
 
 import (
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 type sideHit struct {
@@ -104,7 +104,7 @@ func (a *App) drawDrawerSwitcher(r rect) {
 		}
 		st := a.chrome.Background(a.colors.inset).Foreground(a.colors.muted)
 		if a.sidebarView == v.view {
-			st = a.base.Foreground(a.accent.GetForeground()).Bold(true)
+			st = a.base.Background(a.colors.raised).Foreground(a.accent.GetForeground()).Bold(true)
 		}
 		a.fill(rect{x, r.Y, tw, 1}, st)
 		a.put(x, r.Y, tw, txt, st)

@@ -8,7 +8,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 type mouseCaptureFileState struct {

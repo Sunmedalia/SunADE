@@ -273,7 +273,7 @@ type MuxOKResponse struct {
 	PaneID      int    `json:"paneId,omitempty"`
 }
 
-// Control sends a single ModeControl RPC to a running SunADE daemon socket and
+// Control sends a single ModeControl RPC to a running Dodo daemon socket and
 // decodes its JSON response into resp (when resp is non-nil).
 func Control(ctx context.Context, sockPath, action string, req any, resp any) error {
 	if ctx == nil {

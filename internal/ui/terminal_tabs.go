@@ -11,8 +11,8 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 )
 
 const (
@@ -320,18 +320,18 @@ func (a *App) muxEnvForTerminalTab(tab *terminalTab) []string {
 	var env []string
 	if a.daemon != nil {
 		if a.daemon.SelfID != "" {
-			env = append(env, "SUNADE_DAEMON_ID="+a.daemon.SelfID)
+			env = append(env, "DODO_DAEMON_ID="+a.daemon.SelfID)
 		}
 		if a.daemon.SocketPath != "" {
-			env = append(env, "SUNADE_DAEMON_SOCK="+a.daemon.SocketPath)
+			env = append(env, "DODO_DAEMON_SOCK="+a.daemon.SocketPath)
 		}
 	}
 	if tab != nil {
 		if tab.muxWSID > 0 {
-			env = append(env, fmt.Sprintf("SUNADE_WORKSPACE_ID=%d", tab.muxWSID))
+			env = append(env, fmt.Sprintf("DODO_WORKSPACE_ID=%d", tab.muxWSID))
 		}
 		if tab.muxPaneID > 0 {
-			env = append(env, fmt.Sprintf("SUNADE_PANE_ID=%%%d", tab.muxPaneID))
+			env = append(env, fmt.Sprintf("DODO_PANE_ID=%%%d", tab.muxPaneID))
 		}
 	}
 	return env

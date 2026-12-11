@@ -13,11 +13,11 @@ import (
 )
 
 func targetLockPath(targetPath string) string {
-	return filepath.Join(filepath.Dir(targetPath), ".sunade-update-"+filepath.Base(targetPath)+".lock")
+	return filepath.Join(filepath.Dir(targetPath), ".dodo-update-"+filepath.Base(targetPath)+".lock")
 }
 
 func swapLockPath(targetPath string) string {
-	return filepath.Join(filepath.Dir(targetPath), ".sunade-swap-"+filepath.Base(targetPath)+".lock")
+	return filepath.Join(filepath.Dir(targetPath), ".dodo-swap-"+filepath.Base(targetPath)+".lock")
 }
 
 // withTargetLock serializes binary replacements targeting targetPath using a

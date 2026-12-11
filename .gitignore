@@ -1,7 +1,7 @@
-/sunade
-/sunade.exe
-/cmd/sunade/rsrc_windows_*.syso
-/sunbook
+/dodo
+/dodo.exe
+/cmd/dodo/rsrc_windows_*.syso
+/dodo
 /dist/
 /coverage.out
 *.test
@@ -12,5 +12,5 @@ __pycache__/
 /.worktrees/
 /.team/
 .DS_Store
-/sunbook.exe
-/cmd/sunbook/rsrc_windows_*.syso
+/dodo.exe
+/cmd/dodo/rsrc_windows_*.syso

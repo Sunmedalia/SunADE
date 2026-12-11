@@ -10,9 +10,9 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 func lspScreenRowText(a *App, y, x0, x1 int) string {
@@ -240,19 +240,19 @@ func (s mockLSPNavServer) Handle(ctx context.Context, c *jsonrpc2.Conn, r *jsonr
 }
 
 func TestUILSPNavHelper(t *testing.T) {
-	if os.Getenv("SUNBOOK_UI_LSP_NAV_HELPER") != "1" {
+	if os.Getenv("DODO_UI_LSP_NAV_HELPER") != "1" {
 		return
 	}
 	ctx := context.Background()
-	c := jsonrpc2.NewConn(ctx, jsonrpc2.NewBufferedStream(testStdio{os.Stdin, os.Stdout}, jsonrpc2.VSCodeObjectCodec{}), mockLSPNavServer{root: os.Getenv("SUNBOOK_UI_LSP_NAV_ROOT")})
+	c := jsonrpc2.NewConn(ctx, jsonrpc2.NewBufferedStream(testStdio{os.Stdin, os.Stdout}, jsonrpc2.VSCodeObjectCodec{}), mockLSPNavServer{root: os.Getenv("DODO_UI_LSP_NAV_ROOT")})
 	<-c.DisconnectNotify()
 	os.Exit(0)
 }
 
 func startMockNavLSP(t *testing.T, a *App) *lsp.Client {
 	t.Helper()
-	t.Setenv("SUNBOOK_UI_LSP_NAV_HELPER", "1")
-	t.Setenv("SUNBOOK_UI_LSP_NAV_ROOT", a.root)
+	t.Setenv("DODO_UI_LSP_NAV_HELPER", "1")
+	t.Setenv("DODO_UI_LSP_NAV_ROOT", a.root)
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -393,8 +393,8 @@ func TestSignatureHelpFloatingBarOverloadsAndAutoTrigger(t *testing.T) {
 	a.applyTheme(preset.Theme)
 	a.draw()
 	assertTerminalBackgrounds(t, a)
-	sunbookTheme, _ := config.FindTheme("sunbook")
-	a.applyTheme(sunbookTheme.Theme)
+	dodoTheme, _ := config.FindTheme("dodo")
+	a.applyTheme(dodoTheme.Theme)
 
 	// Esc dismisses signature bar.
 	a.key(tcell.NewEventKey(tcell.KeyEsc, "", 0))

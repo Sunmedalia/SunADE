@@ -229,7 +229,7 @@ func (p *localPTY) closeAllHandles() {
 
 func createConPTYInputPipe() (inRead, inWrite, stopEvent windows.Handle, err error) {
 	seq := conptyInputPipeSeq.Add(1)
-	pipeName := fmt.Sprintf(`\\.\pipe\sunbook-conpty-in-%d-%d-%d`, os.Getpid(), time.Now().UnixNano(), seq)
+	pipeName := fmt.Sprintf(`\\.\pipe\dodo-conpty-in-%d-%d-%d`, os.Getpid(), time.Now().UnixNano(), seq)
 	pipeNameUTF16, err := windows.UTF16PtrFromString(pipeName)
 	if err != nil {
 		return 0, 0, 0, err

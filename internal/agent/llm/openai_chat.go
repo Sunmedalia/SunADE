@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 const defaultOpenAIBaseURL = "https://api.openai.com/v1"

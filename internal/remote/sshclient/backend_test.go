@@ -25,19 +25,19 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/remote/mux"
-	"sunade/internal/remote/protocol"
-	"sunade/internal/remote/server"
-	"sunade/internal/remote/sshcfg"
-	"sunade/internal/search"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
-	"sunade/internal/toolmgr"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/remote/mux"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/remote/server"
+	"dodo/internal/remote/sshcfg"
+	"dodo/internal/search"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 )
 
 func TestRemoteBackendEndToEndWithRealServer(t *testing.T) {
@@ -224,7 +224,7 @@ func TestRemoteBackendEndToEndWithRealServer(t *testing.T) {
 	gotMarker := make(chan struct{}, 1)
 	sess, err := rb.StartTerminal(ctx, "/bin/sh", root, 80, 24, func(data []byte) {
 		ptyOut.Write(data)
-		if strings.Contains(ptyOut.String(), "SUNBOOK_REMOTE_PTY_OK") {
+		if strings.Contains(ptyOut.String(), "DODO_REMOTE_PTY_OK") {
 			select {
 			case gotMarker <- struct{}{}:
 			default:
@@ -234,7 +234,7 @@ func TestRemoteBackendEndToEndWithRealServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartTerminal failed: %v", err)
 	}
-	if err := sess.SendInput("echo SUNBOOK_REMOTE_PTY_OK", terminal.InputOptions{Submit: true}); err != nil {
+	if err := sess.SendInput("echo DODO_REMOTE_PTY_OK", terminal.InputOptions{Submit: true}); err != nil {
 		t.Fatalf("PTY SendInput failed: %v", err)
 	}
 	select {
@@ -249,7 +249,7 @@ func TestRemoteBackendEndToEndWithRealServer(t *testing.T) {
 
 	// 7. Doctor over RPC.
 	docOut, err := rb.Doctor(ctx, config.Default())
-	if err != nil || !strings.Contains(docOut, "Remote SunADE Server") {
+	if err != nil || !strings.Contains(docOut, "Remote Dodo Server") {
 		t.Fatalf("Doctor unexpected: %q err=%v", docOut, err)
 	}
 }
@@ -262,9 +262,9 @@ type fakeLSPStdio struct {
 func (fakeLSPStdio) Close() error { return nil }
 
 // TestFakeLSPHelper acts as a minimal stdio LSP server subprocess when
-// SUNBOOK_TEST_REMOTE_LSP=1 is set.
+// DODO_TEST_REMOTE_LSP=1 is set.
 func TestFakeLSPHelper(t *testing.T) {
-	if os.Getenv("SUNBOOK_TEST_REMOTE_LSP") != "1" {
+	if os.Getenv("DODO_TEST_REMOTE_LSP") != "1" {
 		return
 	}
 	stream := jsonrpc2.NewBufferedStream(fakeLSPStdio{os.Stdin, os.Stdout}, jsonrpc2.VSCodeObjectCodec{})
@@ -341,7 +341,7 @@ func TestRemoteTerminalAndLSPRPCsScopedToCreatingTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	lspWrapper := filepath.Join(root, "fake-lsp.sh")
-	lspScript := "#!/bin/sh\nexport SUNBOOK_TEST_REMOTE_LSP=1\nexec " + shellQuote(exe) + " -test.run=^TestFakeLSPHelper$\n"
+	lspScript := "#!/bin/sh\nexport DODO_TEST_REMOTE_LSP=1\nexec " + shellQuote(exe) + " -test.run=^TestFakeLSPHelper$\n"
 	if err := os.WriteFile(lspWrapper, []byte(lspScript), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -779,7 +779,7 @@ func TestRemoteStartLSPCancelBeforeOpenReplyAndHotReconfigure(t *testing.T) {
 		t.Fatal(err)
 	}
 	script2 := filepath.Join(root, "fake-lsp2.sh")
-	scriptBody := "#!/bin/sh\nif kill -0 \"$(cat \"$1\")\" 2>/dev/null; then\n  echo OVERLAP > \"$2\"\nfi\nexport SUNBOOK_TEST_REMOTE_LSP=1\nexec " + shellQuote(exe) + " -test.run=^TestFakeLSPHelper$\n"
+	scriptBody := "#!/bin/sh\nif kill -0 \"$(cat \"$1\")\" 2>/dev/null; then\n  echo OVERLAP > \"$2\"\nfi\nexport DODO_TEST_REMOTE_LSP=1\nexec " + shellQuote(exe) + " -test.run=^TestFakeLSPHelper$\n"
 	if err := os.WriteFile(script2, []byte(scriptBody), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -853,7 +853,7 @@ func TestRemoteSystemMetricsLookPathLSPStderrAndNetworkProxy(t *testing.T) {
 	if err != nil || shPath == "" {
 		t.Fatalf("LookPath(sh) = (%q, %v)", shPath, err)
 	}
-	if _, err := rb.LookPath(ctx, "nonexistent-sunade-binary-xyz"); err == nil {
+	if _, err := rb.LookPath(ctx, "nonexistent-dodo-binary-xyz"); err == nil {
 		t.Fatal("expected LookPath error for missing binary")
 	}
 
@@ -873,7 +873,7 @@ func TestRemoteSystemMetricsLookPathLSPStderrAndNetworkProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	lspScript := filepath.Join(root, "stderr-lsp.sh")
-	body := "#!/bin/sh\necho \"live remote lsp stderr marker\" >&2\nexport SUNBOOK_TEST_REMOTE_LSP=1\nexec " + shellQuote(exe) + " -test.run=^TestFakeLSPHelper$\n"
+	body := "#!/bin/sh\necho \"live remote lsp stderr marker\" >&2\nexport DODO_TEST_REMOTE_LSP=1\nexec " + shellQuote(exe) + " -test.run=^TestFakeLSPHelper$\n"
 	if err := os.WriteFile(lspScript, []byte(body), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -1004,7 +1004,7 @@ func TestRemoteLSPStderrOrderedChunksAndConnIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	lspScript := filepath.Join(root, "ordered-stderr-lsp.sh")
-	scriptBody := "#!/bin/sh\ni=0\nwhile [ $i -lt 40 ]; do\n  printf 'chunk-%02d\\n' \"$i\" >&2\n  i=$((i+1))\ndone\nexport SUNBOOK_TEST_REMOTE_LSP=1\nexec " + shellQuote(exe) + " -test.run=^TestFakeLSPHelper$\n"
+	scriptBody := "#!/bin/sh\ni=0\nwhile [ $i -lt 40 ]; do\n  printf 'chunk-%02d\\n' \"$i\" >&2\n  i=$((i+1))\ndone\nexport DODO_TEST_REMOTE_LSP=1\nexec " + shellQuote(exe) + " -test.run=^TestFakeLSPHelper$\n"
 	if err := os.WriteFile(lspScript, []byte(scriptBody), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -1505,10 +1505,10 @@ func TestSSHRunnerResolvesSSHBinaryViaToolResolver(t *testing.T) {
 }
 
 // TestAttachBridgeHelper bridges stdin/stdout to a local server Unix socket
-// when SUNBOOK_TEST_ATTACH_SOCK is set (exercising real openAttachTunnel + Reconnect
-// without building a full sunade binary).
+// when DODO_TEST_ATTACH_SOCK is set (exercising real openAttachTunnel + Reconnect
+// without building a full dodo binary).
 func TestAttachBridgeHelper(t *testing.T) {
-	sock := os.Getenv("SUNBOOK_TEST_ATTACH_SOCK")
+	sock := os.Getenv("DODO_TEST_ATTACH_SOCK")
 	if sock == "" {
 		return
 	}
@@ -1564,7 +1564,7 @@ func TestReconnectReResolvesSSHBinaryWhenOldPathRemoved(t *testing.T) {
 		p := filepath.Join(dir, "ssh")
 		script := "#!/bin/sh\n" +
 			"printf '%s\\n' " + shellQuote(label) + " >> " + shellQuote(marker) + "\n" +
-			"export SUNBOOK_TEST_ATTACH_SOCK=" + shellQuote(sockPath) + "\n" +
+			"export DODO_TEST_ATTACH_SOCK=" + shellQuote(sockPath) + "\n" +
 			"exec " + shellQuote(exe) + " -test.run=^TestAttachBridgeHelper$\n"
 		if err := os.WriteFile(p, []byte(script), 0755); err != nil {
 			t.Fatal(err)
@@ -1593,7 +1593,7 @@ func TestReconnectReResolvesSSHBinaryWhenOldPathRemoved(t *testing.T) {
 	}
 	boot := bootstrapResult{
 		Status: "READY",
-		Bin:    "/remote/sunade",
+		Bin:    "/remote/dodo",
 		Socket: sockPath,
 		Token:  srv.Token(),
 		PID:    os.Getpid(),

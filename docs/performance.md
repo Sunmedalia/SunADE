@@ -114,8 +114,8 @@ make bench
 go test ./internal/text -run '^$' -fuzz FuzzBufferHistory -fuzztime=10s
 
 # 交叉编译测试程序，不执行 Linux 测试：
-mkdir -p /tmp/sunbook-linux-tests
-GOOS=linux GOARCH=amd64 go test -c -o /tmp/sunbook-linux-tests/ ./...
+mkdir -p /tmp/dodo-linux-tests
+GOOS=linux GOARCH=amd64 go test -c -o /tmp/dodo-linux-tests/ ./...
 ```
 
 本机通过全量竞态测试、go vet、依赖校验、真实 PTY 冒烟、屏幕解析器单元测试及 Linux amd64 测试程序交叉编译。随机编辑/撤销/重做模糊测试运行 10 秒，约 14 万次执行，无失败。

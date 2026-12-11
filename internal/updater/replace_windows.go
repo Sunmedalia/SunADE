@@ -60,7 +60,7 @@ func writeJSONAtomic(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".sunade-swap-tmp-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".dodo-swap-tmp-*")
 	if err != nil {
 		return err
 	}

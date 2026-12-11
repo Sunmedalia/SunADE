@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
 )
 
 type resolvedLanguage struct {

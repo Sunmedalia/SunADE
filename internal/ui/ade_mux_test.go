@@ -12,11 +12,11 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/acp"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/tools"
-	"sunade/internal/config"
-	"sunade/internal/text"
+	"dodo/internal/acp"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/tools"
+	"dodo/internal/config"
+	"dodo/internal/text"
 )
 
 func configureMockNativeProvider(t *testing.T, a *App, factory func(id string) llm.Provider) {
@@ -104,7 +104,7 @@ func TestADEFirstWorkbenchPreservesSessionAndOpenBuffers(t *testing.T) {
 	configureMockNativeProvider(t, a, func(string) llm.Provider {
 		return &adeStreamingMockProvider{reply: "hello from ADE"}
 	})
-	a.selectACPAgent(config.NativeAgentID, "SunADE Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 	origACP := a.acp
 	origSess := origACP.nativeSession
 	if origSess == nil {
@@ -115,12 +115,12 @@ func TestADEFirstWorkbenchPreservesSessionAndOpenBuffers(t *testing.T) {
 	a.draw()
 
 	if !a.inADEMode() {
-		t.Fatal("SunADE must always run in ADE mode")
+		t.Fatal("Dodo must always run in ADE mode")
 	}
-	if row0 := screenRowText(a, 0); !strings.Contains(row0, "SunADE") || !strings.Contains(row0, "+") {
-		t.Fatalf("expected minimalist SunADE workspace bar with + on row 0, got %q", row0)
+	if row0 := screenRowText(a, 0); !strings.Contains(row0, "◆ dodo") || !strings.Contains(row0, "+") {
+		t.Fatalf("expected minimalist dodo workspace bar with + on row 0, got %q", row0)
 	}
-	if status := screenRowText(a, 35); !strings.Contains(status, "AGENT") && !strings.Contains(status, "CODE") && !strings.Contains(status, "SUNADE") {
+	if status := screenRowText(a, 35); !strings.Contains(status, "AGENT") && !strings.Contains(status, "CODE") && !strings.Contains(status, "DODO") {
 		t.Fatalf("expected mode pill on bottom status bar, got %q", status)
 	}
 	if a.adeMux == nil || a.activeADELane() == nil || a.acp != origACP || a.acp != a.activeADELane().ACP {
@@ -158,7 +158,7 @@ func TestADEMultiLaneExecutionMultiplexingAndRaceSafety(t *testing.T) {
 
 	a.enterADEMode()
 	lane1 := a.activeADELane()
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 
 	// Create Lane #2 (Shared) and start its native session.
 	lane2, err := a.createADELane("Backend", config.NativeAgentID, adeLaneShared, "", "", "")
@@ -221,7 +221,7 @@ func TestADEMultiLaneExecutionMultiplexingAndRaceSafety(t *testing.T) {
 	if err := os.WriteFile(sharedPath, []byte("package main\nvar x = 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lane1.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 2\n", "SunBook Native"); err != nil {
+	if _, err := lane1.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 2\n", "Dodo Native"); err != nil {
 		t.Fatalf("lane1 write failed: %v", err)
 	}
 	drainUIUpdates(a)
@@ -229,7 +229,7 @@ func TestADEMultiLaneExecutionMultiplexingAndRaceSafety(t *testing.T) {
 	if rf == nil || rf.LaneID != lane1.ID {
 		t.Fatalf("expected review file stamped with lane1 ID=%d, got %+v", lane1.ID, rf)
 	}
-	if _, err := lane2.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 3\n", "SunBook Native"); err != nil {
+	if _, err := lane2.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 3\n", "Dodo Native"); err != nil {
 		t.Fatalf("lane2 write failed: %v", err)
 	}
 	drainUIUpdates(a)
@@ -298,7 +298,7 @@ func TestADECrossLaneUnifiedPermissionQueue(t *testing.T) {
 	a.enterADEMode()
 
 	lane1 := a.activeADELane()
-	lane1.ACP.agentName = "SunBook Native"
+	lane1.ACP.agentName = "Dodo Native"
 	lane1.ACP.connectSeq = 1
 	lane2, err := a.createADELane("", "", adeLaneShared, "", "", "")
 	if err != nil {
@@ -325,8 +325,8 @@ func TestADECrossLaneUnifiedPermissionQueue(t *testing.T) {
 		laneTitle: a.laneDisplayName(lane1),
 		seq:       1,
 		root:      a.root,
-		agentName: "SunBook Native",
-		agentCfg:  config.AgentConfig{Name: "SunBook Native", PermissionTimeoutSec: 30},
+		agentName: "Dodo Native",
+		agentCfg:  config.AgentConfig{Name: "Dodo Native", PermissionTimeoutSec: 30},
 	}
 
 	opts := []acp.PermissionOption{
@@ -591,11 +591,11 @@ func TestADEStageReuseCrossViewRoutingAndPin(t *testing.T) {
 
 	// Record agent edits across 2 lanes and verify Review stage + Lane tag + Lane filter toggle.
 	l1 := a.activeADELane()
-	a.onACPFileWritten(sampleFile, "package main\n\nfunc Demo() int {\n\treturn 42\n}\n", true, "package main\n\nfunc Demo() int {\n\treturn 99\n}\n", "SunBook Native")
+	a.onACPFileWritten(sampleFile, "package main\n\nfunc Demo() int {\n\treturn 42\n}\n", true, "package main\n\nfunc Demo() int {\n\treturn 99\n}\n", "Dodo Native")
 	l2, _ := a.createADELane("Reviewer", "", adeLaneShared, "", "", "")
 	otherFile := filepath.Join(a.root, "other.go")
 	_ = os.WriteFile(otherFile, []byte("package main\n"), 0o644)
-	a.onACPFileWritten(otherFile, "package main\n", true, "package main\n// lane2\n", "SunBook Native")
+	a.onACPFileWritten(otherFile, "package main\n", true, "package main\n// lane2\n", "Dodo Native")
 
 	a.openAgentReview()
 	a.draw()
@@ -785,7 +785,7 @@ func TestADESafetyGuardsReadOnlyWorkspaceSwitchAndTinyTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.startNativeAgentSession("")
-	perm := l2.ACP.permQueue.Enqueue("SunADE Native", acp.RequestPermissionParams{
+	perm := l2.ACP.permQueue.Enqueue("Dodo Native", acp.RequestPermissionParams{
 		SessionID: "s2",
 		ToolCall:  acp.ToolCallSummary{ToolCallID: "t1", Title: "Write file", Kind: "edit"},
 		Options:   []acp.PermissionOption{{OptionID: "allow", Name: "Allow", Kind: acp.PermissionAllowOnce}},

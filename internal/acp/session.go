@@ -203,7 +203,7 @@ func extractCommandLine(tc ToolCallSummary) string {
 
 // isHighRiskExecute reports whether tc is a command execution classified as
 // high risk, either by the requesting agent ("risk":"high" in raw input) or by
-// SunBook's own classifier.
+// Dodo's own classifier.
 func isHighRiskExecute(tc ToolCallSummary) bool {
 	if !strings.EqualFold(strings.TrimSpace(tc.Kind), "execute") {
 		return false

@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
+	"dodo/internal/config"
+	"dodo/internal/editor"
 )
 
 const workspaceSessionVersion = 3

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/toolmgr"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 )
 
 func (a *App) configureWorkspaceTools() {
@@ -420,7 +420,7 @@ func (a *App) openToolsManager() {
 				"Resolution order: Explicit → Trusted Project (.venv / node_modules) → extraPaths → $PATH → Managed → Probed Toolchains",
 			}
 			if isRemote && errors.Is(managedErr, workspace.ErrUnsupported) {
-				body = append(body, "Note: remote sunade-server does not support managed installs yet; upgrade remote server or configure paths.")
+				body = append(body, "Note: remote dodo-server does not support managed installs yet; upgrade remote server or configure paths.")
 			}
 
 			dlg.Body = body
@@ -497,12 +497,12 @@ func (a *App) openToolActionMenu(row managedToolRow) {
 			})
 			items = append(items, item{
 				Label:  "Uninstall " + inf.Recipe.Name + " (Managed)",
-				Detail: "Remove from SunADE managed tools",
+				Detail: "Remove from Dodo managed tools",
 				Action: func() { a.runManagedToolUninstall(inf.Recipe, row.ServerKey) },
 			})
 		} else if inf.AvailableStrategy != "" {
 			items = append(items, item{
-				Label:  "Install " + inf.Recipe.Name + " to SunADE Managed Tools",
+				Label:  "Install " + inf.Recipe.Name + " to Dodo Managed Tools",
 				Detail: "via " + string(inf.AvailableStrategy) + " (isolated; does not touch system PATH)",
 				Action: func() { a.startManagedToolInstall(inf.Recipe, row.ServerKey) },
 			})

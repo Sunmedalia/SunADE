@@ -12,9 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	"sunade/internal/search"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/search"
+	"dodo/internal/text"
 )
 
 const (

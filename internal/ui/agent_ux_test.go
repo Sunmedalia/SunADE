@@ -13,10 +13,10 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/acp"
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 )
 
 func agentPanelRowText(a *App, y, x0, x1 int) string {
@@ -53,7 +53,7 @@ func TestAgentUXCleanComposerAndFooterPills(t *testing.T) {
 	a.openACPPanel()
 	st := a.ensureACP()
 	st.agentID = config.NativeAgentID
-	st.agentName = "SunBook Native"
+	st.agentName = "Dodo Native"
 	st.attachActiveFile = false
 	st.attachSelection = false
 	st.attachDiagnostics = false
@@ -84,8 +84,8 @@ func TestAgentUXCleanComposerAndFooterPills(t *testing.T) {
 	if strings.Contains(rendered, "Ctrl+J Newline") || strings.Contains(rendered, "Enter Send") {
 		t.Fatalf("composer footer should not render verbose shortcut hints:\n%s", rendered)
 	}
-	if !strings.Contains(rendered, "Ask agent…") {
-		t.Fatalf("expected concise 'Ask agent…' placeholder in empty composer:\n%s", rendered)
+	if !strings.Contains(rendered, "Ask dodo…") {
+		t.Fatalf("expected concise 'Ask dodo…' placeholder in empty composer:\n%s", rendered)
 	}
 
 	// Mode, Model, Effort, and CTX/Cache bar charts all live on the same single footer row
@@ -415,7 +415,7 @@ func TestAgentUXThinkingVsIntermediateVsResultVisualHierarchy(t *testing.T) {
 		t.Fatalf("expected final answer Intermediate=false HasPriorProcess=true, got inter=%v prior=%v", finalRes.Intermediate, finalRes.HasPriorProcess)
 	}
 	finalTxt := flattenMarkdownLines(a.renderACPBlockLines(finalRes, 60))
-	if !strings.Contains(finalTxt, "── ✦ Result") {
+	if !strings.Contains(finalTxt, "── ◆ Result") {
 		t.Fatalf("expected single unified Result header on final output, got:\n%s", finalTxt)
 	}
 	if strings.Count(finalTxt, "Result") != 1 {
@@ -429,7 +429,7 @@ func TestAgentUXWaitDiagnosticsSkipsUnattachedFileImmediately(t *testing.T) {
 		return nil, nil
 	})
 	a.clients["go"] = fakeClient
-	host := newUIAgentHost(a, 1, "SunBook Native", nil)
+	host := newUIAgentHost(a, 1, "Dodo Native", nil)
 
 	// Drive a.updates in background while WaitDiagnosticsAfterEdit posts its probe.
 	stopCh := make(chan struct{})
@@ -476,7 +476,7 @@ func TestAgentUXPermissionMinimizeReopenViaStatusBarHeaderAndBanner(t *testing.T
 	st := a.ensureACP()
 	st.agentID = config.NativeAgentID
 	st.state = acp.StateWaitingPermission
-	st.permQueue.Enqueue("SunBook Native", acp.RequestPermissionParams{
+	st.permQueue.Enqueue("Dodo Native", acp.RequestPermissionParams{
 		SessionID: "s1",
 		ToolCall:  acp.ToolCallSummary{ToolCallID: "tc1", Title: "Run go test", Kind: "execute"},
 		Options: []acp.PermissionOption{

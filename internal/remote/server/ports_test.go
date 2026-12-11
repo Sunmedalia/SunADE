@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/remote/mux"
-	"sunade/internal/remote/protocol"
-	"sunade/internal/workspace"
+	"dodo/internal/remote/mux"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/workspace"
 )
 
 func TestParseLinuxProcNetTCPAndDedup(t *testing.T) {

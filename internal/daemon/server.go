@@ -12,8 +12,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/tty"
-	"sunade/internal/clipboard"
-	"sunade/internal/terminal"
+	"dodo/internal/clipboard"
+	"dodo/internal/terminal"
 )
 
 // AttachConnection carries an initialized remote screen ready to be installed
@@ -46,7 +46,7 @@ type StateSnapshot struct {
 }
 
 // Server listens on a Unix domain socket and brokers client attach, ping, and
-// shutdown requests for a single SunADE workspace daemon.
+// shutdown requests for a single Dodo workspace daemon.
 type Server struct {
 	id         string
 	sockPath   string
@@ -159,7 +159,7 @@ func (s *Server) SetShutdownHandlerWithOptions(fn func(force, idleOnly bool, tim
 }
 
 // SetControlHandler installs the handler invoked for ModeControl RPC requests
-// (such as `sunade mux list/capture/send/wait/exec/split`).
+// (such as `dodo mux list/capture/send/wait/exec/split`).
 func (s *Server) SetControlHandler(fn func(ctx context.Context, action string, payload json.RawMessage) (json.RawMessage, error)) {
 	s.stateMu.Lock()
 	s.controlHandler = fn
@@ -407,7 +407,7 @@ func (s *Server) handleReloadConfig(conn net.Conn) {
 	defer conn.Close()
 	select {
 	case <-s.shutdownCh:
-		_ = WriteJSONFrame(conn, FrameWelcome, s.currentWelcome(false, "SunADE daemon is shutting down"))
+		_ = WriteJSONFrame(conn, FrameWelcome, s.currentWelcome(false, "Dodo daemon is shutting down"))
 		return
 	default:
 	}
@@ -422,7 +422,7 @@ func (s *Server) handleControl(conn net.Conn, hello HelloRequest) {
 	defer conn.Close()
 	select {
 	case <-s.shutdownCh:
-		_ = WriteJSONFrame(conn, FrameWelcome, s.currentWelcome(false, "SunADE daemon is shutting down"))
+		_ = WriteJSONFrame(conn, FrameWelcome, s.currentWelcome(false, "Dodo daemon is shutting down"))
 		return
 	default:
 	}
@@ -481,7 +481,7 @@ func (s *Server) handleControl(conn net.Conn, hello HelloRequest) {
 func (s *Server) handleAttach(conn net.Conn, hello HelloRequest) {
 	select {
 	case <-s.shutdownCh:
-		_ = WriteJSONFrame(conn, FrameWelcome, s.currentWelcome(false, "SunADE daemon is shutting down"))
+		_ = WriteJSONFrame(conn, FrameWelcome, s.currentWelcome(false, "Dodo daemon is shutting down"))
 		_ = conn.Close()
 		return
 	default:
@@ -522,7 +522,7 @@ func (s *Server) handleAttach(conn net.Conn, hello HelloRequest) {
 	case s.attachCh <- ac:
 		s.firstAttachOnce.Do(func() { close(s.firstAttachCh) })
 	case <-s.shutdownCh:
-		rt.SetDetachNotice(DetachShutdown, "SunADE daemon is shutting down", 0)
+		rt.SetDetachNotice(DetachShutdown, "Dodo daemon is shutting down", 0)
 		_ = rt.SetWriteDeadline(time.Now().Add(300 * time.Millisecond))
 		screen.Fini()
 	case <-rt.Disconnected():
@@ -540,7 +540,7 @@ func (s *Server) Close() {
 		for {
 			select {
 			case ac := <-s.attachCh:
-				ac.RemoteTTY.SetDetachNotice(DetachShutdown, "SunADE daemon stopped", 0)
+				ac.RemoteTTY.SetDetachNotice(DetachShutdown, "Dodo daemon stopped", 0)
 				_ = ac.RemoteTTY.SetWriteDeadline(time.Now().Add(200 * time.Millisecond))
 				ac.Screen.Fini()
 			default:

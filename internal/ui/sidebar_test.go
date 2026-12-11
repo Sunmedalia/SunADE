@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 func TestActivityBarSwitchesPersistentSidebars(t *testing.T) {
@@ -138,7 +138,7 @@ func TestSearchSidebarKeyboardInputAndFocus(t *testing.T) {
 func TestGitSidebarGroupsAndTargetsCorrectVersion(t *testing.T) {
 	a, _ := testApp(t)
 	ctx := context.Background()
-	for _, args := range [][]string{{"init", "-q"}, {"config", "user.name", "SunBook Test"}, {"config", "user.email", "test@example.invalid"}, {"config", "commit.gpgsign", "false"}, {"config", "core.hooksPath", "/dev/null"}} {
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.name", "Dodo Test"}, {"config", "user.email", "test@example.invalid"}, {"config", "commit.gpgsign", "false"}, {"config", "core.hooksPath", "/dev/null"}} {
 		if _, e := gitservice.Run(ctx, a.root, args...); e != nil {
 			t.Fatal(e)
 		}

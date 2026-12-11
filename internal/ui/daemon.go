@@ -11,9 +11,9 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/color"
-	"sunade/internal/clipboard"
-	"sunade/internal/config"
-	"sunade/internal/terminal"
+	"dodo/internal/clipboard"
+	"dodo/internal/config"
+	"dodo/internal/terminal"
 )
 
 // DaemonShutdownTimeoutError indicates a shutdown check timed out before the
@@ -308,7 +308,7 @@ func (a *App) attachClient(ev AttachEvent) {
 		return
 	}
 	if a.attached && a.screen != nil && a.screen != a.detachedScreen {
-		a.releaseAttachedScreen("takeover", "SunADE detached: session opened in another terminal", 0, true)
+		a.releaseAttachedScreen("takeover", "Dodo detached: session opened in another terminal", 0, true)
 	}
 	wasAttachedBefore := a.hasEverAttached
 	a.hasEverAttached = true
@@ -474,7 +474,7 @@ func (a *App) detachToBackground() {
 		return
 	}
 	snap := a.daemonSnapshot()
-	msg := "SunADE kept running in background for " + a.root
+	msg := "Dodo kept running in background for " + a.root
 	if snap.ActiveLanes > 0 {
 		var extra []string
 		if snap.ActiveLanes > 0 {
@@ -606,7 +606,7 @@ func (a *App) RequestDaemonShutdownWithOptions(force, idleOnly bool, timeout tim
 		a.shuttingDown.Store(true)
 		a.quit = true
 		respCh <- nil
-		a.shutdownFromDaemon("SunADE daemon stopped")
+		a.shutdownFromDaemon("Dodo daemon stopped")
 	}
 
 	select {
@@ -706,7 +706,7 @@ func (a *App) promptDaemonExit() {
 	}
 	a.setModal(&modal{
 		Kind:       modalKindExitPrompt,
-		Title:      "Exit SunADE",
+		Title:      "Exit Dodo",
 		AutoHeight: true,
 		Body: []string{
 			"Project: " + a.root,
@@ -726,7 +726,7 @@ func (a *App) promptDaemonExit() {
 			},
 			{
 				Label:  "Cancel",
-				Detail: "Return to SunADE",
+				Detail: "Return to Dodo",
 			},
 		},
 		Hint: "↑/↓ choose · Enter accepts · Esc cancels",

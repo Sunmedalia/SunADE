@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/rivo/uniseg"
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 type gitMessageLine struct{ Start, End int }

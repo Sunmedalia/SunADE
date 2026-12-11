@@ -17,17 +17,17 @@ func TestTerminalSessionsKeepIndependentShellsOutputAndScrollback(t *testing.T) 
 	a.cfg.Shell = testShell()
 	a.showTerminal()
 	first := a.terminalActive
-	first.session.Paste("SUNBOOK_TAB=first; printf 'FIRST_%s\\n' ready\n")
+	first.session.Paste("DODO_TAB=first; printf 'FIRST_%s\\n' ready\n")
 	waitUpdates(t, a, func() bool { return strings.Contains(first.session.VT.String(), "FIRST_ready") })
 	clickCommand(t, a, "terminal.new")
 	second := a.terminalActive
 	if first == second || len(a.terminals) != 2 {
 		t.Fatal("+ did not create an independent shell")
 	}
-	second.session.Paste("printf 'SECOND_%s\\n' \"${SUNBOOK_TAB-unset}\"\n")
+	second.session.Paste("printf 'SECOND_%s\\n' \"${DODO_TAB-unset}\"\n")
 	waitUpdates(t, a, func() bool { return strings.Contains(second.session.VT.String(), "SECOND_unset") })
 	// Background shells must keep processing output while another is active.
-	first.session.Paste("printf 'BACKGROUND_%s\\n' \"$SUNBOOK_TAB\"\n")
+	first.session.Paste("printf 'BACKGROUND_%s\\n' \"$DODO_TAB\"\n")
 	waitUpdates(t, a, func() bool { return strings.Contains(first.session.VT.String(), "BACKGROUND_first") })
 	clickCommand(t, a, "terminal.switch")
 	if a.modal != nil || a.terminalMenu == nil {

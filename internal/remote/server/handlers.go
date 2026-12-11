@@ -20,15 +20,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/remote/mux"
-	"sunade/internal/remote/protocol"
-	"sunade/internal/search"
-	"sunade/internal/sysmetrics"
-	"sunade/internal/terminal"
-	"sunade/internal/toolmgr"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/remote/mux"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/search"
+	"dodo/internal/sysmetrics"
+	"dodo/internal/terminal"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 )
 
 func unmarshalParams(req *jsonrpc2.Request, dst any) error {
@@ -1521,7 +1521,7 @@ func (c *clientSession) openPTY(p protocol.PTYOpenParams) (protocol.PTYOpenResul
 		}
 		cmd.Env = append(cmd.Env, v)
 	}
-	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=SunADE")
+	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=Dodo")
 	if !hasPiOSC52 {
 		cmd.Env = append(cmd.Env, "PI_CLIPBOARD_OSC52=1")
 	}

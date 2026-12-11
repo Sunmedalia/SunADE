@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
-	"sunade/internal/daemon"
+	"dodo/internal/config"
+	"dodo/internal/daemon"
 )
 
 const muxExitTimeout = 124
@@ -121,7 +121,7 @@ func extractMuxGlobals(args []string) (muxGlobalOpts, []string, error) {
 			opts.Target = a[2:]
 			i++
 		default:
-			return opts, nil, fmt.Errorf("unknown flag %q (run 'sunade mux help')", a)
+			return opts, nil, fmt.Errorf("unknown flag %q (run 'dodo mux help')", a)
 		}
 	}
 	if abs, err := filepath.Abs(opts.ConfigPath); err == nil {
@@ -145,7 +145,7 @@ func bindTargetMuxFlag(fs *flag.FlagSet, g *muxGlobalOpts) {
 
 // parseInterspersedFlags allows flags to appear before or after positional
 // arguments (stopping flag scanning at "--"), so ergonomic invocations like
-// `sunade mux send -t term "go test ./..." Enter --wait-idle --capture` work
+// `dodo mux send -t term "go test ./..." Enter --wait-idle --capture` work
 // naturally without Go's default flag.FlagSet stopping at the first positional.
 func parseInterspersedFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 	type boolFlagger interface {
@@ -252,26 +252,26 @@ func runMuxCLIWithEnv(args []string, env muxCLIEnv) (int, error) {
 	case "kill-workspace", "kill-window", "killw":
 		return muxCmdKillWorkspace(globals, subArgs, env)
 	default:
-		return 1, fmt.Errorf("unknown mux subcommand %q (run 'sunade mux help')", sub)
+		return 1, fmt.Errorf("unknown mux subcommand %q (run 'dodo mux help')", sub)
 	}
 }
 
 func printMuxHelp(w io.Writer) {
-	fmt.Fprint(w, `SunADE Mux CLI — tmux-compatible terminal & agent multiplexer control
+	fmt.Fprint(w, `Dodo Mux CLI — tmux-compatible terminal & agent multiplexer control
 
 Usage:
-  sunade mux [global-flags] <command> [options] [args...]
-  sunade mx  [global-flags] <command> [options] [args...]
+  dodo mux [global-flags] <command> [options] [args...]
+  dodo mx  [global-flags] <command> [options] [args...]
 
 Global Flags:
-  --daemon <id>       Target a specific running SunADE daemon ID (or prefix)
+  --daemon <id>       Target a specific running Dodo daemon ID (or prefix)
   --socket <path>     Target an explicit daemon Unix socket path
   --dir <path>        Target the daemon matching a project directory
   --config <path>     Configuration file path
   --json              Emit machine-readable JSON output
 
 Session & Inspection:
-  start [dir]         Start (or reuse) a headless background SunADE daemon
+  start [dir]         Start (or reuse) a headless background Dodo daemon
   attach [dir]        Attach interactive TUI to the target daemon
   ls                  List all workspaces and panes (with foreground/agent/idle state)
   list-panes (lsp)    List panes in flat tabular format
@@ -302,18 +302,18 @@ Layout & Pane Control:
   kill-workspace      Close a workspace tab ([target] / -t <target>, -f/--force)
 
 Target Formats (-t):
-  "" / active         Active pane (or $SUNADE_PANE_ID when inside a SunADE terminal)
+  "" / active         Active pane (or $DODO_PANE_ID when inside a Dodo terminal)
   %3 / 3              Global pane ID
   term | agent | code First matching pane kind in active workspace
   ws:pane             Workspace (ID, title, or branch) + pane (%ID, kind, or title)
 
 Examples:
-  sunade mux start .
-  sunade mux split -v -k terminal
-  sunade mux send -t term "go test ./..." Enter --wait-idle --capture
-  sunade mux exec "git status -s"
-  sunade mux capture -t term --json
-  sunade mux new-workspace --worktree fix-auth --kind terminal
+  dodo mux start .
+  dodo mux split -v -k terminal
+  dodo mux send -t term "go test ./..." Enter --wait-idle --capture
+  dodo mux exec "git status -s"
+  dodo mux capture -t term --json
+  dodo mux new-workspace --worktree fix-auth --kind terminal
 `)
 }
 
@@ -331,14 +331,14 @@ func resolveMuxDaemon(g muxGlobalOpts) (resolvedDaemon, error) {
 	if strings.TrimSpace(g.SocketPath) != "" {
 		return resolvedDaemon{
 			SocketPath: g.SocketPath,
-			SameEnv:    g.SocketPath == os.Getenv("SUNADE_DAEMON_SOCK"),
+			SameEnv:    g.SocketPath == os.Getenv("DODO_DAEMON_SOCK"),
 		}, nil
 	}
 
-	// If no explicit daemon/dir overrides were passed and we are inside a SunADE
+	// If no explicit daemon/dir overrides were passed and we are inside a Dodo
 	// terminal pane, use its injected socket directly for zero-latency RPC.
-	envSock := strings.TrimSpace(os.Getenv("SUNADE_DAEMON_SOCK"))
-	envID := strings.TrimSpace(os.Getenv("SUNADE_DAEMON_ID"))
+	envSock := strings.TrimSpace(os.Getenv("DODO_DAEMON_SOCK"))
+	envID := strings.TrimSpace(os.Getenv("DODO_DAEMON_ID"))
 	if g.DaemonID == "" && g.Dir == "" && envSock != "" {
 		if _, err := os.Stat(envSock); err == nil {
 			return resolvedDaemon{
@@ -382,7 +382,7 @@ func resolveMuxDaemon(g muxGlobalOpts) (resolvedDaemon, error) {
 		if len(prefixMatches) > 1 {
 			return resolvedDaemon{}, fmt.Errorf("ambiguous daemon ID prefix %q (%d matches)", want, len(prefixMatches))
 		}
-		return resolvedDaemon{}, fmt.Errorf("no running SunADE daemon with ID %q", want)
+		return resolvedDaemon{}, fmt.Errorf("no running Dodo daemon with ID %q", want)
 	}
 
 	if g.Dir != "" {
@@ -398,7 +398,7 @@ func resolveMuxDaemon(g muxGlobalOpts) (resolvedDaemon, error) {
 				SameEnv:    match.ID == envID,
 			}, nil
 		}
-		return resolvedDaemon{}, fmt.Errorf("no running SunADE daemon for %s (start one with 'sunade mux start %s')", targetDir, g.Dir)
+		return resolvedDaemon{}, fmt.Errorf("no running Dodo daemon for %s (start one with 'dodo mux start %s')", targetDir, g.Dir)
 	}
 
 	if envID != "" {
@@ -435,13 +435,13 @@ func resolveMuxDaemon(g muxGlobalOpts) (resolvedDaemon, error) {
 		}, nil
 	}
 	if len(list) == 0 {
-		return resolvedDaemon{}, errors.New("no running SunADE daemons found (start one with 'sunade mux start')")
+		return resolvedDaemon{}, errors.New("no running Dodo daemons found (start one with 'dodo mux start')")
 	}
 	var ids []string
 	for _, info := range list {
 		ids = append(ids, fmt.Sprintf("%s (%s)", info.ID, info.Root))
 	}
-	return resolvedDaemon{}, fmt.Errorf("multiple SunADE daemons running; specify --daemon or --dir: %s", strings.Join(ids, ", "))
+	return resolvedDaemon{}, fmt.Errorf("multiple Dodo daemons running; specify --daemon or --dir: %s", strings.Join(ids, ", "))
 }
 
 func effectivePaneTarget(explicit string, rd resolvedDaemon) string {
@@ -449,7 +449,7 @@ func effectivePaneTarget(explicit string, rd resolvedDaemon) string {
 		return strings.TrimSpace(explicit)
 	}
 	if rd.SameEnv {
-		if envPane := strings.TrimSpace(os.Getenv("SUNADE_PANE_ID")); envPane != "" {
+		if envPane := strings.TrimSpace(os.Getenv("DODO_PANE_ID")); envPane != "" {
 			return envPane
 		}
 	}
@@ -571,7 +571,7 @@ func muxCmdStart(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	if out.Reused {
 		verb = "Reusing"
 	}
-	fmt.Fprintf(env.Stdout, "%s SunADE daemon %s (%s)\n", verb, out.DaemonID, out.Root)
+	fmt.Fprintf(env.Stdout, "%s Dodo daemon %s (%s)\n", verb, out.DaemonID, out.Root)
 	return 0, nil
 }
 
@@ -632,7 +632,7 @@ func muxCmdList(g muxGlobalOpts, args []string, env muxCLIEnv, view string) (int
 			return 0, writeJSON(env.Stdout, list)
 		}
 		if len(list) == 0 {
-			fmt.Fprintln(env.Stdout, "No running SunADE daemons.")
+			fmt.Fprintln(env.Stdout, "No running Dodo daemons.")
 			return 0, nil
 		}
 		tw := tabwriter.NewWriter(env.Stdout, 0, 2, 2, ' ', 0)
@@ -1016,7 +1016,7 @@ func muxCmdExec(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	}
 	cmd := strings.TrimSpace(strings.Join(fs.Args(), " "))
 	if cmd == "" {
-		return 1, errors.New("exec requires a command (e.g. sunade mux exec 'git status')")
+		return 1, errors.New("exec requires a command (e.g. dodo mux exec 'git status')")
 	}
 	timeout, err := parseFlexibleDuration(timeoutStr, 60*time.Second)
 	if err != nil {
@@ -1026,7 +1026,7 @@ func muxCmdExec(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	// Do not auto-target SUNADE_PANE_ID for exec unless user passed -t, unless
+	// Do not auto-target DODO_PANE_ID for exec unless user passed -t, unless
 	// we specifically want a terminal pane; passing g.Target preserves auto-create.
 	target := strings.TrimSpace(g.Target)
 	if target == "" {

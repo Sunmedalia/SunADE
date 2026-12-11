@@ -12,8 +12,8 @@ import (
 	"strings"
 	"unicode"
 
-	"sunade/internal/config"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/workspace"
 )
 
 const (
@@ -26,7 +26,7 @@ const (
 type Scope string
 
 const (
-	ScopeWorkspace       Scope = "workspace"        // <root>/.sunade/skills
+	ScopeWorkspace       Scope = "workspace"        // <root>/.dodo/skills
 	ScopeCompatWorkspace Scope = "compat-workspace" // <root>/.agents/skills, <root>/.claude/skills
 	ScopeUser            Scope = "user"             // <configDir>/skills
 	ScopeCompatUser      Scope = "compat-user"      // ~/.agents/skills, ~/.claude/skills
@@ -124,21 +124,14 @@ func Discover(ctx context.Context, opts DiscoverOptions) *Catalog {
 			return filepath.Join(wsRoot, filepath.FromSlash(rel))
 		}
 		specs = append(specs, scanSpec{
-			dir:      joinWS(".sunade/skills"),
+			dir:      joinWS(".dodo/skills"),
 			scope:    ScopeWorkspace,
-			label:    ".sunade/skills",
+			label:    ".dodo/skills",
 			isRemote: opts.IsRemote,
 			useWS:    opts.Backend != nil,
 		})
 		if !opts.Config.DisableCompatDirs {
 			specs = append(specs,
-				scanSpec{
-					dir:      joinWS(".sunbook/skills"),
-					scope:    ScopeCompatWorkspace,
-					label:    ".sunbook/skills",
-					isRemote: opts.IsRemote,
-					useWS:    opts.Backend != nil,
-				},
 				scanSpec{
 					dir:      joinWS(".agents/skills"),
 					scope:    ScopeCompatWorkspace,
@@ -559,7 +552,7 @@ func CreateTemplate(baseDir, name, description string, scope Scope, sourceLabel 
 	}
 	desc := strings.TrimSpace(description)
 	if desc == "" {
-		desc = "Describe when and how SunADE Agent should use this skill."
+		desc = "Describe when and how Dodo Agent should use this skill."
 	}
 	displayName := strings.TrimSpace(name)
 	if displayName == "" {

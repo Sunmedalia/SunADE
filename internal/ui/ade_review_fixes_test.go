@@ -10,10 +10,10 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
-	gitservice "sunade/internal/git"
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
 )
 
 func TestADEReviewFix1_ForceRemoveDirtyWorktreePreservesUnmergedBranch(t *testing.T) {
@@ -344,7 +344,7 @@ func TestADEReviewFix4_NativeWorktreeSavedSessionAppearsInADEHistoryAndActions(t
 		return &adeStreamingMockProvider{reply: "ok"}
 	})
 	a.enterADEMode()
-	a.selectACPAgent(config.NativeAgentID, "SunBook Native", config.AgentConfig{})
+	a.selectACPAgent(config.NativeAgentID, "Dodo Native", config.AgentConfig{})
 	sharedLane := a.activeADELane()
 
 	var (
@@ -494,7 +494,7 @@ func TestADEReviewFix5_AutoSwitchReviewBadgeAutoOffAndPin(t *testing.T) {
 
 	// 1. "badge" (default): shows Δ 1 badge in top workspace bar, does NOT auto-switch Stage.
 	a.ade.autoSwitchReview = config.ADEAutoSwitchReviewBadge
-	a.onACPFileWritten(f1, "package a\n", true, "package a\n// edit 1\n", "SunBook Native")
+	a.onACPFileWritten(f1, "package a\n", true, "package a\n// edit 1\n", "Dodo Native")
 	a.draw()
 	if a.ade.stageTab != adeStageOverview {
 		t.Fatalf("autoSwitchReview=badge must not auto-switch Stage, got %q", a.ade.stageTab)
@@ -506,7 +506,7 @@ func TestADEReviewFix5_AutoSwitchReviewBadgeAutoOffAndPin(t *testing.T) {
 
 	// 2. "off": suppresses Review count badge AND does NOT auto-switch Stage.
 	a.ade.autoSwitchReview = config.ADEAutoSwitchReviewOff
-	a.onACPFileWritten(f2, "package a\n", true, "package a\n// edit 2\n", "SunBook Native")
+	a.onACPFileWritten(f2, "package a\n", true, "package a\n// edit 2\n", "Dodo Native")
 	a.draw()
 	if a.ade.stageTab != adeStageOverview {
 		t.Fatalf("autoSwitchReview=off must not auto-switch Stage, got %q", a.ade.stageTab)
@@ -519,7 +519,7 @@ func TestADEReviewFix5_AutoSwitchReviewBadgeAutoOffAndPin(t *testing.T) {
 	// 3. "auto" with stagePinned=true: keeps pinned Stage (Overview), does NOT switch.
 	a.ade.autoSwitchReview = config.ADEAutoSwitchReviewAuto
 	a.ade.stagePinned = true
-	a.onACPFileWritten(f3, "package a\n", true, "package a\n// edit 3\n", "SunBook Native")
+	a.onACPFileWritten(f3, "package a\n", true, "package a\n// edit 3\n", "Dodo Native")
 	a.draw()
 	if a.ade.stageTab != adeStageOverview {
 		t.Fatalf("autoSwitchReview=auto must respect stagePinned=true, got %q", a.ade.stageTab)
@@ -527,7 +527,7 @@ func TestADEReviewFix5_AutoSwitchReviewBadgeAutoOffAndPin(t *testing.T) {
 
 	// 4. "auto" with stagePinned=false: automatically switches Stage to Review and activates Review view.
 	a.ade.stagePinned = false
-	a.onACPFileWritten(f4, "package a\n", true, "package a\n// edit 4\n", "SunBook Native")
+	a.onACPFileWritten(f4, "package a\n", true, "package a\n// edit 4\n", "Dodo Native")
 	a.draw()
 	if a.ade.stageTab != adeStageReview || !a.reviewingAgent() {
 		t.Fatalf("autoSwitchReview=auto should switch Stage to Review and activate reviewingAgent, got stage=%q active=%v",
@@ -571,8 +571,8 @@ func TestADEQuickUXFixesCtrlKMOverviewNavWorktreeDirAndCtrlQ(t *testing.T) {
 	// jumps directly to that file in Agent Review.
 	fA := filepath.Join(a.root, "alpha.go")
 	fZ := filepath.Join(a.root, "zebra.go")
-	a.onACPFileWritten(fA, "package a\n", true, "package a\n// alpha\n", "SunBook Native")
-	a.onACPFileWritten(fZ, "package a\n", true, "package a\n// zebra\n", "SunBook Native")
+	a.onACPFileWritten(fA, "package a\n", true, "package a\n// alpha\n", "Dodo Native")
+	a.onACPFileWritten(fZ, "package a\n", true, "package a\n// zebra\n", "Dodo Native")
 	a.adeSetStage(adeStageOverview, true)
 	a.draw()
 	if len(a.ade.overviewNavHits) < 4 {

@@ -9,9 +9,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/rivo/uniseg"
-	"sunade/internal/editor"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
+	"dodo/internal/editor"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 )
 
 func fitLabel(s string, width int) string {

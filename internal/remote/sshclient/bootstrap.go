@@ -1,5 +1,5 @@
 // Package sshclient manages OpenSSH connections, VS Code-style remote
-// SunADE server bootstrap/deployment, multiplexed RPC transport, automatic
+// Dodo server bootstrap/deployment, multiplexed RPC transport, automatic
 // reconnection, and the workspace.Backend implementation for remote hosts.
 package sshclient
 
@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	releaseBaseURL = "https://github.com/Sunmedalia/SunADE/releases/download"
+	releaseBaseURL = "https://github.com/Sunmedalia/Dodo/releases/download"
 	ghProxyPrefix  = "https://gh-proxy.com/"
 )
 
@@ -70,7 +70,7 @@ func shortHash(s string) string {
 // per canonical remote home and are cleaned up with the same path calculation.
 const resolveSocketShellSnippet = `
 CANON_HOME=$(cd "$HOME_DIR" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' "$HOME_DIR")
-RUN_DIR="$HOME_DIR/.sunade-server/run"
+RUN_DIR="$HOME_DIR/.dodo-server/run"
 hash_home() {
   if command -v sha256sum >/dev/null 2>&1; then
     printf '%s' "$1" | sha256sum | awk '{print substr($1, 1, 12)}'
@@ -128,7 +128,7 @@ func buildBootstrapScript(p bootstrapParams) (string, error) {
 
 	// Pure POSIX /bin/sh bootstrap script modeled after VS Code Remote-SSH:
 	// detects OS/Arch, acquires a portable mkdir lock, checks/downloads/verifies
-	// ~/.sunade-server/bin/<buildID>/sunade, and starts or reuses the daemon.
+	// ~/.dodo-server/bin/<buildID>/dodo, and starts or reuses the daemon.
 	var b strings.Builder
 	b.WriteString("set -u\n")
 	fmt.Fprintf(&b, "NONCE=%s\n", shellQuote(p.Nonce))
@@ -141,8 +141,8 @@ func buildBootstrapScript(p bootstrapParams) (string, error) {
 	fmt.Fprintf(&b, "START_SRV=%s\n", startFlag)
 
 	b.WriteString(`
-emit_begin() { printf 'SUNADE_BOOTSTRAP_BEGIN_%s\n' "$NONCE"; }
-emit_end()   { printf 'SUNADE_BOOTSTRAP_END_%s\n' "$NONCE"; }
+emit_begin() { printf 'DODO_BOOTSTRAP_BEGIN_%s\n' "$NONCE"; }
+emit_end()   { printf 'DODO_BOOTSTRAP_END_%s\n' "$NONCE"; }
 fail() {
   emit_begin
   printf 'STATUS=ERROR\n'
@@ -167,9 +167,9 @@ esac
 
 HOME_DIR="${HOME:-$(eval echo ~ 2>/dev/null || pwd)}"
 USER_SHELL="${SHELL:-/bin/sh}"
-BASE="$HOME_DIR/.sunade-server"
+BASE="$HOME_DIR/.dodo-server"
 BIN_DIR="$BASE/bin/$BUILD_ID"
-BIN="$BIN_DIR/sunade"
+BIN="$BIN_DIR/dodo"
 RUN_DIR="$BASE/run"
 LOCK_ROOT="$BASE/locks"
 LOCK_DIR="$LOCK_ROOT/$BUILD_ID.lock"
@@ -235,7 +235,7 @@ download_url() {
 if ! bin_valid; then
   if [ "$DL_MODE" = "auto" ] || [ "$DL_MODE" = "remote" ]; then
     if [ -n "$REL_VER" ]; then
-      ARCHIVE="sunade_${REL_VER}_${OS}_${ARCH}.tar.gz"
+      ARCHIVE="dodo_${REL_VER}_${OS}_${ARCH}.tar.gz"
       URL_ARCHIVE="${DL_BASE}/v${REL_VER}/${ARCHIVE}"
       URL_SUMS="${DL_BASE}/v${REL_VER}/SHA256SUMS"
       TMPD=$(mktemp -d "$BASE/tmp/dl.XXXXXX" 2>/dev/null || echo "$BASE/tmp/dl.$$")
@@ -244,10 +244,10 @@ if ! bin_valid; then
         EXPECTED=$(awk -v f="$ARCHIVE" '$2 == f || $2 == ("*" f) {print $1; exit}' "$TMPD/SHA256SUMS")
         ACTUAL=$(sha256_file "$TMPD/$ARCHIVE" 2>/dev/null || true)
         if [ -n "$EXPECTED" ] && [ "$EXPECTED" = "$ACTUAL" ]; then
-          if tar -xzf "$TMPD/$ARCHIVE" -C "$TMPD" sunade 2>/dev/null; then
-            chmod 755 "$TMPD/sunade" 2>/dev/null || true
+          if tar -xzf "$TMPD/$ARCHIVE" -C "$TMPD" dodo 2>/dev/null; then
+            chmod 755 "$TMPD/dodo" 2>/dev/null || true
             mkdir -p "$BIN_DIR"
-            mv -f "$TMPD/sunade" "$BIN"
+            mv -f "$TMPD/dodo" "$BIN"
           fi
         fi
       fi
@@ -258,10 +258,10 @@ fi
 
 if ! bin_valid; then
   if [ "$DL_MODE" = "off" ]; then
-    fail "sunade server ($BUILD_ID) not found at $BIN and serverDownload=off"
+    fail "dodo server ($BUILD_ID) not found at $BIN and serverDownload=off"
   fi
   if [ "$DL_MODE" = "remote" ]; then
-    fail "remote download of sunade server ($BUILD_ID for $OS/$ARCH) failed"
+    fail "remote download of dodo server ($BUILD_ID for $OS/$ARCH) failed"
   fi
   emit_begin
   printf 'STATUS=NEED_UPLOAD\n'
@@ -329,8 +329,8 @@ emit_end
 }
 
 func parseBootstrapOutput(raw, nonce string) (bootstrapResult, error) {
-	beginMarker := "SUNADE_BOOTSTRAP_BEGIN_" + nonce
-	endMarker := "SUNADE_BOOTSTRAP_END_" + nonce
+	beginMarker := "DODO_BOOTSTRAP_BEGIN_" + nonce
+	endMarker := "DODO_BOOTSTRAP_END_" + nonce
 
 	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
 	inBlock := false
@@ -406,7 +406,7 @@ func buildUploadCommand(remoteBinDir, expectedSHA256, buildID string) string {
 	// Pass a single complete remote command string to OpenSSH, keeping the
 	// /bin/sh -c body free of single quotes, backslashes, newlines, and '!'
 	// so any remote login shell (sh/bash/zsh/fish/csh/tcsh) preserves it verbatim.
-	const script = `set -eu; BIN_DIR="$1"; EXPECTED="$2"; BUILD_ID="$3"; mkdir -p "$BIN_DIR"; TMP="$BIN_DIR/.sunade.upload.$$"; cleanup() { rm -f "$TMP"; }; trap cleanup EXIT INT TERM; cat > "$TMP"; if command -v sha256sum >/dev/null 2>&1; then ACTUAL=$(sha256sum "$TMP" | (h=""; read h _ || true; printf "%s" "$h")); elif command -v shasum >/dev/null 2>&1; then ACTUAL=$(shasum -a 256 "$TMP" | (h=""; read h _ || true; printf "%s" "$h")); else ACTUAL="$EXPECTED"; fi; if [ "$ACTUAL" = "$EXPECTED" ]; then :; else echo "uploaded binary SHA-256 mismatch: expected=$EXPECTED actual=$ACTUAL" >&2; exit 1; fi; chmod 755 "$TMP"; GOT=$("$TMP" --server-id 2>/dev/null || true); if [ "$GOT" = "$BUILD_ID" ]; then :; else echo "uploaded binary server-id mismatch: expected=$BUILD_ID actual=$GOT" >&2; exit 1; fi; mv -f "$TMP" "$BIN_DIR/sunade"; trap - EXIT`
+	const script = `set -eu; BIN_DIR="$1"; EXPECTED="$2"; BUILD_ID="$3"; mkdir -p "$BIN_DIR"; TMP="$BIN_DIR/.dodo.upload.$$"; cleanup() { rm -f "$TMP"; }; trap cleanup EXIT INT TERM; cat > "$TMP"; if command -v sha256sum >/dev/null 2>&1; then ACTUAL=$(sha256sum "$TMP" | (h=""; read h _ || true; printf "%s" "$h")); elif command -v shasum >/dev/null 2>&1; then ACTUAL=$(shasum -a 256 "$TMP" | (h=""; read h _ || true; printf "%s" "$h")); else ACTUAL="$EXPECTED"; fi; if [ "$ACTUAL" = "$EXPECTED" ]; then :; else echo "uploaded binary SHA-256 mismatch: expected=$EXPECTED actual=$ACTUAL" >&2; exit 1; fi; chmod 755 "$TMP"; GOT=$("$TMP" --server-id 2>/dev/null || true); if [ "$GOT" = "$BUILD_ID" ]; then :; else echo "uploaded binary server-id mismatch: expected=$BUILD_ID actual=$GOT" >&2; exit 1; fi; mv -f "$TMP" "$BIN_DIR/dodo"; trap - EXIT`
 	return fmt.Sprintf("/bin/sh -c %s _ %s %s %s",
 		shellQuote(script),
 		shellQuote(remoteBinDir),

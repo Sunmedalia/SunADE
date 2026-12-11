@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/acp"
-	"sunade/internal/text"
+	"dodo/internal/acp"
+	"dodo/internal/text"
 )
 
 type acpHistoryModal struct {
@@ -830,7 +830,7 @@ func (a *App) confirmDeleteACPSession(h *acpHistoryModal, rec acp.SessionRecord)
 		Items: []item{
 			{
 				Label:  "Delete local record",
-				Detail: "Removes SunADE's locally saved transcript snapshot for this session",
+				Detail: "Removes Dodo's locally saved transcript snapshot for this session",
 				Action: func() {
 					if err := acp.DeleteSessionRecord(h.HistoryDir, h.WorkspaceKey, h.AgentID, rec.SessionID); err != nil {
 						a.notify("Delete failed: " + err.Error())

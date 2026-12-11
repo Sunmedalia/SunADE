@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/lsp"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/lsp"
+	"dodo/internal/workspace"
 )
 
 type mockLSPBackend struct {

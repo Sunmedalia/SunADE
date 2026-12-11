@@ -7,8 +7,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
-	"sunade/internal/config"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/text"
 )
 
 const (

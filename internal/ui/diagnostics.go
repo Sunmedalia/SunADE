@@ -4,9 +4,9 @@ import (
 	"sort"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 const diagnosticMarkNamespace = "lsp.diag"

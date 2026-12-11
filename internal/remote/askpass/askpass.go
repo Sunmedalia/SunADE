@@ -1,6 +1,6 @@
 // Package askpass bridges OpenSSH interactive authentication prompts
 // (passwords, key passphrases, 2FA OTPs, and host-key confirmations) back to
-// SunADE's TUI via a local owner-only Unix domain socket and random token.
+// Dodo's TUI via a local owner-only Unix domain socket and random token.
 package askpass
 
 import (
@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	EnvSocket = "SUNADE_ASKPASS_SOCK"
-	EnvToken  = "SUNADE_ASKPASS_TOKEN"
+	EnvSocket = "DODO_ASKPASS_SOCK"
+	EnvToken  = "DODO_ASKPASS_TOKEN"
 )
 
 // Kind classifies an OpenSSH askpass prompt for UI presentation.
@@ -96,7 +96,7 @@ func StartBroker(parent context.Context, exe string, handler Handler) (*Broker, 
 		var err error
 		exe, err = os.Executable()
 		if err != nil {
-			return nil, fmt.Errorf("resolve sunade executable: %w", err)
+			return nil, fmt.Errorf("resolve dodo executable: %w", err)
 		}
 	}
 	var raw [32]byte
@@ -155,7 +155,7 @@ func (b *Broker) Env() []string {
 	return []string{
 		"SSH_ASKPASS=" + b.exe,
 		"SSH_ASKPASS_REQUIRE=force",
-		"DISPLAY=sunade:0",
+		"DISPLAY=dodo:0",
 		EnvSocket + "=" + b.sock,
 		EnvToken + "=" + b.token,
 	}

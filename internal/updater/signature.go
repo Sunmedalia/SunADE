@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	manifestSignatureDomain = "sunade-release-sha256sums-v1\n"
+	manifestSignatureDomain = "dodo-release-sha256sums-v1\n"
 	maxSignaturesPerFile    = 8
 )
 
@@ -18,7 +18,7 @@ const (
 // release signing public key (64 hex chars). It is embedded at release build
 // time from scripts/release_signing.json via:
 //
-//	-ldflags "-X sunade/internal/updater.defaultReleasePublicKeyHex=..."
+//	-ldflags "-X dodo/internal/updater.defaultReleasePublicKeyHex=..."
 var defaultReleasePublicKeyHex = ""
 
 // defaultAdditionalReleasePublicKeysHex optionally pins comma-separated
@@ -27,7 +27,7 @@ var defaultReleasePublicKeyHex = ""
 var defaultAdditionalReleasePublicKeysHex = ""
 
 // ErrUntrustedManifest indicates SHA256SUMS could not be authenticated either
-// directly from GitHub HTTPS or via a verified SunADE release signature.
+// directly from GitHub HTTPS or via a verified Dodo release signature.
 var ErrUntrustedManifest = errors.New("untrusted release manifest")
 
 // SignManifest creates a base64-encoded Ed25519 signature over the

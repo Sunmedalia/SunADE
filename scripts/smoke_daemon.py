@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end PTY smoke test for SunADE background daemon lifecycle."""
+"""End-to-end PTY smoke test for Dodo background daemon lifecycle."""
 from ansi_screen import Screen
 
 import errno
@@ -116,15 +116,15 @@ def run_cli(binary, config, env, *args, cwd=None):
 
 
 def main():
-    binary = str(Path(sys.argv[1] if len(sys.argv) > 1 else "./sunade").resolve())
+    binary = str(Path(sys.argv[1] if len(sys.argv) > 1 else "./dodo").resolve())
     daemon_dir = tempfile.mkdtemp(prefix="sb-smoke-", dir="/tmp")
-    workspace = tempfile.mkdtemp(prefix="sunade-daemon-ws-")
-    other_ws = tempfile.mkdtemp(prefix="sunade-daemon-other-")
+    workspace = tempfile.mkdtemp(prefix="dodo-daemon-ws-")
+    other_ws = tempfile.mkdtemp(prefix="dodo-daemon-other-")
     sessions = []
     config = Path(workspace) / "daemon-config.json"
     env = dict(
         os.environ,
-        SUNADE_DAEMON_DIR=daemon_dir,
+        DODO_DAEMON_DIR=daemon_dir,
         TERM="xterm-256color",
         COLORTERM="truecolor",
         NO_COLOR="",
@@ -144,10 +144,10 @@ def main():
         (deep / "leaf.txt").write_text("deep leaf\n", encoding="utf-8")
         (Path(other_ws) / "other.txt").write_text("other project\n", encoding="utf-8")
 
-        # 1. Launch SunADE in parent directory, make unsaved edit & start terminal shell.
+        # 1. Launch Dodo in parent directory, make unsaved edit & start terminal shell.
         s1 = PtySession(binary, config, workspace, env, args=(str(root_file),))
         sessions.append(s1)
-        s1.wait_for(lambda: "SUNADE" in s1.screen.text and "root content" in s1.screen.text, "initial editor")
+        s1.wait_for(lambda: "DODO" in s1.screen.text and "root content" in s1.screen.text, "initial editor")
         s1.paste("DAEMON_DRAFT_LINE\n")
         s1.wait_for(lambda: "DAEMON_DRAFT_LINE" in s1.screen.text, "unsaved edit visible")
 
@@ -162,7 +162,7 @@ def main():
         time.sleep(0.1)
         s1.write(b"\x11")
         s1.wait_for(
-            lambda: "Exit SunADE" in s1.screen.text
+            lambda: "Exit Dodo" in s1.screen.text
             and "Keep in background" in s1.screen.text
             and "Quit completely" in s1.screen.text
             and "1 unsaved" in s1.screen.text,
@@ -195,7 +195,7 @@ def main():
         # 1c. P2 regression: --no-session must NOT reuse/take over an existing daemon or show its drafts.
         s_nosess = PtySession(binary, config, workspace, env, args=("--no-session", str(root_file)))
         sessions.append(s_nosess)
-        s_nosess.wait_for(lambda: "SUNADE" in s_nosess.screen.text and "root content" in s_nosess.screen.text, "--no-session standalone launch")
+        s_nosess.wait_for(lambda: "DODO" in s_nosess.screen.text and "root content" in s_nosess.screen.text, "--no-session standalone launch")
         if "DAEMON_DRAFT_LINE" in s_nosess.screen.text:
             raise AssertionError("--no-session reused background daemon draft instead of starting isolated session")
         s_nosess.write(b"\x11")  # Standalone Ctrl+Q exits directly without daemon prompt
@@ -257,7 +257,7 @@ def main():
         s4.write(b"\x1bOS")
         time.sleep(0.1)
         s4.write(b"\x11")
-        s4.wait_for(lambda: "Exit SunADE" in s4.screen.text and "Quit completely" in s4.screen.text, "exit modal")
+        s4.wait_for(lambda: "Exit Dodo" in s4.screen.text and "Quit completely" in s4.screen.text, "exit modal")
         s4.write(b"\x1b[B\r")  # Select Quit completely
         s4.wait_for(lambda: "Save changes" in s4.screen.text and "Discard" in s4.screen.text, "unsaved confirmation")
         s4.write(b"\x1b[B\r")  # Select Discard
@@ -269,18 +269,18 @@ def main():
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:
             listed = run_cli(binary, config, env, "--list-daemons")
-            if "No background SunADE daemons running" in listed.stdout:
+            if "No background Dodo daemons running" in listed.stdout:
                 break
             time.sleep(0.05)
-        if "No background SunADE daemons running" not in listed.stdout:
+        if "No background Dodo daemons running" not in listed.stdout:
             raise AssertionError(f"expected no daemons after Quit completely, got: {listed.stdout!r}")
 
         # 6. Separate project directories run independent daemons; test --kill-daemon & --kill-all-daemons.
         p1 = PtySession(binary, config, workspace, env)
         sessions.append(p1)
-        p1.wait_for(lambda: "SUNADE" in p1.screen.text, "proj1 start")
+        p1.wait_for(lambda: "DODO" in p1.screen.text, "proj1 start")
         p1.write(b"\x11")
-        p1.wait_for(lambda: "Exit SunADE" in p1.screen.text, "proj1 exit modal")
+        p1.wait_for(lambda: "Exit Dodo" in p1.screen.text, "proj1 exit modal")
         p1.write(b"\r")
         if p1.wait_exit() != 0:
             raise AssertionError("proj1 detach failed")
@@ -288,11 +288,11 @@ def main():
 
         p2 = PtySession(binary, config, other_ws, env)
         sessions.append(p2)
-        p2.wait_for(lambda: "SUNADE" in p2.screen.text, "proj2 start")
+        p2.wait_for(lambda: "DODO" in p2.screen.text, "proj2 start")
         p2.paste("UNSAVED_IN_PROJ2")
         p2.wait_for(lambda: "UNSAVED_IN_PROJ2" in p2.screen.text, "proj2 dirty buffer")
         p2.write(b"\x11")
-        p2.wait_for(lambda: "Exit SunADE" in p2.screen.text, "proj2 exit modal")
+        p2.wait_for(lambda: "Exit Dodo" in p2.screen.text, "proj2 exit modal")
         p2.write(b"\r")
         if p2.wait_exit() != 0:
             raise AssertionError("proj2 detach failed")
@@ -304,7 +304,7 @@ def main():
 
         # Kill clean proj1 using its subdirectory path to verify parent matching on --kill-daemon.
         killed = run_cli(binary, config, env, "--kill-daemon", str(deep))
-        if killed.returncode != 0 or "Stopped SunADE daemon" not in killed.stdout:
+        if killed.returncode != 0 or "Stopped Dodo daemon" not in killed.stdout:
             raise AssertionError(f"--kill-daemon failed: rc={killed.returncode} out={killed.stdout!r} err={killed.stderr!r}")
 
         listed = run_cli(binary, config, env, "--list-daemons")
@@ -316,11 +316,11 @@ def main():
         if refused_p2.returncode == 0:
             raise AssertionError(f"expected --kill-all-daemons without --force to refuse dirty proj2: {refused_p2.stdout!r}")
         killed_all = run_cli(binary, config, env, "--kill-all-daemons", "--force")
-        if killed_all.returncode != 0 or "Stopped SunADE daemon" not in killed_all.stdout:
+        if killed_all.returncode != 0 or "Stopped Dodo daemon" not in killed_all.stdout:
             raise AssertionError(f"--kill-all-daemons --force failed: rc={killed_all.returncode} out={killed_all.stdout!r} err={killed_all.stderr!r}")
 
         listed = run_cli(binary, config, env, "--list-daemons")
-        if "No background SunADE daemons running" not in listed.stdout:
+        if "No background Dodo daemons running" not in listed.stdout:
             raise AssertionError(f"expected zero daemons after --kill-all-daemons --force, got:\n{listed.stdout}")
 
         # 7. P2 regression: trailing-space filenames must not collapse onto sibling without trailing space.
@@ -339,7 +339,7 @@ def main():
         if plain_file.read_text(encoding="utf-8") != "PLAIN_TARGET\n":
             raise AssertionError(f"trailing.txt was overwritten: {plain_file.read_text(encoding='utf-8')!r}")
         s_space.write(b"\x11")
-        s_space.wait_for(lambda: "Exit SunADE" in s_space.screen.text, "trailing-space exit modal")
+        s_space.wait_for(lambda: "Exit Dodo" in s_space.screen.text, "trailing-space exit modal")
         s_space.write(b"\x1b[B\r")  # Quit completely
         if s_space.wait_exit() != 0:
             raise AssertionError("trailing-space clean quit failed")
@@ -366,7 +366,7 @@ def main():
         )
         # Normal --kill-daemon must succeed promptly even while client 1 never resumed reading.
         killed_stalled = run_cli(binary, config, env, "--kill-daemon", other_ws)
-        if killed_stalled.returncode != 0 or "Stopped SunADE daemon" not in killed_stalled.stdout:
+        if killed_stalled.returncode != 0 or "Stopped Dodo daemon" not in killed_stalled.stdout:
             raise AssertionError(f"--kill-daemon failed after stalled client takeover: rc={killed_stalled.returncode} out={killed_stalled.stdout!r} err={killed_stalled.stderr!r}")
         if s_takeover.wait_exit() != 0:
             raise AssertionError("client 2 did not exit cleanly after --kill-daemon")

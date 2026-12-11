@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-// SwapHelperArg is the internal CLI flag dispatched early by cmd/sunade when
+// SwapHelperArg is the internal CLI flag dispatched early by cmd/dodo when
 // executing a crash-recoverable binary swap in an independent helper process
 // on Windows.
 const SwapHelperArg = "--internal-updater-swap"

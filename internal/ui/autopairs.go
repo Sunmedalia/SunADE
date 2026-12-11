@@ -6,8 +6,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"sunade/internal/config"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/text"
 )
 
 func (a *App) autoPairsEnabled() bool {

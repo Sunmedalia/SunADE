@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
 )
 
 type diagMockHost struct {
@@ -45,7 +45,7 @@ func TestHashlineReadAndAtomicMultiEdit(t *testing.T) {
 	ec := &ExecContext{
 		Host:          host,
 		Mode:          "code",
-		AgentName:     "SunBook Native",
+		AgentName:     "Dodo Native",
 		AutoLSPVerify: true,
 	}
 

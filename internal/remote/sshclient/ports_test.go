@@ -20,10 +20,10 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/remote/mux"
-	"sunade/internal/remote/protocol"
-	"sunade/internal/remote/server"
-	"sunade/internal/workspace"
+	"dodo/internal/remote/mux"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/remote/server"
+	"dodo/internal/workspace"
 )
 
 func shortSockTempDir(t *testing.T, prefix string) string {
@@ -709,7 +709,7 @@ func TestLegacyServerWithoutOwnerCapRejectsAutoDialAndRevokesOnReconnect(t *test
 	defer cancel()
 
 	// Start a mock legacy peer WITHOUT CapNetDialOwnerV1 that accepts net.dial
-	// (ignoring RequireOwnedBySelf, just like an older sunade-server).
+	// (ignoring RequireOwnedBySelf, just like an older dodo-server).
 	var legacyDialRPCs atomic.Int32
 	startLegacyPeer := func() net.Conn {
 		c, s := net.Pipe()

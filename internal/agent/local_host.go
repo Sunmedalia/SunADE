@@ -13,11 +13,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"sunade/internal/acp"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/review"
-	"sunade/internal/workspace"
+	"dodo/internal/acp"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/review"
+	"dodo/internal/workspace"
 )
 
 // LocalHostEnv is a standalone HostEnv backed directly by workspace.LocalBackend,
@@ -246,7 +246,7 @@ var providerSecretEnv = map[string]bool{
 	"AZURE_OPENAI_API_KEY": true,
 }
 
-// SanitizedCommandEnv filters SunBook-internal secrets and LLM provider API keys
+// SanitizedCommandEnv filters Dodo-internal secrets and LLM provider API keys
 // (plus any names passed in extra, e.g. configured apiKeyEnv values) while
 // preserving developer toolchains (PATH, GOPATH, HOME, etc.).
 func SanitizedCommandEnv(extra ...string) []string {
@@ -263,7 +263,7 @@ func SanitizedCommandEnv(extra ...string) []string {
 			continue
 		}
 		upper := strings.ToUpper(k)
-		if strings.HasPrefix(upper, "SUNADE_AGENT_SECRET") || strings.HasPrefix(upper, "SUNBOOK_AGENT_SECRET") || providerSecretEnv[upper] || drop[upper] {
+		if strings.HasPrefix(upper, "DODO_AGENT_SECRET") || providerSecretEnv[upper] || drop[upper] {
 			continue
 		}
 		out = append(out, kv)

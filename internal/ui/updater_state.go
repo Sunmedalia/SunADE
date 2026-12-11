@@ -5,7 +5,7 @@ import (
 	"crypto/ed25519"
 	"net/http"
 
-	"sunade/internal/updater"
+	"dodo/internal/updater"
 )
 
 // updaterState owns all self-update check, download, apply, and daemon-restart

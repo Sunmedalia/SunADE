@@ -3,7 +3,7 @@ package ui
 import (
 	"strings"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 func parseADEMuxLayout(s string) adeMuxLayout {
@@ -66,8 +66,8 @@ func (a *App) applyADEConfigDefaults() {
 }
 
 // ApplyStartupWorkspaceMode applies ADE config defaults and initializes
-// SunADE's ADE-first workbench layout. In read-only (untrusted) workspaces,
-// SunADE remains in ADE layout with agent execution locked until the folder is
+// Dodo's ADE-first workbench layout. In read-only (untrusted) workspaces,
+// Dodo remains in ADE layout with agent execution locked until the folder is
 // trusted and opens the right stage for safe inspection.
 func (a *App) ApplyStartupWorkspaceMode(_ string) {
 	restoreStageOpen := a.ade != nil && !a.ade.hasIDESnapshot && !a.ade.stageOpen

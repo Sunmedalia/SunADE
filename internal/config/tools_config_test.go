@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"sunade/internal/toolmgr"
-	"sunade/internal/toolpath"
+	"dodo/internal/toolmgr"
+	"dodo/internal/toolpath"
 )
 
 func TestServerFallbacksAndOverrideSemantics(t *testing.T) {

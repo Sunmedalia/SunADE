@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"sunade/internal/editor"
+	"dodo/internal/editor"
 )
 
 func (a *App) newFile() {

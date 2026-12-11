@@ -3,7 +3,7 @@ package editor
 import (
 	"testing"
 
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 func TestLineTrackerInsertDeleteModifyAndMultiCursor(t *testing.T) {

@@ -13,7 +13,7 @@ func repository(t *testing.T) (context.Context, string) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"config", "user.name", "SunBook Test"}, {"config", "user.email", "test@example.invalid"}, {"config", "commit.gpgsign", "false"}, {"config", "core.hooksPath", "/dev/null"}} {
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"config", "user.name", "Dodo Test"}, {"config", "user.email", "test@example.invalid"}, {"config", "commit.gpgsign", "false"}, {"config", "core.hooksPath", "/dev/null"}} {
 		if _, e := Run(ctx, dir, args...); e != nil {
 			t.Fatal(e)
 		}

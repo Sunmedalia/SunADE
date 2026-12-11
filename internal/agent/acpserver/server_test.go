@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/acp"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/tools"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/tools"
+	"dodo/internal/config"
 )
 
 type pipeConn struct {
@@ -90,7 +90,7 @@ func (h *captureHostHandler) TerminalKill(_ context.Context, _, _ string) error 
 func (h *captureHostHandler) TerminalRelease(_ context.Context, _, _ string) error { return nil }
 func (h *captureHostHandler) OnProcessExit(_ error, _ string)                      {}
 
-func TestACPServerRoundTripWithSunBookACPClient(t *testing.T) {
+func TestACPServerRoundTripWithDodoACPClient(t *testing.T) {
 	root := t.TempDir()
 	c2sR, c2sW := io.Pipe()
 	s2cR, s2cW := io.Pipe()
@@ -116,8 +116,8 @@ func TestACPServerRoundTripWithSunBookACPClient(t *testing.T) {
 
 	handler := &captureHostHandler{}
 	client, err := acp.StartStreamWithStderr(ctx, acp.StartOptions{
-		AgentID: "sunbook-native",
-		Name:    "SunBook Native",
+		AgentID: "dodo-native",
+		Name:    "Dodo Native",
 		Root:    root,
 	}, clientEnd, acp.NewTailBuffer(1024), nil, nil, handler)
 	if err != nil {
@@ -125,7 +125,7 @@ func TestACPServerRoundTripWithSunBookACPClient(t *testing.T) {
 	}
 	defer client.Close()
 
-	if client.InitResult().AgentInfo == nil || client.InitResult().AgentInfo.Name != "sunade-native" {
+	if client.InitResult().AgentInfo == nil || client.InitResult().AgentInfo.Name != "dodo-native" {
 		t.Fatalf("unexpected agent info: %+v", client.InitResult())
 	}
 	newRes, err := client.NewSession(ctx, root, nil)

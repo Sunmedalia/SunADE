@@ -19,7 +19,7 @@ func TestWindowsConPTYStartOutputResizeAndClose(t *testing.T) {
 	exited := make(chan ExitInfo, 1)
 	s, err := StartWithOptions(StartOptions{
 		Shell:  "cmd.exe",
-		Args:   []string{"/C", "echo SUNBOOK_CONPTY_OK"},
+		Args:   []string{"/C", "echo DODO_CONPTY_OK"},
 		Dir:    t.TempDir(),
 		Width:  80,
 		Height: 24,
@@ -49,14 +49,14 @@ func TestWindowsConPTYStartOutputResizeAndClose(t *testing.T) {
 		select {
 		case chunk := <-out:
 			buf.WriteString(chunk)
-			if strings.Contains(buf.String(), "SUNBOOK_CONPTY_OK") {
+			if strings.Contains(buf.String(), "DODO_CONPTY_OK") {
 				seen = true
 			}
 		case info := <-exited:
 			for len(out) > 0 {
 				buf.WriteString(<-out)
 			}
-			if !strings.Contains(buf.String(), "SUNBOOK_CONPTY_OK") {
+			if !strings.Contains(buf.String(), "DODO_CONPTY_OK") {
 				t.Fatalf("ConPTY exited (code=%d err=%v) before output marker; got %q", info.Code, info.Err, buf.String())
 			}
 			seen = true

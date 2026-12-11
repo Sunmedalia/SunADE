@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/remote/mux"
-	"sunade/internal/remote/protocol"
+	"dodo/internal/remote/mux"
+	"dodo/internal/remote/protocol"
 )
 
 type muxAddr string
@@ -39,7 +39,7 @@ func (c *muxNetConn) Close() error {
 	return c.stream.Reset()
 }
 func (c *muxNetConn) CloseWrite() error                { return c.stream.CloseWrite() }
-func (c *muxNetConn) LocalAddr() net.Addr              { return muxAddr("sunade-local") }
+func (c *muxNetConn) LocalAddr() net.Addr              { return muxAddr("dodo-local") }
 func (c *muxNetConn) RemoteAddr() net.Addr             { return muxAddr(c.remote) }
 func (c *muxNetConn) SetDeadline(time.Time) error      { return nil }
 func (c *muxNetConn) SetReadDeadline(time.Time) error  { return nil }
@@ -108,8 +108,8 @@ func startRemoteProxy(rb *RemoteBackend) (*remoteProxy, error) {
 		rb:        rb,
 		ln:        ln,
 		transport: tr,
-		authHdr:   "Basic " + base64.StdEncoding.EncodeToString([]byte("sunade:"+token)),
-		proxyURL:  "http://sunade:" + token + "@" + ln.Addr().String(),
+		authHdr:   "Basic " + base64.StdEncoding.EncodeToString([]byte("dodo:"+token)),
+		proxyURL:  "http://dodo:" + token + "@" + ln.Addr().String(),
 	}
 	p.srv = &http.Server{
 		Handler:           p,
@@ -142,7 +142,7 @@ func (p *remoteProxy) authorized(req *http.Request) bool {
 
 func (p *remoteProxy) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if !p.authorized(req) {
-		w.Header().Set("Proxy-Authenticate", `Basic realm="SunADE Remote Proxy"`)
+		w.Header().Set("Proxy-Authenticate", `Basic realm="Dodo Remote Proxy"`)
 		http.Error(w, "Proxy authentication required", http.StatusProxyAuthRequired)
 		return
 	}

@@ -8,10 +8,10 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 func previewFixtures(t *testing.T, a *App) []string {
@@ -732,7 +732,7 @@ func TestPreviewSplitInactiveGroupStillBlocksAsyncWrites(t *testing.T) {
 }
 
 func TestPreviewVisualRenderingAcrossThemesAndNarrowTerminal(t *testing.T) {
-	for _, theme := range []string{"sunbook", "github-light"} {
+	for _, theme := range []string{"dodo", "github-light"} {
 		preset, ok := config.FindTheme(theme)
 		if !ok {
 			t.Fatalf("theme %q not found", theme)

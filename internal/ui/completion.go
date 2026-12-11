@@ -9,10 +9,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 )
 
 const (

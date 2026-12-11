@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 func TestSaveEncodingPermissionsAndConflict(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/daemon"
+	"dodo/internal/daemon"
 )
 
 func TestExtractMuxGlobals(t *testing.T) {
@@ -86,7 +86,7 @@ func TestMuxHelpAndListFormatting(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Fatalf("mux help failed: code=%d err=%v", code, err)
 	}
-	if !strings.Contains(out.String(), "sunade mux") || !strings.Contains(out.String(), "capture") || !strings.Contains(out.String(), "send-keys") {
+	if !strings.Contains(out.String(), "dodo mux") || !strings.Contains(out.String(), "capture") || !strings.Contains(out.String(), "send-keys") {
 		t.Fatalf("unexpected help output: %s", out.String())
 	}
 
@@ -120,7 +120,7 @@ func TestMuxHelpAndListFormatting(t *testing.T) {
 }
 
 func TestEffectivePaneTargetEnvFallback(t *testing.T) {
-	t.Setenv("SUNADE_PANE_ID", "%7")
+	t.Setenv("DODO_PANE_ID", "%7")
 	if got := effectivePaneTarget("", resolvedDaemon{SameEnv: true}); got != "%7" {
 		t.Fatalf("expected %%7 from env, got %q", got)
 	}
@@ -128,6 +128,6 @@ func TestEffectivePaneTargetEnvFallback(t *testing.T) {
 		t.Fatalf("explicit target should override env, got %q", got)
 	}
 	if got := effectivePaneTarget("", resolvedDaemon{SameEnv: false}); got != "" {
-		t.Fatalf("different daemon should not inherit SUNADE_PANE_ID, got %q", got)
+		t.Fatalf("different daemon should not inherit DODO_PANE_ID, got %q", got)
 	}
 }

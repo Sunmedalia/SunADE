@@ -202,7 +202,7 @@ func TestReadBaseContentAndBlameFileIntegration(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
 		{"init", "-b", "main"},
-		{"config", "user.name", "SunBook Author"},
+		{"config", "user.name", "Dodo Author"},
 		{"config", "user.email", "author@example.invalid"},
 		{"config", "commit.gpgsign", "false"},
 		{"config", "core.hooksPath", "/dev/null"},
@@ -251,7 +251,7 @@ func TestReadBaseContentAndBlameFileIntegration(t *testing.T) {
 	if len(blame) != 2 {
 		t.Fatalf("expected 2 blame lines, got %d: %+v", len(blame), blame)
 	}
-	if blame[0].Uncommitted || blame[0].Author != "SunBook Author" || blame[0].Summary != "add staged file" {
+	if blame[0].Uncommitted || blame[0].Author != "Dodo Author" || blame[0].Summary != "add staged file" {
 		t.Fatalf("unexpected committed blame line 0: %+v", blame[0])
 	}
 	if !blame[1].Uncommitted {

@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 )
 
-// configureNativeAgent opens SunBook's 5-tab split-pane Native Agent Control Center
+// configureNativeAgent opens Dodo's 5-tab split-pane Native Agent Control Center
 // (Providers, Harness, Skills, MCP, ACP & Hooks).
 func (a *App) configureNativeAgent() {
 	a.openAgentConfigModal(agentTabProviders, "")
@@ -912,7 +912,7 @@ func (a *App) testNativeAgentConnection(provID, model string) {
 }
 
 // chooseNativeAgentSessions opens the split-pane Session History browser for the
-// active agent (SunBook Native Agent or External ACP Agent) in the current workspace.
+// active agent (Dodo Native Agent or External ACP Agent) in the current workspace.
 func (a *App) chooseNativeAgentSessions() {
 	if a.acp != nil && a.acp.agentID != "" && !isNativeAgentID(a.acp.agentID) {
 		a.openACPHistoryModal("")
@@ -924,7 +924,7 @@ func (a *App) chooseNativeAgentSessions() {
 // chooseNativeAgentCheckpoints lists captured turn checkpoints and lets the user rewind.
 func (a *App) chooseNativeAgentCheckpoints() {
 	if a.acp == nil || a.acp.nativeSession == nil {
-		a.notify("Start a SunADE Native Agent session first")
+		a.notify("Start a Dodo Native Agent session first")
 		return
 	}
 	cps := a.acp.nativeSession.Checkpoints()
@@ -955,7 +955,7 @@ func (a *App) chooseNativeAgentCheckpoints() {
 
 func (a *App) compactNativeAgentContext() {
 	if a.acp == nil || a.acp.nativeSession == nil {
-		a.notify("Start a SunADE Native Agent session first")
+		a.notify("Start a Dodo Native Agent session first")
 		return
 	}
 	st := a.acp

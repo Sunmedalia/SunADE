@@ -8,8 +8,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/text"
 )
 
 func TestSettingsSwitchIconsPersistsAndPreservesEditorState(t *testing.T) {
@@ -82,7 +82,7 @@ func TestSettingsThemeEntryShowsCurrentThemeAndPersistsSelection(t *testing.T) {
 	a.typeInput("keep my draft")
 	doc := a.view().Doc
 	clickCommand(t, a, "app.settings")
-	if !a.settingsTabActive() || a.settingsTab.Visible[0].Label != "Theme…" || a.settingsTab.Visible[0].Detail != "SunBook" {
+	if !a.settingsTabActive() || a.settingsTab.Visible[0].Label != "Theme…" || a.settingsTab.Visible[0].Detail != "Dodo" {
 		t.Fatal("Settings must expose the current theme as its first entry", a.settingsTab)
 	}
 	a.key(tcell.NewEventKey(tcell.KeyEnter, "", 0))
@@ -804,7 +804,7 @@ func TestSettingsTabShortPaneScrollPreventsOffScreenMutation(t *testing.T) {
 	if a.settingsTab.DetailRect.W != 0 {
 		t.Fatalf("expected no detail pane on 62x12 terminal, got DetailRect=%+v", a.settingsTab.DetailRect)
 	}
-	if a.settingsTab.Selected != 0 || a.cfg.Theme.Name != "sunbook" {
+	if a.settingsTab.Selected != 0 || a.cfg.Theme.Name != "dodo" {
 		t.Fatalf("unexpected initial state: sel=%d theme=%q", a.settingsTab.Selected, a.cfg.Theme.Name)
 	}
 
@@ -820,7 +820,7 @@ func TestSettingsTabShortPaneScrollPreventsOffScreenMutation(t *testing.T) {
 
 	// Pressing Space must NOT mutate off-screen Theme (row 0)!
 	a.key(tcell.NewEventKey(tcell.KeyRune, " ", 0))
-	if a.cfg.Theme.Name != "sunbook" {
+	if a.cfg.Theme.Name != "dodo" {
 		t.Fatalf("pressing Space after scrolling short pane mutated off-screen Theme to %q", a.cfg.Theme.Name)
 	}
 
@@ -829,7 +829,7 @@ func TestSettingsTabShortPaneScrollPreventsOffScreenMutation(t *testing.T) {
 	a.settingsTab.Selected = 0
 	a.settingsTab.Top = 6
 	a.key(tcell.NewEventKey(tcell.KeyRune, " ", 0))
-	if a.cfg.Theme.Name != "sunbook" {
+	if a.cfg.Theme.Name != "dodo" {
 		t.Fatalf("off-screen Space mutated Theme to %q instead of clamping selection", a.cfg.Theme.Name)
 	}
 	if a.settingsTab.Selected != 6 {

@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 const maxModelsResponseBytes = 4 * 1024 * 1024

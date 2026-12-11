@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
-	"sunade/internal/text"
-	"sunade/internal/workspace"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
+	"dodo/internal/text"
+	"dodo/internal/workspace"
 )
 
 type spyGitBaseBackend struct {

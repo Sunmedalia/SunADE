@@ -1,5 +1,5 @@
-// Package server implements the headless remote SunADE server daemon launched
-// on remote SSH hosts (under ~/.sunade-server/bin/<id>/sunade --server).
+// Package server implements the headless remote Dodo server daemon launched
+// on remote SSH hosts (under ~/.dodo-server/bin/<id>/dodo --server).
 package server
 
 import (
@@ -23,11 +23,11 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/remote/mux"
-	"sunade/internal/remote/protocol"
-	"sunade/internal/sysmetrics"
-	"sunade/internal/toolpath"
-	"sunade/internal/workspace"
+	"dodo/internal/remote/mux"
+	"dodo/internal/remote/protocol"
+	"dodo/internal/sysmetrics"
+	"dodo/internal/toolpath"
+	"dodo/internal/workspace"
 )
 
 // Options configures a headless remote server instance.
@@ -85,7 +85,7 @@ func Start(parent context.Context, opts Options) (*Server, error) {
 	// Remove stale socket if no live server answers on it.
 	if _, err := os.Lstat(opts.SocketPath); err == nil {
 		if Ping(opts.SocketPath) == nil {
-			return nil, fmt.Errorf("another sunade server is already running on %s", opts.SocketPath)
+			return nil, fmt.Errorf("another dodo server is already running on %s", opts.SocketPath)
 		}
 		_ = os.Remove(opts.SocketPath)
 	}
@@ -625,7 +625,7 @@ func (l *managedLSP) stop() {
 func formatServerDoctor(cfgDoctor string, opts Options) string {
 	host, _ := os.Hostname()
 	var b strings.Builder
-	fmt.Fprintf(&b, "Remote SunADE Server (%s · PID %d · %s)\n\n", opts.BuildID, os.Getpid(), host)
+	fmt.Fprintf(&b, "Remote Dodo Server (%s · PID %d · %s)\n\n", opts.BuildID, os.Getpid(), host)
 	b.WriteString(cfgDoctor)
 	return b.String()
 }

@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
-	gitservice "sunade/internal/git"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 func TestOverviewRulerPriorityAndBucketMapping(t *testing.T) {

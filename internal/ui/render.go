@@ -10,10 +10,10 @@ import (
 	xvt "github.com/charmbracelet/x/vt"
 	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/terminal"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/terminal"
+	"dodo/internal/text"
 )
 
 func (a *App) put(x, y, width int, s string, style tcell.Style) {
@@ -147,7 +147,7 @@ func (a *App) draw() {
 		if a.mux != nil {
 			a.mux.clearFrameRects()
 		}
-		a.put(0, 0, w, "SunADE — enlarge terminal", a.accent)
+		a.put(0, 0, w, "Dodo — enlarge terminal", a.accent)
 		a.flushScreen()
 		return
 	}
@@ -1059,10 +1059,10 @@ func (a *App) drawPanelPane(p *pane) {
 			action("Paste", "terminal.paste", pasteHint, true, false, minLeft)
 		}
 		keysLabel := "Keys"
-		keysHint := "Disable SunADE shortcuts in this terminal (send all keys to shell/agent)"
+		keysHint := "Disable Dodo shortcuts in this terminal (send all keys to shell/agent)"
 		if keysDisabled {
 			keysLabel = "Keys Off"
-			keysHint = "SunADE shortcuts disabled in this terminal · click to re-enable"
+			keysHint = "Dodo shortcuts disabled in this terminal · click to re-enable"
 		}
 		tryFullKeys := keysDisabled || (!a.cfg.CompactUI && r.W >= 64)
 		if !tryFullKeys || !action(keysLabel, "terminal.toggleShortcuts", keysHint, false, keysDisabled, minLeft) {

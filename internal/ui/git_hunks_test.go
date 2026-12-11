@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 func TestComparisonHunkStagingFromUI(t *testing.T) {
@@ -16,8 +16,8 @@ func TestComparisonHunkStagingFromUI(t *testing.T) {
 	ctx := context.Background()
 	for _, args := range [][]string{
 		{"init", "-b", "main"},
-		{"config", "user.name", "SunBook"},
-		{"config", "user.email", "sunbook@example.com"},
+		{"config", "user.name", "Dodo"},
+		{"config", "user.email", "dodo@example.com"},
 	} {
 		if _, err := gitservice.Run(ctx, a.root, args...); err != nil {
 			t.Fatal(err)

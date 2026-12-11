@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
+	"dodo/internal/text"
 )
 
 func TestWordWrapToggleRenderClickAndPersistence(t *testing.T) {

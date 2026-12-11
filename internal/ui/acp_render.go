@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/text"
 )
 
 const (
@@ -480,8 +480,8 @@ func (a *App) renderACPBlockLinesWithMeta(blk *acpTranscriptBlock, width int) ([
 		}
 
 		// Layer 3: Final output / result with a single clean header (no duplicated Result lines).
-		bar := "▎ "
-		star := "✦ "
+		bar := "┃ "
+		star := "◆ "
 		dash := "─"
 		if ascii {
 			bar = "| "
@@ -1001,22 +1001,25 @@ func (a *App) computeACPBlockRowMeta(blk *acpTranscriptBlock, n int) []acpBlockR
 
 func (a *App) renderACPWelcomeLines(st *acpState, width int) []markdownLine {
 	accent := a.accent.Background(a.base.GetBackground()).Bold(true)
+	fgBold := a.base.Bold(true)
 	muted := a.base.Foreground(a.colors.muted)
 	info := a.base.Foreground(a.colors.info)
 	folder := a.base.Foreground(a.colors.folder)
 	border := a.base.Foreground(a.colors.border)
 	ascii := a.effectiveActivityIcons() == "ascii"
 
-	star := "✦ "
-	rule := strings.Repeat("─", max(4, min(width, 44)))
+	mark := "◆ "
+	arrow := "  › "
+	rule := strings.Repeat("─", max(4, min(width, 48)))
 	if ascii {
-		star = "* "
-		rule = strings.Repeat("-", max(4, min(width, 44)))
+		mark = "* "
+		arrow = "  > "
+		rule = strings.Repeat("-", max(4, min(width, 48)))
 	}
 
 	agentLbl := st.agentName
 	if agentLbl == "" {
-		agentLbl = "SunADE Native Agent"
+		agentLbl = "dodo native"
 	}
 	modeLbl := "auto"
 	if st.modes != nil && st.modes.CurrentModeID != "" {
@@ -1027,18 +1030,21 @@ func (a *App) renderACPWelcomeLines(st *acpState, width int) []markdownLine {
 
 	lines := []markdownLine{
 		{},
-		{{Text: fitLabel(star+"SunADE · "+agentLbl+" ("+modeLbl+")", width), Style: &accent}},
+		{
+			{Text: mark + "dodo", Style: &accent},
+			{Text: fitLabel("  ·  "+agentLbl+" ("+modeLbl+")", max(0, width-8)), Style: &fgBold},
+		},
 		{{Text: rule, Style: &border}},
 		{
-			{Text: "Skills ", Style: &muted},
+			{Text: "  skills ", Style: &muted},
 			{Text: fmt.Sprintf("%d", skillCount), Style: &info},
-			{Text: "  ·  MCP ", Style: &muted},
+			{Text: "   ·   mcp ", Style: &muted},
 			{Text: fmt.Sprintf("%d/%d", mcpConn, mcpTotal), Style: &folder},
 		},
 		{},
-		{{Text: fitLabel("  @file · @selection · @diagnostics · /auto /plan /ask /compact", width), Style: &muted}},
-		{{Text: fitLabel("  Alt+d/s Split · Alt+hjkl Navigate · Alt+z Zoom · Alt+t New Tab", width), Style: &muted}},
-		{{Text: fitLabel("  Alt+Shift+T/R/E Term/Review/Code · Alt+b Drawer · F1 Commands", width), Style: &muted}},
+		{{Text: fitLabel(arrow+"@file  @selection  @diagnostics  /plan  /ask  /compact", width), Style: &muted}},
+		{{Text: fitLabel(arrow+"Alt+d/s split  ·  Alt+hjkl focus  ·  Alt+z zoom  ·  Alt+t tab", width), Style: &muted}},
+		{{Text: fitLabel(arrow+"Alt+Shift+T/R/E term/review/code  ·  Alt+Shift+W worktree  ·  dodo mux", width), Style: &muted}},
 	}
 	return lines
 }

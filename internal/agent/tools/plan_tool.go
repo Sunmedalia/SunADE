@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"strings"
 
-	"sunade/internal/acp"
+	"dodo/internal/acp"
 )
 
 // UpdatePlanTool lets the agent maintain a structured checklist displayed live
-// in the SunBook Agent Panel (reusing acpBlockPlan rendering).
+// in the Dodo Agent Panel (reusing acpBlockPlan rendering).
 type UpdatePlanTool struct{}
 
 func (UpdatePlanTool) Name() string   { return "update_plan" }

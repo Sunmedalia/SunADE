@@ -9,8 +9,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/editor"
+	"dodo/internal/config"
+	"dodo/internal/editor"
 )
 
 func TestNestedBinarySplitTreeCommandsAndSpatialNavigation(t *testing.T) {

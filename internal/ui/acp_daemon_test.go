@@ -9,8 +9,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/acp"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/config"
 )
 
 func TestDaemonSnapshotAndIdleShutdownProtectsActiveACPAgent(t *testing.T) {

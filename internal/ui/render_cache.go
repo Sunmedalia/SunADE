@@ -7,7 +7,7 @@ import (
 	"weak"
 
 	"github.com/rivo/uniseg"
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 const (

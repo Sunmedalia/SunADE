@@ -122,7 +122,7 @@ func (r AgentReviewConfig) EffectiveViewMode() string {
 }
 
 // DefaultAgents returns built-in presets for well-known ACP-compatible CLI agents.
-// None are spawned automatically; SunBook only probes availability and launches
+// None are spawned automatically; Dodo only probes availability and launches
 // an agent when explicitly initiated by the user inside a trusted workspace.
 func DefaultAgents() map[string]AgentConfig {
 	return map[string]AgentConfig{

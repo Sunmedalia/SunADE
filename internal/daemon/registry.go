@@ -171,7 +171,7 @@ func RuntimeDir(configPath string) (string, error) {
 	if !Supported() {
 		return "", ErrUnsupported
 	}
-	if custom := os.Getenv("SUNADE_DAEMON_DIR"); custom != "" {
+	if custom := os.Getenv("DODO_DAEMON_DIR"); custom != "" {
 		dir := CanonicalPath(custom)
 		if err := ensurePrivateDir(dir); err != nil {
 			return "", err
@@ -182,12 +182,12 @@ func RuntimeDir(configPath string) (string, error) {
 	uid := os.Getuid()
 	var candidates []string
 	if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
-		candidates = append(candidates, filepath.Join(xdg, "sa-"+key))
+		candidates = append(candidates, filepath.Join(xdg, "dodo-"+key))
 	}
 	if tmp := os.TempDir(); tmp != "" {
-		candidates = append(candidates, filepath.Join(tmp, fmt.Sprintf("sa-%d-%s", uid, key)))
+		candidates = append(candidates, filepath.Join(tmp, fmt.Sprintf("dodo-%d-%s", uid, key)))
 	}
-	candidates = append(candidates, filepath.Join("/tmp", fmt.Sprintf("sa-%d-%s", uid, key)))
+	candidates = append(candidates, filepath.Join("/tmp", fmt.Sprintf("dodo-%d-%s", uid, key)))
 	var lastErr error
 	for _, dir := range candidates {
 		if len(dir) > maxRuntimeDirLen {
@@ -355,7 +355,7 @@ func RequestReloadConfig(ctx context.Context, sockPath string, timeout time.Dura
 
 // NotifyConfigChanged best-effort notifies all sibling running daemons sharing
 // configPath (excluding excludeID) so global settings such as mouseCapture
-// apply immediately across every SunADE workspace.
+// apply immediately across every Dodo workspace.
 func NotifyConfigChanged(ctx context.Context, configPath, excludeID string) {
 	if !Supported() || configPath == "" {
 		return
@@ -454,7 +454,7 @@ func requestShutdownWithOptions(sockPath string, force, idleOnly bool, timeout t
 		if idleOnly {
 			if !pingResp.IdleShutdown {
 				return &ShutdownRefusedError{
-					Message: fmt.Sprintf("cannot safely idle-stop older daemon for %s: daemon does not support atomic idle-shutdown checks; stop manually with 'sunade --kill-daemon'", pingResp.Root),
+					Message: fmt.Sprintf("cannot safely idle-stop older daemon for %s: daemon does not support atomic idle-shutdown checks; stop manually with 'dodo --kill-daemon'", pingResp.Root),
 				}
 			}
 			if pingResp.DirtyDocs > 0 {
@@ -712,7 +712,7 @@ func StopDaemon(info Info, force bool, timeout time.Duration) error {
 func StopIdleDaemon(info Info, timeout time.Duration) error {
 	if info.ProtocolVersion != 0 && !info.IdleShutdown {
 		return &ShutdownRefusedError{
-			Message: fmt.Sprintf("cannot safely idle-stop older daemon for %s: daemon does not support atomic idle-shutdown checks; stop manually with 'sunade --kill-daemon'", info.Root),
+			Message: fmt.Sprintf("cannot safely idle-stop older daemon for %s: daemon does not support atomic idle-shutdown checks; stop manually with 'dodo --kill-daemon'", info.Root),
 		}
 	}
 	if info.DirtyDocs > 0 {

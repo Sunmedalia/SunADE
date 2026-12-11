@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 func (a *App) drawSettingsTab(p *pane) {
@@ -120,7 +120,7 @@ func (a *App) drawSettingsHeaderRow(st *settingsTabState, r rect, ascii bool) {
 		{"openJSON", "✎ config.json", "JSON", "Open config.json in editor (e)", false, func() { a.openConfigJSON(false) }},
 		{"splitJSON", "◫ Split JSON", "Split", "Open config.json side-by-side with Settings (E)", false, func() { a.openConfigJSON(true) }},
 		{"reload", "↻ Reload", "↻", "Reload config.json from disk (R)", false, a.reloadSettingsFromDisk},
-		{"doctor", "🩺 Doctor", "Doc", "Run SunADE dependency check (D)", false, a.showDoctor},
+		{"doctor", "🩺 Doctor", "Doc", "Run Dodo dependency check (D)", false, a.showDoctor},
 		{"expand", expandLabel, "⤢", "Toggle full-workspace expanded Settings view (f)", st.Expanded, a.toggleSettingsExpand},
 	}
 	if ascii {

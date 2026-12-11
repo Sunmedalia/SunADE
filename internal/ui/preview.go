@@ -3,7 +3,7 @@ package ui
 import (
 	"strings"
 
-	"sunade/internal/editor"
+	"dodo/internal/editor"
 )
 
 const previewReadOnlyNotice = "Read-only preview · click the file or tab again to edit"

@@ -8,7 +8,7 @@
   "mouseCapture": true,
   "terminalScrollback": 10000,
   "theme": {
-    "name": "sunbook"
+    "name": "dodo"
   },
   "keybindings": {
     "ctrl+s": "file.save",
@@ -71,7 +71,7 @@
       "lspFallback": "fallback"
     }
   },
-  "defaultAgent": "sunade-native",
+  "defaultAgent": "dodo-native",
   "agents": {
     "claude": {
       "name": "Claude Code (ACP)",

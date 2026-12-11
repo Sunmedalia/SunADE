@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"sunade/internal/editor"
-	"sunade/internal/syntax"
+	"dodo/internal/editor"
+	"dodo/internal/syntax"
 )
 
 const (

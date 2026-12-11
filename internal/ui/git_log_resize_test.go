@@ -6,7 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 func TestGitLogDividerDragsAndKeepsScrollState(t *testing.T) {

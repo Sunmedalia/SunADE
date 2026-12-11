@@ -18,23 +18,23 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/review"
-	"sunade/internal/terminal"
-	"sunade/internal/workspace"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/review"
+	"dodo/internal/terminal"
+	"dodo/internal/workspace"
 )
 
 func isNativeAgentID(id string) bool {
 	return id == config.NativeAgentID
 }
 
-// uiAgentHost bridges internal/agent.HostEnv to SunBook's live App event loop,
+// uiAgentHost bridges internal/agent.HostEnv to Dodo's live App event loop,
 // open Piece-Tree buffers, Multi-LSP clients, Permission overlay, Review engine,
 // and Local/Remote-SSH workspace.Backend.
 //
@@ -942,7 +942,7 @@ func (a *App) onNativeAgentConfigReloaded() {
 
 func (a *App) startNativeAgentSession(resumeSessionID string) {
 	if a.readOnly {
-		a.notify("Read-Only workspace · trust folder before starting SunADE Native Agent")
+		a.notify("Read-Only workspace · trust folder before starting Dodo Native Agent")
 		a.promptTrustFolder(a.root, true)
 		return
 	}
@@ -965,10 +965,10 @@ func (a *App) startNativeAgentSession(resumeSessionID string) {
 	}
 	providerID, providerCfg, model := config.ResolveActiveNativeProvider(naCfg, a.cfg.AgentSecrets)
 	if providerID == "" || model == "" {
-		st.agentName = "SunADE Native"
+		st.agentName = "Dodo Native"
 		st.state = acp.StateError
 		st.lastError = "No LLM provider configured"
-		a.appendACPSystemBlock("SunADE Native Agent: no LLM provider/model configured. Click Cfg or run Agent: Configure Native Agent…")
+		a.appendACPSystemBlock("Dodo Native Agent: no LLM provider/model configured. Click Cfg or run Agent: Configure Native Agent…")
 		a.invalidate()
 		return
 	}
@@ -980,7 +980,7 @@ func (a *App) startNativeAgentSession(resumeSessionID string) {
 		provider, provErr = a.newNativeProvider(providerID, providerCfg, apiKey, proxyURL)
 	}
 	if provErr != nil {
-		st.agentName = "SunADE Native"
+		st.agentName = "Dodo Native"
 		st.state = acp.StateError
 		st.lastError = provErr.Error()
 		a.appendACPSystemBlock("Failed to initialize provider " + providerID + ": " + provErr.Error())
@@ -1007,7 +1007,7 @@ func (a *App) startNativeAgentSession(resumeSessionID string) {
 		}
 	}
 
-	agName := "SunADE Native"
+	agName := "Dodo Native"
 	lane := a.laneForACPState(st)
 	root := a.root
 	laneID := 0
@@ -1077,7 +1077,7 @@ func (a *App) startNativeAgentSession(resumeSessionID string) {
 		},
 	})
 	if err != nil {
-		st.agentName = "SunADE Native"
+		st.agentName = "Dodo Native"
 		st.state = acp.StateError
 		st.lastError = err.Error()
 		a.appendACPSystemBlock("Failed to start Native Agent session: " + err.Error())
@@ -1119,7 +1119,7 @@ func (a *App) startNativeAgentSession(resumeSessionID string) {
 	} else if providerID == "ollama" {
 		keyStatus = "local endpoint"
 	}
-	a.appendACPSystemBlock(fmt.Sprintf("SunADE Native ready · %s / %s (%s) · session %s",
+	a.appendACPSystemBlock(fmt.Sprintf("Dodo Native ready · %s / %s (%s) · session %s",
 		providerCfg.EffectiveName(providerID), model, keyStatus, shortID(sess.SessionID())))
 	if keySrc == "" && providerID != "ollama" {
 		a.appendACPSystemBlock("Tip: click Cfg (or F1 → Agent: Configure Native Agent…) to add an API key or switch to Ollama.")

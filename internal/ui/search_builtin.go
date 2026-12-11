@@ -4,7 +4,7 @@ import (
 	"context"
 	"regexp"
 
-	"sunade/internal/search"
+	"dodo/internal/search"
 )
 
 const searchLimit = search.Limit

@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"sunade/internal/remote/mux"
+	"dodo/internal/remote/mux"
 )
 
 // Attach connects stdin/stdout to a running remote server Unix socket.
-// This runs on the remote host via `ssh -T host sunade --server-attach --socket ...`
+// This runs on the remote host via `ssh -T host dodo --server-attach --socket ...`
 // so no SSH TCP or Unix socket port-forwarding privileges are required.
 func Attach(socketPath string) error {
 	if socketPath == "" {
@@ -21,7 +21,7 @@ func Attach(socketPath string) error {
 	}
 	conn, err := net.DialTimeout("unix", socketPath, 5*time.Second)
 	if err != nil {
-		return fmt.Errorf("connect to sunade server socket: %w", err)
+		return fmt.Errorf("connect to dodo server socket: %w", err)
 	}
 	defer conn.Close()
 
@@ -52,7 +52,7 @@ func Attach(socketPath string) error {
 	return nil
 }
 
-// Ping verifies that a sunade --server daemon is actively listening and
+// Ping verifies that a dodo --server daemon is actively listening and
 // responsive on socketPath by completing a mux-level PING/PONG round-trip.
 func Ping(socketPath string) error {
 	if socketPath == "" {

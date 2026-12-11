@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_release
 
 
-def _make_fake_pe(machine: int = 0x8664, include_rsrc: bool = True, markers=("VS_VERSION_INFO", "SunADE", "sunade.exe")) -> bytes:
+def _make_fake_pe(machine: int = 0x8664, include_rsrc: bool = True, markers=("VS_VERSION_INFO", "Dodo", "dodo.exe")) -> bytes:
     pe_off = 0x80
     dos = bytearray(pe_off)
     dos[0:2] = b"MZ"
@@ -37,10 +37,10 @@ def _make_fake_pe(machine: int = 0x8664, include_rsrc: bool = True, markers=("VS
 class VerifyReleaseTests(unittest.TestCase):
     def test_valid_unix_targz(self):
         with tempfile.TemporaryDirectory() as tmp:
-            arc = Path(tmp) / "sunade_0.5.5_linux_amd64.tar.gz"
+            arc = Path(tmp) / "dodo_0.5.5_linux_amd64.tar.gz"
             with tarfile.open(arc, "w:gz") as tf:
                 payload = b"\x7fELF" + b"\x00" * 64
-                ti = tarfile.TarInfo("sunade")
+                ti = tarfile.TarInfo("dodo")
                 ti.mode = 0o755
                 ti.size = len(payload)
                 tf.addfile(ti, io.BytesIO(payload))
@@ -48,34 +48,34 @@ class VerifyReleaseTests(unittest.TestCase):
 
     def test_valid_windows_zip(self):
         with tempfile.TemporaryDirectory() as tmp:
-            arc = Path(tmp) / "sunade_0.5.5_windows_amd64.zip"
+            arc = Path(tmp) / "dodo_0.5.5_windows_amd64.zip"
             with zipfile.ZipFile(arc, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-                info = zipfile.ZipInfo("sunade.exe")
+                info = zipfile.ZipInfo("dodo.exe")
                 info.external_attr = 0o100755 << 16
                 zf.writestr(info, _make_fake_pe(machine=0x8664))
             verify_release.verify_archive(arc, expected_arch="amd64")
 
     def test_windows_zip_rejects_wrong_arch(self):
         with tempfile.TemporaryDirectory() as tmp:
-            arc = Path(tmp) / "sunade_0.5.5_windows_amd64.zip"
+            arc = Path(tmp) / "dodo_0.5.5_windows_amd64.zip"
             with zipfile.ZipFile(arc, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-                zf.writestr("sunade.exe", _make_fake_pe(machine=0xAA64))
+                zf.writestr("dodo.exe", _make_fake_pe(machine=0xAA64))
             with self.assertRaises(ValueError):
                 verify_release.verify_archive(arc)
 
     def test_windows_zip_rejects_missing_version_info(self):
         with tempfile.TemporaryDirectory() as tmp:
-            arc = Path(tmp) / "sunade_0.5.5_windows_amd64.zip"
+            arc = Path(tmp) / "dodo_0.5.5_windows_amd64.zip"
             with zipfile.ZipFile(arc, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-                zf.writestr("sunade.exe", _make_fake_pe(include_rsrc=False))
+                zf.writestr("dodo.exe", _make_fake_pe(include_rsrc=False))
             with self.assertRaises(ValueError):
                 verify_release.verify_archive(arc)
 
     def test_windows_zip_rejects_extra_files(self):
         with tempfile.TemporaryDirectory() as tmp:
-            arc = Path(tmp) / "sunade_0.5.5_windows_amd64.zip"
+            arc = Path(tmp) / "dodo_0.5.5_windows_amd64.zip"
             with zipfile.ZipFile(arc, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-                zf.writestr("sunade.exe", _make_fake_pe())
+                zf.writestr("dodo.exe", _make_fake_pe())
                 zf.writestr("README.md", "extra")
             with self.assertRaises(ValueError):
                 verify_release.verify_archive(arc)

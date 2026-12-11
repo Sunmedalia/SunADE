@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 const (
@@ -264,7 +264,7 @@ func (a *App) drawIconPreview(m *modal, r rect) {
 		if resolved == "nerd" {
 			addLine("If boxes (□/?) appear above, pick Expressive or Classic.", a.base.Foreground(a.colors.warning))
 		} else {
-			addLine("Env override: SUNADE_ICONS=nerd|expressive|classic", a.muted)
+			addLine("Env override: DODO_ICONS=nerd|expressive|classic", a.muted)
 		}
 		addBlank()
 
@@ -276,7 +276,7 @@ func (a *App) drawIconPreview(m *modal, r rect) {
 			dir, open, quiet bool
 		}
 		treeSamples := []treeSample{
-			{"SunADE", "SunADE", -1, true, true, false},
+			{"Dodo", "Dodo", -1, true, true, false},
 			{".git", ".git", 0, true, false, true},
 			{"internal", "internal", 0, true, true, false},
 			{"internal/app.go", "app.go", 1, false, false, false},
@@ -406,7 +406,7 @@ func (a *App) drawIconPreview(m *modal, r rect) {
 		if resolved == "nerd" {
 			addLine("If boxes (□/?) appear above, pick Unicode or ASCII.", a.base.Foreground(a.colors.warning))
 		} else {
-			addLine("Env override: SUNADE_ICONS=nerd|unicode|ascii", a.muted)
+			addLine("Env override: DODO_ICONS=nerd|unicode|ascii", a.muted)
 		}
 		addBlank()
 

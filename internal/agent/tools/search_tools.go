@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/acp"
-	"sunade/internal/search"
+	"dodo/internal/acp"
+	"dodo/internal/search"
 )
 
 // --- list_files ---
@@ -101,7 +101,7 @@ func (SearchFilesTool) Name() string   { return "search_files" }
 func (SearchFilesTool) Kind() string   { return "search" }
 func (SearchFilesTool) ReadOnly() bool { return true }
 func (SearchFilesTool) Description() string {
-	return "Search text or regex across the workspace using SunBook's ripgrep/RE2 engine. Returns file:LINE:HASH| matches ready for direct edit_file."
+	return "Search text or regex across the workspace using Dodo's ripgrep/RE2 engine. Returns file:LINE:HASH| matches ready for direct edit_file."
 }
 func (SearchFilesTool) Schema() json.RawMessage {
 	return json.RawMessage(`{

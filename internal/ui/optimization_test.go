@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 	"testing"
 	"time"
 )

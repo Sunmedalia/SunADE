@@ -1,4 +1,4 @@
-// Package updater synchronizes SunADE with GitHub Releases, supporting
+// Package updater synchronizes Dodo with GitHub Releases, supporting
 // direct HTTPS downloads with automatic gh-proxy.com fallback, mandatory
 // SHA-256 verification, strict archive & binary validation, and atomic
 // executable replacement.
@@ -34,8 +34,8 @@ import (
 )
 
 const (
-	// DefaultRepoURL is the canonical GitHub repository hosting SunADE releases.
-	DefaultRepoURL = "https://github.com/Sunmedalia/SunADE"
+	// DefaultRepoURL is the canonical GitHub repository hosting Dodo releases.
+	DefaultRepoURL = "https://github.com/Sunmedalia/Dodo"
 	// GHProxyPrefix matches the proxy prefix used by Plugin Store and Remote-SSH.
 	GHProxyPrefix = "https://gh-proxy.com/"
 
@@ -53,10 +53,10 @@ const (
 var (
 	// ErrExecutableReplaced indicates the currently running binary was already
 	// unlinked/replaced on disk (common on Linux after an earlier update).
-	ErrExecutableReplaced = errors.New("current executable has already been replaced on disk; restart SunADE first")
+	ErrExecutableReplaced = errors.New("current executable has already been replaced on disk; restart Dodo first")
 	// ErrTemporaryGoRunBinary indicates the process is running from a temporary
 	// `go run` build directory that should not be self-updated in place.
-	ErrTemporaryGoRunBinary = errors.New("cannot self-update a temporary 'go run' binary; install sunade first")
+	ErrTemporaryGoRunBinary = errors.New("cannot self-update a temporary 'go run' binary; install dodo first")
 	// ErrTargetChanged indicates the target executable was modified or replaced
 	// on disk by another process while an update was in progress.
 	ErrTargetChanged = errors.New("target executable changed on disk during update; re-check for updates before retrying")
@@ -64,7 +64,7 @@ var (
 	errUnsafeRedirect = errors.New("unsafe update redirect")
 	errSizeLimit      = errors.New("update download exceeds size limit")
 
-	archiveNamePattern = regexp.MustCompile(`^sunade_([0-9]+\.[0-9]+\.[0-9]+)_([a-z0-9]+)_([a-z0-9]+)\.(tar\.gz|zip)$`)
+	archiveNamePattern = regexp.MustCompile(`^dodo_([0-9]+\.[0-9]+\.[0-9]+)_([a-z0-9]+)_([a-z0-9]+)\.(tar\.gz|zip)$`)
 	repoSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 	renameBinary = defaultRenameBinary
@@ -124,7 +124,7 @@ type Progress struct {
 	Route      Route
 }
 
-// PlatformAsset describes one prebuilt SunADE release archive and its SHA-256 digest.
+// PlatformAsset describes one prebuilt Dodo release archive and its SHA-256 digest.
 type PlatformAsset struct {
 	OS       string
 	Arch     string
@@ -133,7 +133,7 @@ type PlatformAsset struct {
 	SHA256   string
 }
 
-// Release captures the latest SunADE release discovered from GitHub.
+// Release captures the latest Dodo release discovered from GitHub.
 type Release struct {
 	Version           string
 	Tag               string
@@ -419,7 +419,7 @@ func ParseSHA256Sums(contents, repoURL string) (string, map[string]PlatformAsset
 		}
 	}
 	if releaseVersion == "" || len(platforms) == 0 {
-		return "", nil, errors.New("SHA256SUMS did not contain any valid SunADE release archives")
+		return "", nil, errors.New("SHA256SUMS did not contain any valid Dodo release archives")
 	}
 	return releaseVersion, platforms, nil
 }
@@ -458,7 +458,7 @@ func (u Updater) doDownload(ctx context.Context, rawURL string, limit int64, tim
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "SunADE-Updater/1")
+	req.Header.Set("User-Agent", "dodo-Updater/1")
 	for k, v := range extraHeaders {
 		req.Header.Set(k, v)
 	}
@@ -584,7 +584,7 @@ func (u Updater) fetchWithFallback(ctx context.Context, rawURL string, limit int
 	return proxyData, RouteGHProxyFallback, directErr.Error(), nil
 }
 
-// CheckLatest fetches the latest SunADE GitHub Release manifest (SHA256SUMS)
+// CheckLatest fetches the latest Dodo GitHub Release manifest (SHA256SUMS)
 // and best-effort release notes. When a release signing public key is
 // configured, SHA256SUMS.sig is verified with Ed25519 before marking the
 // manifest trusted. Until signing is configured, SHA256SUMS is always attempted
@@ -641,7 +641,7 @@ func (u Updater) CheckLatest(ctx context.Context) (Release, error) {
 				route = RouteGHProxyFallback
 			}
 			checksumTrusted = false
-			untrustedReason = fmt.Sprintf("SHA256SUMS was fetched via gh-proxy.com without a verified SunADE release signature (direct GitHub error: %s)", directErrStr)
+			untrustedReason = fmt.Sprintf("SHA256SUMS was fetched via gh-proxy.com without a verified Dodo release signature (direct GitHub error: %s)", directErrStr)
 		} else {
 			return Release{}, directErr
 		}
@@ -725,7 +725,7 @@ func (u Updater) resolveExecutablePaths() (rawExe, resolved string, err error) {
 	if exe == "" {
 		exe, err = os.Executable()
 		if err != nil {
-			return "", "", fmt.Errorf("locate current sunade binary: %w", err)
+			return "", "", fmt.Errorf("locate current dodo binary: %w", err)
 		}
 	}
 	if strings.HasSuffix(exe, " (deleted)") {
@@ -824,7 +824,7 @@ func sha256FileHex(path string) (string, error) {
 }
 
 // ReadInstalledVersion statically inspects the resolved executable currently on
-// disk and returns its stamped SunADE release SemVer version without executing
+// disk and returns its stamped Dodo release SemVer version without executing
 // the binary.
 func (u Updater) ReadInstalledVersion(ctx context.Context) (string, error) {
 	exe := strings.TrimSpace(u.ExecutablePath)
@@ -850,7 +850,7 @@ func (u Updater) ReadInstalledVersion(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if !ok {
-		return "", errors.New("binary does not contain static SunADE release metadata")
+		return "", errors.New("binary does not contain static Dodo release metadata")
 	}
 	return ver, nil
 }
@@ -897,11 +897,11 @@ func (u Updater) checkOnDiskVersion(ctx context.Context, targetPath string, curr
 	// before CheckLatest, without ever executing the on-disk file).
 	if u.RunningBinaryID != nil {
 		if !u.RunningBinaryID.matches(currentID) {
-			return fmt.Errorf("%w: %s differs from the running process image and lacks static version metadata; restart SunADE or pass --force", ErrTargetChanged, targetPath)
+			return fmt.Errorf("%w: %s differs from the running process image and lacks static version metadata; restart Dodo or pass --force", ErrTargetChanged, targetPath)
 		}
 	} else if strings.TrimSpace(u.ExecutablePath) == "" && startupExecutableID != nil {
 		if startupExecutablePath != targetPath || !startupExecutableID.matches(currentID) {
-			return fmt.Errorf("%w: %s differs from the running process image and lacks static version metadata; restart SunADE or pass --force", ErrTargetChanged, targetPath)
+			return fmt.Errorf("%w: %s differs from the running process image and lacks static version metadata; restart Dodo or pass --force", ErrTargetChanged, targetPath)
 		}
 		if embVer, ok := EmbeddedReleaseVersion(); ok {
 			cmp := CompareSemver(targetReleaseVersion, embVer)
@@ -949,7 +949,7 @@ func (u Updater) validateReleaseTrust(rel Release, asset PlatformAsset) error {
 	if !rel.ChecksumTrusted || rel.Route != RouteDirect {
 		reason := rel.UntrustedReason
 		if reason == "" {
-			reason = "SHA256SUMS must be fetched directly from GitHub HTTPS or verified with a SunADE release signature before installing"
+			reason = "SHA256SUMS must be fetched directly from GitHub HTTPS or verified with a Dodo release signature before installing"
 		}
 		return fmt.Errorf("%w: %s", ErrUntrustedManifest, reason)
 	}
@@ -997,7 +997,7 @@ func isGoRunPath(p string) bool {
 }
 
 func probeWritableDir(dir string) error {
-	f, err := os.CreateTemp(dir, ".sunade-probe-*")
+	f, err := os.CreateTemp(dir, ".dodo-probe-*")
 	if err != nil {
 		return err
 	}
@@ -1008,7 +1008,7 @@ func probeWritableDir(dir string) error {
 }
 
 // Apply downloads, SHA-256 verifies, unpacks, validates, and atomically replaces
-// the local SunADE executable with the given release. On any failure before the
+// the local Dodo executable with the given release. On any failure before the
 // final rename, the existing binary on disk remains completely untouched.
 func (u Updater) Apply(ctx context.Context, rel Release, currentVersion string, onProgress func(Progress)) (ApplyResult, error) {
 	report := func(stage ProgressStage, dl, total int64, route Route) {
@@ -1092,9 +1092,9 @@ func (u Updater) Apply(ctx context.Context, rel Release, currentVersion string, 
 		}
 	}
 
-	tmpPattern := ".sunade-update-*"
+	tmpPattern := ".dodo-update-*"
 	if goos == "windows" {
-		tmpPattern = ".sunade-update-*.exe"
+		tmpPattern = ".dodo-update-*.exe"
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(targetPath), tmpPattern)
 	if err != nil {
@@ -1201,14 +1201,14 @@ func extractVerifiedBinary(archive []byte, goos string) ([]byte, error) {
 		}
 		count++
 		if count > 1 {
-			return nil, errors.New("release archive must contain only a single sunade binary")
+			return nil, errors.New("release archive must contain only a single dodo binary")
 		}
 		rawName := hdr.Name
 		if strings.ContainsAny(rawName, "\\\x00") || strings.HasPrefix(rawName, "/") {
 			return nil, errors.New("unsafe path in release archive")
 		}
 		clean := path.Clean(strings.TrimPrefix(rawName, "./"))
-		if clean != "sunade" {
+		if clean != "dodo" {
 			return nil, fmt.Errorf("unexpected file %q in release archive", hdr.Name)
 		}
 		if hdr.Typeflag != tar.TypeReg {
@@ -1216,18 +1216,18 @@ func extractVerifiedBinary(archive []byte, goos string) ([]byte, error) {
 		}
 		data, err := io.ReadAll(io.LimitReader(tr, maxReleaseArchiveBytes+1))
 		if err != nil {
-			return nil, fmt.Errorf("extract sunade binary: %w", err)
+			return nil, fmt.Errorf("extract dodo binary: %w", err)
 		}
 		if int64(len(data)) > maxReleaseArchiveBytes {
-			return nil, errors.New("extracted sunade binary exceeds size limit")
+			return nil, errors.New("extracted dodo binary exceeds size limit")
 		}
 		if len(data) < 4 {
-			return nil, errors.New("extracted sunade binary is truncated")
+			return nil, errors.New("extracted dodo binary is truncated")
 		}
 		binBytes = data
 	}
 	if len(binBytes) == 0 {
-		return nil, errors.New("sunade binary not found in release archive")
+		return nil, errors.New("dodo binary not found in release archive")
 	}
 	if !validExecutableMagic(binBytes[:4], goos) {
 		return nil, fmt.Errorf("extracted binary header does not match %s executable format", goos)
@@ -1241,10 +1241,10 @@ func extractVerifiedZipBinary(archive []byte) ([]byte, error) {
 		return nil, fmt.Errorf("read release zip archive: %w", err)
 	}
 	if len(zr.File) == 0 {
-		return nil, errors.New("sunade.exe binary not found in release archive")
+		return nil, errors.New("dodo.exe binary not found in release archive")
 	}
 	if len(zr.File) > 1 {
-		return nil, errors.New("release archive must contain only a single sunade.exe binary")
+		return nil, errors.New("release archive must contain only a single dodo.exe binary")
 	}
 	f := zr.File[0]
 	rawName := f.Name
@@ -1252,7 +1252,7 @@ func extractVerifiedZipBinary(archive []byte) ([]byte, error) {
 		return nil, errors.New("unsafe path in release archive")
 	}
 	clean := path.Clean(strings.TrimPrefix(rawName, "./"))
-	if clean != "sunade.exe" {
+	if clean != "dodo.exe" {
 		return nil, fmt.Errorf("unexpected file %q in release archive", f.Name)
 	}
 	mode := f.Mode()
@@ -1260,22 +1260,22 @@ func extractVerifiedZipBinary(archive []byte) ([]byte, error) {
 		return nil, errors.New("release archive entry is not a regular file")
 	}
 	if f.UncompressedSize64 > uint64(maxReleaseArchiveBytes) {
-		return nil, errors.New("extracted sunade binary exceeds size limit")
+		return nil, errors.New("extracted dodo binary exceeds size limit")
 	}
 	rc, err := f.Open()
 	if err != nil {
-		return nil, fmt.Errorf("open sunade.exe in release archive: %w", err)
+		return nil, fmt.Errorf("open dodo.exe in release archive: %w", err)
 	}
 	defer rc.Close()
 	data, err := io.ReadAll(io.LimitReader(rc, maxReleaseArchiveBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("extract sunade binary: %w", err)
+		return nil, fmt.Errorf("extract dodo binary: %w", err)
 	}
 	if int64(len(data)) > maxReleaseArchiveBytes {
-		return nil, errors.New("extracted sunade binary exceeds size limit")
+		return nil, errors.New("extracted dodo binary exceeds size limit")
 	}
 	if len(data) < 4 {
-		return nil, errors.New("extracted sunade binary is truncated")
+		return nil, errors.New("extracted dodo binary is truncated")
 	}
 	if !validExecutableMagic(data[:4], "windows") {
 		return nil, errors.New("extracted binary header does not match windows executable format")
@@ -1317,7 +1317,7 @@ func defaultVerifyBinary(ctx context.Context, stagedPath, expectedVersion string
 		return fmt.Errorf("new binary failed --version check: %w", err)
 	}
 	got := strings.TrimSpace(string(out))
-	want := "SunADE " + expectedVersion
+	want := "Dodo " + expectedVersion
 	if got != want {
 		return fmt.Errorf("new binary reported %q, want %q", got, want)
 	}

@@ -188,7 +188,7 @@ func TestParseSHA256SumsValidation(t *testing.T) {
 	validHash2 := strings.Repeat("b", 64)
 
 	sums := fmt.Sprintf(
-		"%s  sunade_0.5.6_darwin_arm64.tar.gz\n%s *sunade_0.5.6_linux_amd64.tar.gz\n%s  sunade_0.5.6_windows_amd64.zip\n",
+		"%s  dodo_0.5.6_darwin_arm64.tar.gz\n%s *dodo_0.5.6_linux_amd64.tar.gz\n%s  dodo_0.5.6_windows_amd64.zip\n",
 		validHash, validHash2, strings.Repeat("c", 64),
 	)
 	ver, plats, err := ParseSHA256Sums(sums, DefaultRepoURL)
@@ -198,30 +198,30 @@ func TestParseSHA256SumsValidation(t *testing.T) {
 	if ver != "0.5.6" || len(plats) != 3 {
 		t.Fatalf("got version=%q plats=%+v", ver, plats)
 	}
-	if plats["darwin/arm64"].URL != DefaultRepoURL+"/releases/download/v0.5.6/sunade_0.5.6_darwin_arm64.tar.gz" {
+	if plats["darwin/arm64"].URL != DefaultRepoURL+"/releases/download/v0.5.6/dodo_0.5.6_darwin_arm64.tar.gz" {
 		t.Fatalf("unexpected asset URL: %+v", plats["darwin/arm64"])
 	}
-	if plats["windows/amd64"].URL != DefaultRepoURL+"/releases/download/v0.5.6/sunade_0.5.6_windows_amd64.zip" {
+	if plats["windows/amd64"].URL != DefaultRepoURL+"/releases/download/v0.5.6/dodo_0.5.6_windows_amd64.zip" {
 		t.Fatalf("unexpected windows asset URL: %+v", plats["windows/amd64"])
 	}
 
 	// Mismatched OS/extension pairs must be ignored.
-	badExt := fmt.Sprintf("%s  sunade_0.5.6_windows_amd64.tar.gz\n%s  sunade_0.5.6_linux_amd64.zip\n", validHash, validHash2)
+	badExt := fmt.Sprintf("%s  dodo_0.5.6_windows_amd64.tar.gz\n%s  dodo_0.5.6_linux_amd64.zip\n", validHash, validHash2)
 	if _, _, err := ParseSHA256Sums(badExt, DefaultRepoURL); err == nil {
 		t.Fatal("expected mismatched OS/extension entries to be rejected")
 	}
 
-	mixed := fmt.Sprintf("%s  sunade_0.5.6_darwin_arm64.tar.gz\n%s  sunade_0.5.7_linux_amd64.tar.gz\n", validHash, validHash2)
+	mixed := fmt.Sprintf("%s  dodo_0.5.6_darwin_arm64.tar.gz\n%s  dodo_0.5.7_linux_amd64.tar.gz\n", validHash, validHash2)
 	if _, _, err := ParseSHA256Sums(mixed, DefaultRepoURL); err == nil {
 		t.Fatal("expected inconsistent versions error")
 	}
 
-	dup := fmt.Sprintf("%s  sunade_0.5.6_darwin_arm64.tar.gz\n%s  sunade_0.5.6_darwin_arm64.tar.gz\n", validHash, validHash2)
+	dup := fmt.Sprintf("%s  dodo_0.5.6_darwin_arm64.tar.gz\n%s  dodo_0.5.6_darwin_arm64.tar.gz\n", validHash, validHash2)
 	if _, _, err := ParseSHA256Sums(dup, DefaultRepoURL); err == nil {
 		t.Fatal("expected duplicate platform error")
 	}
 
-	badHash := "not-a-hash  sunade_0.5.6_darwin_arm64.tar.gz\n"
+	badHash := "not-a-hash  dodo_0.5.6_darwin_arm64.tar.gz\n"
 	if _, _, err := ParseSHA256Sums(badHash, DefaultRepoURL); err == nil {
 		t.Fatal("expected invalid SHA-256 error")
 	}
@@ -233,12 +233,12 @@ func TestParseSHA256SumsValidation(t *testing.T) {
 
 func TestCheckLatestAndApplyDirect(t *testing.T) {
 	goos, goarch := "linux", "amd64"
-	binPayload := append(fakeMagicForOS(goos), []byte("new-sunade-0.5.6-payload")...)
-	archive := buildTarGz(t, tarEntry{name: "sunade", body: binPayload})
+	binPayload := append(fakeMagicForOS(goos), []byte("new-dodo-0.5.6-payload")...)
+	archive := buildTarGz(t, tarEntry{name: "dodo", body: binPayload})
 	archiveHash := sha256Hex(archive)
-	archiveName := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	archiveName := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 	sumsBody := fmt.Sprintf("%s  %s\n", archiveHash, archiveName)
-	notesBody := "### SunADE v0.5.6\n\n- Added online self-update."
+	notesBody := "### Dodo v0.5.6\n\n- Added online self-update."
 
 	u := Updater{
 		RepoURL:             DefaultRepoURL,
@@ -250,7 +250,7 @@ func TestCheckLatestAndApplyDirect(t *testing.T) {
 				switch r.URL.String() {
 				case DefaultRepoURL + "/releases/latest/download/SHA256SUMS":
 					return makeResponse(r, http.StatusOK, []byte(sumsBody), nil), nil
-				case "https://raw.githubusercontent.com/Sunmedalia/SunADE/v0.5.6/docs/releases/v0.5.6.md":
+				case "https://raw.githubusercontent.com/Sunmedalia/Dodo/v0.5.6/docs/releases/v0.5.6.md":
 					return makeResponse(r, http.StatusOK, []byte(notesBody), nil), nil
 				case DefaultRepoURL + "/releases/download/v0.5.6/" + archiveName:
 					return makeResponse(r, http.StatusOK, archive, nil), nil
@@ -262,7 +262,7 @@ func TestCheckLatestAndApplyDirect(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	targetBin := filepath.Join(dir, "sunade")
+	targetBin := filepath.Join(dir, "dodo")
 	if err := os.WriteFile(targetBin, []byte("old-binary-0.5.5"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestCheckLatestAndApplyDirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "sunade" {
+	if len(entries) != 1 || entries[0].Name() != "dodo" {
 		t.Fatalf("unexpected leftover files in %s: %v", dir, entries)
 	}
 }
@@ -331,9 +331,9 @@ func TestCheckLatestAndApplyDirect(t *testing.T) {
 func TestUntrustedProxyManifestBlocksApplyBeforeVerifyBinary(t *testing.T) {
 	goos, goarch := "darwin", "arm64"
 	binPayload := append(fakeMagicForOS(goos), []byte("untrusted-proxy-payload")...)
-	archive := buildTarGz(t, tarEntry{name: "sunade", body: binPayload})
+	archive := buildTarGz(t, tarEntry{name: "dodo", body: binPayload})
 	archiveHash := sha256Hex(archive)
-	archiveName := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	archiveName := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 	sumsBody := fmt.Sprintf("%s  %s\n", archiveHash, archiveName)
 
 	archiveRequested := false
@@ -365,7 +365,7 @@ func TestUntrustedProxyManifestBlocksApplyBeforeVerifyBinary(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	targetBin := filepath.Join(dir, "sunade")
+	targetBin := filepath.Join(dir, "dodo")
 	if err := os.WriteFile(targetBin, []byte("old-binary"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -411,9 +411,9 @@ func TestSignedManifestAllowsProxyFallbackAndRejectsTamperedSignature(t *testing
 
 	goos, goarch := "darwin", "arm64"
 	binPayload := append(fakeMagicForOS(goos), []byte("signed-proxy-payload")...)
-	archive := buildTarGz(t, tarEntry{name: "sunade", body: binPayload})
+	archive := buildTarGz(t, tarEntry{name: "dodo", body: binPayload})
 	archiveHash := sha256Hex(archive)
-	archiveName := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	archiveName := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 	sumsBody := []byte(fmt.Sprintf("%s  %s\n", archiveHash, archiveName))
 	sigBody, err := SignManifest(priv, sumsBody)
 	if err != nil {
@@ -446,7 +446,7 @@ func TestSignedManifestAllowsProxyFallbackAndRejectsTamperedSignature(t *testing
 						return makeResponse(r, http.StatusOK, []byte(badSig), nil), nil
 					}
 					return makeResponse(r, http.StatusOK, []byte(sigBody), nil), nil
-				case "https://raw.githubusercontent.com/Sunmedalia/SunADE/v0.5.6/docs/releases/v0.5.6.md":
+				case "https://raw.githubusercontent.com/Sunmedalia/Dodo/v0.5.6/docs/releases/v0.5.6.md":
 					return makeResponse(r, http.StatusOK, []byte("signed fallback notes"), nil), nil
 				case DefaultRepoURL + "/releases/download/v0.5.6/" + archiveName:
 					return makeResponse(r, http.StatusOK, archive, nil), nil
@@ -458,7 +458,7 @@ func TestSignedManifestAllowsProxyFallbackAndRejectsTamperedSignature(t *testing
 	}
 
 	dir := t.TempDir()
-	targetBin := filepath.Join(dir, "sunade")
+	targetBin := filepath.Join(dir, "dodo")
 	if err := os.WriteFile(targetBin, []byte("old-binary"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -530,9 +530,9 @@ func TestSignedManifestAllowsProxyFallbackAndRejectsTamperedSignature(t *testing
 func TestUseGHProxyWithDirectTrustedChecksumDownloadsArchiveViaProxy(t *testing.T) {
 	goos, goarch := "linux", "amd64"
 	binPayload := append(fakeMagicForOS(goos), []byte("proxy-archive-payload")...)
-	archive := buildTarGz(t, tarEntry{name: "sunade", body: binPayload})
+	archive := buildTarGz(t, tarEntry{name: "dodo", body: binPayload})
 	archiveHash := sha256Hex(archive)
-	archiveName := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	archiveName := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 	sumsBody := fmt.Sprintf("%s  %s\n", archiveHash, archiveName)
 
 	var seenArchiveURL string
@@ -558,7 +558,7 @@ func TestUseGHProxyWithDirectTrustedChecksumDownloadsArchiveViaProxy(t *testing.
 	}
 
 	dir := t.TempDir()
-	targetBin := filepath.Join(dir, "sunade")
+	targetBin := filepath.Join(dir, "dodo")
 	if err := os.WriteFile(targetBin, []byte("old"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -585,9 +585,9 @@ func TestUseGHProxyWithDirectTrustedChecksumDownloadsArchiveViaProxy(t *testing.
 func TestDownloadFallbackPreservesDirectSHA256(t *testing.T) {
 	goos, goarch := "linux", "amd64"
 	binPayload := append(fakeMagicForOS(goos), []byte("verified-archive-bytes")...)
-	archive := buildTarGz(t, tarEntry{name: "sunade", body: binPayload})
+	archive := buildTarGz(t, tarEntry{name: "dodo", body: binPayload})
 	archiveHash := sha256Hex(archive)
-	archiveName := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	archiveName := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 	sumsBody := fmt.Sprintf("%s  %s\n", archiveHash, archiveName)
 
 	tampered := false
@@ -607,7 +607,7 @@ func TestDownloadFallbackPreservesDirectSHA256(t *testing.T) {
 					return makeResponse(r, http.StatusServiceUnavailable, nil, nil), nil
 				case GHProxyPrefix + DefaultRepoURL + "/releases/download/v0.5.6/" + archiveName:
 					if tampered {
-						bad := buildTarGz(t, tarEntry{name: "sunade", body: append(fakeMagicForOS(goos), []byte("evil")...)})
+						bad := buildTarGz(t, tarEntry{name: "dodo", body: append(fakeMagicForOS(goos), []byte("evil")...)})
 						return makeResponse(r, http.StatusOK, bad, nil), nil
 					}
 					return makeResponse(r, http.StatusOK, archive, nil), nil
@@ -619,7 +619,7 @@ func TestDownloadFallbackPreservesDirectSHA256(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	targetBin := filepath.Join(dir, "sunade")
+	targetBin := filepath.Join(dir, "dodo")
 	if err := os.WriteFile(targetBin, []byte("original"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -661,14 +661,14 @@ func TestExplicitGHProxyAndRedirectSecurity(t *testing.T) {
 	}{
 		{"https://release-assets.githubusercontent.com/assets/SHA256SUMS?sig=1", true},
 		{"https://objects.githubusercontent.com/github-production-release-asset/SHA256SUMS", true},
-		{GHProxyPrefix + "https://github.com/Sunmedalia/SunADE/releases/download/v0.5.6/SHA256SUMS", true},
+		{GHProxyPrefix + "https://github.com/Sunmedalia/Dodo/releases/download/v0.5.6/SHA256SUMS", true},
 		{"https://evil.example/SHA256SUMS", false},
 		{"https://gh-proxy.com/https://evil.example/SHA256SUMS", false},
-		{"http://gh-proxy.com/https://github.com/Sunmedalia/SunADE/releases/download/v0.5.6/SHA256SUMS", false},
-		{"https://gh-proxy.com.evil.example/https://github.com/Sunmedalia/SunADE/releases/download/v0.5.6/SHA256SUMS", false},
+		{"http://gh-proxy.com/https://github.com/Sunmedalia/Dodo/releases/download/v0.5.6/SHA256SUMS", false},
+		{"https://gh-proxy.com.evil.example/https://github.com/Sunmedalia/Dodo/releases/download/v0.5.6/SHA256SUMS", false},
 	}
 
-	sumsBody := []byte(fmt.Sprintf("%s  sunade_0.5.6_linux_amd64.tar.gz\n", strings.Repeat("c", 64)))
+	sumsBody := []byte(fmt.Sprintf("%s  dodo_0.5.6_linux_amd64.tar.gz\n", strings.Repeat("c", 64)))
 	sigBody, err := SignManifest(priv, sumsBody)
 	if err != nil {
 		t.Fatal(err)
@@ -761,11 +761,11 @@ func TestExtractVerifiedBinaryRejectsInvalidArchives(t *testing.T) {
 		{"bad gzip", []byte("not-gzip"), "linux"},
 		{"empty tar", buildTarGz(t), "linux"},
 		{"wrong name", buildTarGz(t, tarEntry{name: "other", body: validELF}), "linux"},
-		{"path traversal", buildTarGz(t, tarEntry{name: "../sunade", body: validELF}), "linux"},
-		{"symlink entry", buildTarGz(t, tarEntry{name: "sunade", typeflag: tar.TypeSymlink, linkname: "/bin/sh"}), "linux"},
-		{"extra entry", buildTarGz(t, tarEntry{name: "sunade", body: validELF}, tarEntry{name: "README.md", body: []byte("hi")}), "linux"},
-		{"wrong OS magic", buildTarGz(t, tarEntry{name: "sunade", body: validELF}), "darwin"},
-		{"truncated binary", buildTarGz(t, tarEntry{name: "sunade", body: []byte{0x7f, 'E'}}), "linux"},
+		{"path traversal", buildTarGz(t, tarEntry{name: "../dodo", body: validELF}), "linux"},
+		{"symlink entry", buildTarGz(t, tarEntry{name: "dodo", typeflag: tar.TypeSymlink, linkname: "/bin/sh"}), "linux"},
+		{"extra entry", buildTarGz(t, tarEntry{name: "dodo", body: validELF}, tarEntry{name: "README.md", body: []byte("hi")}), "linux"},
+		{"wrong OS magic", buildTarGz(t, tarEntry{name: "dodo", body: validELF}), "darwin"},
+		{"truncated binary", buildTarGz(t, tarEntry{name: "dodo", body: []byte{0x7f, 'E'}}), "linux"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -779,9 +779,9 @@ func TestExtractVerifiedBinaryRejectsInvalidArchives(t *testing.T) {
 func TestApplyPreservesSymlinkAndProtectsOnFailure(t *testing.T) {
 	goos, goarch := "linux", "amd64"
 	binPayload := append(fakeMagicForOS(goos), []byte("new-version-bytes")...)
-	archive := buildTarGz(t, tarEntry{name: "sunade", body: binPayload})
+	archive := buildTarGz(t, tarEntry{name: "dodo", body: binPayload})
 	archiveHash := sha256Hex(archive)
-	archiveName := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	archiveName := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 
 	rel := Release{
 		Version:         "0.5.6",
@@ -809,11 +809,11 @@ func TestApplyPreservesSymlinkAndProtectsOnFailure(t *testing.T) {
 	if err := os.MkdirAll(linkDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	realBin := filepath.Join(realDir, "sunade")
+	realBin := filepath.Join(realDir, "dodo")
 	if err := os.WriteFile(realBin, []byte("old-binary"), 0750); err != nil {
 		t.Fatal(err)
 	}
-	linkBin := filepath.Join(linkDir, "sunade")
+	linkBin := filepath.Join(linkDir, "dodo")
 	if err := os.Symlink(realBin, linkBin); err != nil {
 		if runtime.GOOS == "windows" {
 			t.Skipf("symlink creation unavailable on Windows: %v", err)
@@ -885,14 +885,14 @@ func TestApplyPreservesSymlinkAndProtectsOnFailure(t *testing.T) {
 
 func TestCheckLatestAndApplyWindowsZip(t *testing.T) {
 	goos, goarch := "windows", "amd64"
-	binPayload := append(fakeMagicForOS(goos), []byte("new-sunade-windows-0.5.6")...)
-	archive := buildZip(t, zipEntry{name: "sunade.exe", body: binPayload})
+	binPayload := append(fakeMagicForOS(goos), []byte("new-dodo-windows-0.5.6")...)
+	archive := buildZip(t, zipEntry{name: "dodo.exe", body: binPayload})
 	archiveHash := sha256Hex(archive)
-	archiveName := fmt.Sprintf("sunade_0.5.6_%s_%s.zip", goos, goarch)
+	archiveName := fmt.Sprintf("dodo_0.5.6_%s_%s.zip", goos, goarch)
 	sumsBody := fmt.Sprintf("%s  %s\n", archiveHash, archiveName)
 
 	dir := t.TempDir()
-	targetBin := filepath.Join(dir, "sunade.exe")
+	targetBin := filepath.Join(dir, "dodo.exe")
 	if err := os.WriteFile(targetBin, []byte("old-windows-0.5.5"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -948,11 +948,11 @@ func TestCheckLatestAndApplyWindowsZip(t *testing.T) {
 		name    string
 		archive []byte
 	}{
-		{"wrong filename", buildZip(t, zipEntry{name: "sunade", body: binPayload})},
-		{"extra file", buildZip(t, zipEntry{name: "sunade.exe", body: binPayload}, zipEntry{name: "README.md", body: []byte("hi")})},
-		{"path traversal", buildZip(t, zipEntry{name: "../sunade.exe", body: binPayload})},
-		{"symlink entry", buildZip(t, zipEntry{name: "sunade.exe", mode: os.ModeSymlink | 0777, body: []byte("target")})},
-		{"non-PE magic", buildZip(t, zipEntry{name: "sunade.exe", body: []byte{0x7f, 'E', 'L', 'F', 1, 2, 3}})},
+		{"wrong filename", buildZip(t, zipEntry{name: "dodo", body: binPayload})},
+		{"extra file", buildZip(t, zipEntry{name: "dodo.exe", body: binPayload}, zipEntry{name: "README.md", body: []byte("hi")})},
+		{"path traversal", buildZip(t, zipEntry{name: "../dodo.exe", body: binPayload})},
+		{"symlink entry", buildZip(t, zipEntry{name: "dodo.exe", mode: os.ModeSymlink | 0777, body: []byte("target")})},
+		{"non-PE magic", buildZip(t, zipEntry{name: "dodo.exe", body: []byte{0x7f, 'E', 'L', 'F', 1, 2, 3}})},
 	}
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -965,15 +965,15 @@ func TestCheckLatestAndApplyWindowsZip(t *testing.T) {
 
 func TestApplyRejectsConcurrentTargetReplacement(t *testing.T) {
 	goos, goarch := "linux", "amd64"
-	bin56 := append(fakeMagicForOS(goos), []byte("sunade-0.5.6-bytes")...)
-	arch56 := buildTarGz(t, tarEntry{name: "sunade", body: bin56})
+	bin56 := append(fakeMagicForOS(goos), []byte("dodo-0.5.6-bytes")...)
+	arch56 := buildTarGz(t, tarEntry{name: "dodo", body: bin56})
 	hash56 := sha256Hex(arch56)
-	name56 := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	name56 := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 
-	bin57 := append(fakeMagicForOS(goos), []byte("sunade-0.5.7-bytes")...)
-	arch57 := buildTarGz(t, tarEntry{name: "sunade", body: bin57})
+	bin57 := append(fakeMagicForOS(goos), []byte("dodo-0.5.7-bytes")...)
+	arch57 := buildTarGz(t, tarEntry{name: "dodo", body: bin57})
 	hash57 := sha256Hex(arch57)
-	name57 := fmt.Sprintf("sunade_0.5.7_%s_%s.tar.gz", goos, goarch)
+	name57 := fmt.Sprintf("dodo_0.5.7_%s_%s.tar.gz", goos, goarch)
 
 	rel56 := Release{
 		Version:         "0.5.6",
@@ -997,8 +997,8 @@ func TestApplyRejectsConcurrentTargetReplacement(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	targetBin := filepath.Join(dir, "sunade")
-	if err := os.WriteFile(targetBin, []byte("sunade-0.5.5-initial"), 0755); err != nil {
+	targetBin := filepath.Join(dir, "dodo")
+	if err := os.WriteFile(targetBin, []byte("dodo-0.5.5-initial"), 0755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1071,28 +1071,28 @@ func TestApplyRejectsConcurrentTargetReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "sunade" {
+	if len(entries) != 1 || entries[0].Name() != "dodo" {
 		t.Fatalf("leftover lock or staged files in %s: %v", dir, entries)
 	}
 }
 
 func TestApplyRejectsReplacementBetweenCheckAndDownload(t *testing.T) {
 	goos, goarch := "linux", "amd64"
-	bin56 := append(fakeMagicForOS(goos), []byte("sunade-0.5.6-bytes")...)
-	arch56 := buildTarGz(t, tarEntry{name: "sunade", body: bin56})
+	bin56 := append(fakeMagicForOS(goos), []byte("dodo-0.5.6-bytes")...)
+	arch56 := buildTarGz(t, tarEntry{name: "dodo", body: bin56})
 	hash56 := sha256Hex(arch56)
-	name56 := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	name56 := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 	sums56 := fmt.Sprintf("%s  %s\n", hash56, name56)
 
-	bin57 := append(fakeMagicForOS(goos), []byte("sunade-0.5.7-bytes")...)
-	arch57 := buildTarGz(t, tarEntry{name: "sunade", body: bin57})
+	bin57 := append(fakeMagicForOS(goos), []byte("dodo-0.5.7-bytes")...)
+	arch57 := buildTarGz(t, tarEntry{name: "dodo", body: bin57})
 	hash57 := sha256Hex(arch57)
-	name57 := fmt.Sprintf("sunade_0.5.7_%s_%s.tar.gz", goos, goarch)
+	name57 := fmt.Sprintf("dodo_0.5.7_%s_%s.tar.gz", goos, goarch)
 	sums57 := fmt.Sprintf("%s  %s\n", hash57, name57)
 
 	dir := t.TempDir()
-	targetBin := filepath.Join(dir, "sunade")
-	if err := os.WriteFile(targetBin, []byte("sunade-0.5.5-initial"), 0755); err != nil {
+	targetBin := filepath.Join(dir, "dodo")
+	if err := os.WriteFile(targetBin, []byte("dodo-0.5.5-initial"), 0755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1168,17 +1168,17 @@ func TestApplyRejectsReplacementBetweenCheckAndDownload(t *testing.T) {
 
 func TestApplyRejectsDowngradeOfOnDiskNewerBinaryUnlessForced(t *testing.T) {
 	goos, goarch := "linux", "amd64"
-	bin56 := append(fakeMagicForOS(goos), []byte("sunade-0.5.6-bytes"+FormatStaticBinaryMetadata("0.5.6", "release"))...)
-	arch56 := buildTarGz(t, tarEntry{name: "sunade", body: bin56})
+	bin56 := append(fakeMagicForOS(goos), []byte("dodo-0.5.6-bytes"+FormatStaticBinaryMetadata("0.5.6", "release"))...)
+	arch56 := buildTarGz(t, tarEntry{name: "dodo", body: bin56})
 	hash56 := sha256Hex(arch56)
-	name56 := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	name56 := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 	sums56 := fmt.Sprintf("%s  %s\n", hash56, name56)
 
 	dir := t.TempDir()
-	targetBin := filepath.Join(dir, "sunade")
+	targetBin := filepath.Join(dir, "dodo")
 	// Simulate macOS case where release v0.5.7 (with static metadata) is ALREADY
 	// installed on disk before an older running v0.5.5/dev process checks.
-	bin57Disk := append(fakeMagicForOS(goos), []byte("sunade-0.5.7-bytes"+FormatStaticBinaryMetadata("0.5.7", "release"))...)
+	bin57Disk := append(fakeMagicForOS(goos), []byte("dodo-0.5.7-bytes"+FormatStaticBinaryMetadata("0.5.7", "release"))...)
 	if err := os.WriteFile(targetBin, bin57Disk, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -1255,15 +1255,15 @@ func TestUpdaterNeverExecutesOnDiskTargetAndRefusesUnrecognizedReplacedBinary(t 
 		t.Skip("POSIX executable script test")
 	}
 	goos, goarch := runtime.GOOS, runtime.GOARCH
-	bin56 := append(fakeMagicForOS(goos), []byte("sunade-0.5.6-bytes"+FormatStaticBinaryMetadata("0.5.6", "release"))...)
-	arch56 := buildTarGz(t, tarEntry{name: "sunade", body: bin56})
+	bin56 := append(fakeMagicForOS(goos), []byte("dodo-0.5.6-bytes"+FormatStaticBinaryMetadata("0.5.6", "release"))...)
+	arch56 := buildTarGz(t, tarEntry{name: "dodo", body: bin56})
 	hash56 := sha256Hex(arch56)
-	name56 := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	name56 := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 	sums56 := fmt.Sprintf("%s  %s\n", hash56, name56)
 
 	dir := t.TempDir()
 	sentinel := filepath.Join(dir, "executed-sentinel")
-	originalBin := filepath.Join(dir, "sunade-running-image")
+	originalBin := filepath.Join(dir, "dodo-running-image")
 	if err := os.WriteFile(originalBin, []byte("original-running-v0.5.5"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -1274,8 +1274,8 @@ func TestUpdaterNeverExecutesOnDiskTargetAndRefusesUnrecognizedReplacedBinary(t 
 
 	// Place a poisoned executable script at targetBin (simulating an untrusted or
 	// unstamped replacement on disk). The updater must NEVER execute it.
-	targetBin := filepath.Join(dir, "sunade")
-	poisonScript := fmt.Sprintf("#!/bin/sh\ntouch %q\necho 'SunADE 0.5.7'\n", sentinel)
+	targetBin := filepath.Join(dir, "dodo")
+	poisonScript := fmt.Sprintf("#!/bin/sh\ntouch %q\necho 'Dodo 0.5.7'\n", sentinel)
 	if err := os.WriteFile(targetBin, []byte(poisonScript), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -1391,9 +1391,9 @@ func TestAdditionalReleasePublicKeysRotation(t *testing.T) {
 
 	goos, goarch := "linux", "amd64"
 	binPayload := append(fakeMagicForOS(goos), []byte("rotated-0.5.6")...)
-	archive := buildTarGz(t, tarEntry{name: "sunade", body: binPayload})
+	archive := buildTarGz(t, tarEntry{name: "dodo", body: binPayload})
 	archiveHash := sha256Hex(archive)
-	archiveName := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	archiveName := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 	sumsBody := []byte(fmt.Sprintf("%s  %s\n", archiveHash, archiveName))
 
 	checkWithSigner := func(priv ed25519.PrivateKey) (Release, error) {
@@ -1448,9 +1448,9 @@ func TestDualSignedManifestAllowsSkippedTransitionClientToUpgradeDirectToLatest(
 
 	goos, goarch := "linux", "amd64"
 	binPayload := append(fakeMagicForOS(goos), []byte("v0.5.9-rotated"+FormatStaticBinaryMetadata("0.5.9", "release"))...)
-	archive := buildTarGz(t, tarEntry{name: "sunade", body: binPayload})
+	archive := buildTarGz(t, tarEntry{name: "dodo", body: binPayload})
 	archiveHash := sha256Hex(archive)
-	archiveName := fmt.Sprintf("sunade_0.5.9_%s_%s.tar.gz", goos, goarch)
+	archiveName := fmt.Sprintf("dodo_0.5.9_%s_%s.tar.gz", goos, goarch)
 	sumsBody := []byte(fmt.Sprintf("%s  %s\n", archiveHash, archiveName))
 
 	// Latest release is signed by new primary key K2 and co-signed by retiring key K1.
@@ -1481,7 +1481,7 @@ func TestDualSignedManifestAllowsSkippedTransitionClientToUpgradeDirectToLatest(
 	// 1. Old client that skipped the transition release and ONLY pins old key K1
 	// verifies the dual-signed latest manifest and upgrades directly to v0.5.9.
 	dirOld := t.TempDir()
-	oldBin := filepath.Join(dirOld, "sunade")
+	oldBin := filepath.Join(dirOld, "dodo")
 	if err := os.WriteFile(oldBin, append(fakeMagicForOS(goos), []byte(FormatStaticBinaryMetadata("0.5.6", "release"))...), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -1541,7 +1541,7 @@ func TestDualSignedManifestAllowsSkippedTransitionClientToUpgradeDirectToLatest(
 }
 
 func TestResolveTargetBinaryGuards(t *testing.T) {
-	uDel := Updater{ExecutablePath: "/usr/local/bin/sunade (deleted)"}
+	uDel := Updater{ExecutablePath: "/usr/local/bin/dodo (deleted)"}
 	if _, err := uDel.ResolveTargetBinary(); !errors.Is(err, ErrExecutableReplaced) {
 		t.Fatalf("expected ErrExecutableReplaced, got %v", err)
 	}
@@ -1551,7 +1551,7 @@ func TestResolveTargetBinaryGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(filepath.Join(os.TempDir(), "go-build99999"))
-	goRunBin := filepath.Join(goBuildDir, "sunade")
+	goRunBin := filepath.Join(goBuildDir, "dodo")
 	if err := os.WriteFile(goRunBin, []byte("tmp"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -1565,7 +1565,7 @@ func TestResolveTargetBinaryGuards(t *testing.T) {
 		if err := os.MkdirAll(roDir, 0755); err != nil {
 			t.Fatal(err)
 		}
-		roBin := filepath.Join(roDir, "sunade")
+		roBin := filepath.Join(roDir, "dodo")
 		if err := os.WriteFile(roBin, []byte("old"), 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -1585,8 +1585,8 @@ func TestDefaultVerifyBinaryExecutesStub(t *testing.T) {
 		t.Skip("POSIX shell stub test")
 	}
 	dir := t.TempDir()
-	goodStub := filepath.Join(dir, "sunade-good")
-	if err := os.WriteFile(goodStub, []byte("#!/bin/sh\necho 'SunADE 0.5.6'\n"), 0755); err != nil {
+	goodStub := filepath.Join(dir, "dodo-good")
+	if err := os.WriteFile(goodStub, []byte("#!/bin/sh\necho 'Dodo 0.5.6'\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	if err := defaultVerifyBinary(context.Background(), goodStub, "0.5.6"); err != nil {
@@ -1605,9 +1605,9 @@ func TestEmbeddedReleasePublicKeyVerifiesSignedProxyUpdate(t *testing.T) {
 
 	goos, goarch := "linux", "amd64"
 	binPayload := append(fakeMagicForOS(goos), []byte("embedded-key-0.5.6")...)
-	archive := buildTarGz(t, tarEntry{name: "sunade", body: binPayload})
+	archive := buildTarGz(t, tarEntry{name: "dodo", body: binPayload})
 	archiveHash := sha256Hex(archive)
-	archiveName := fmt.Sprintf("sunade_0.5.6_%s_%s.tar.gz", goos, goarch)
+	archiveName := fmt.Sprintf("dodo_0.5.6_%s_%s.tar.gz", goos, goarch)
 	sumsBody := []byte(fmt.Sprintf("%s  %s\n", archiveHash, archiveName))
 	sigBody, err := SignManifest(priv, sumsBody)
 	if err != nil {
@@ -1615,7 +1615,7 @@ func TestEmbeddedReleasePublicKeyVerifiesSignedProxyUpdate(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	targetBin := filepath.Join(dir, "sunade")
+	targetBin := filepath.Join(dir, "dodo")
 	if err := os.WriteFile(targetBin, []byte("old-0.5.5"), 0755); err != nil {
 		t.Fatal(err)
 	}

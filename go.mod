@@ -1,4 +1,4 @@
-module sunade
+module dodo
 
 go 1.26.2
 

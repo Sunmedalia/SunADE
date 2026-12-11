@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 )
 
 const stickyScrollMinBodyHeight = 8

@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 )
 
 func makeLargeGoSource(lines int) string {

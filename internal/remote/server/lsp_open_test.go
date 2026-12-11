@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/remote/mux"
-	"sunade/internal/remote/protocol"
+	"dodo/internal/config"
+	"dodo/internal/remote/mux"
+	"dodo/internal/remote/protocol"
 )
 
 type pipeRWC struct {
@@ -259,13 +259,13 @@ func TestRemoteLSPCloseByStreamIDBeforeOpenReplyAndTombstone(t *testing.T) {
 }
 
 func TestRemoteLSPWorkerHelper(t *testing.T) {
-	if os.Getenv("SUNBOOK_TEST_IGNORE_SIGTERM_WORKER") != "1" {
+	if os.Getenv("DODO_TEST_IGNORE_SIGTERM_WORKER") != "1" {
 		return
 	}
 	signal.Ignore(syscall.SIGTERM)
-	pidFile := os.Getenv("SUNBOOK_WORKER_PID_FILE")
-	armFile := os.Getenv("SUNBOOK_WORKER_ARM_FILE")
-	outFile := os.Getenv("SUNBOOK_WORKER_OUT_FILE")
+	pidFile := os.Getenv("DODO_WORKER_PID_FILE")
+	armFile := os.Getenv("DODO_WORKER_ARM_FILE")
+	outFile := os.Getenv("DODO_WORKER_OUT_FILE")
 	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0644)
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
@@ -321,10 +321,10 @@ func TestRemoteLSPCloseKillsWorkerIgnoringSIGTERMInProcessGroup(t *testing.T) {
 	// and ignores SIGTERM, then leader sleeps so SIGTERM exits leader immediately.
 	launcher := filepath.Join(root, "launch-with-worker.sh")
 	script := `#!/bin/sh
-SUNBOOK_TEST_IGNORE_SIGTERM_WORKER=1 \
-SUNBOOK_WORKER_PID_FILE="$2" \
-SUNBOOK_WORKER_ARM_FILE="$3" \
-SUNBOOK_WORKER_OUT_FILE="$4" \
+DODO_TEST_IGNORE_SIGTERM_WORKER=1 \
+DODO_WORKER_PID_FILE="$2" \
+DODO_WORKER_ARM_FILE="$3" \
+DODO_WORKER_OUT_FILE="$4" \
 "$5" -test.run='^TestRemoteLSPWorkerHelper$' </dev/null >/dev/null 2>&1 &
 echo $$ > "$1"
 exec sleep 30

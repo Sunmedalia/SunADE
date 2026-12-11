@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 func TestURIAndPathWindowsAndPOSIX(t *testing.T) {

@@ -12,10 +12,10 @@ import (
 
 // embeddedReleaseMeta is stamped into release binaries at build time via:
 //
-//	-ldflags "-X sunade/internal/updater.embeddedReleaseMeta=SUNADE_BIN_META_V1:<ver>:<buildID>:END_META"
+//	-ldflags "-X dodo/internal/updater.embeddedReleaseMeta=DODO_BIN_META_V1:<ver>:<buildID>:END_META"
 //
 // Keeping the default empty ensures dev binaries do not falsely claim a
-// release marker, while allowing another running SunADE process to statically
+// release marker, while allowing another running Dodo process to statically
 // read an installed release binary's version without executing it.
 var embeddedReleaseMeta = ""
 
@@ -118,9 +118,9 @@ func resolveRealFilePath(exe string) (string, error) {
 	return resolved, nil
 }
 
-// ReadStaticBinaryVersion statically extracts the stamped SunADE release
+// ReadStaticBinaryVersion statically extracts the stamped Dodo release
 // version from a binary file on disk without executing it. It returns ("", false, nil)
-// when the file does not contain a valid SunADE static metadata marker.
+// when the file does not contain a valid Dodo static metadata marker.
 func ReadStaticBinaryVersion(path string) (string, bool, error) {
 	f, err := os.Open(path)
 	if err != nil {

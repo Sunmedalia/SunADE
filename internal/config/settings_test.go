@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sunade/internal/terminal"
+	"dodo/internal/terminal"
 	"testing"
 )
 
@@ -69,7 +69,7 @@ func TestIconSettingsValidateAndKeepInvalidConfigIntact(t *testing.T) {
 	if err := SaveIcons(path, "classic", "unknown"); err == nil {
 		t.Fatal("unknown action icons saved")
 	}
-	missing := filepath.Join(t.TempDir(), "SunBook", "config.json")
+	missing := filepath.Join(t.TempDir(), "Dodo", "config.json")
 	if err := SaveIcons(missing, "classic", "unicode"); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestIconSettingsValidateAndKeepInvalidConfigIntact(t *testing.T) {
 	}
 }
 
-func TestSunbookIconsEnvOverridesSavedConfigAndRevertsWhenUnset(t *testing.T) {
+func TestDodoIconsEnvOverridesSavedConfigAndRevertsWhenUnset(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	saved := `{"fileIcons":"expressive","activityIcons":"nerd"}`
 	if err := os.WriteFile(path, []byte(saved), 0600); err != nil {
@@ -103,31 +103,31 @@ func TestSunbookIconsEnvOverridesSavedConfigAndRevertsWhenUnset(t *testing.T) {
 		t.Fatalf("unexpected loaded icons: %+v", cfg)
 	}
 
-	// Explicit SUNADE_ICONS overrides saved explicit values in both resolution and Doctor().
-	t.Setenv("SUNADE_ICONS", "ascii")
+	// Explicit DODO_ICONS overrides saved explicit values in both resolution and Doctor().
+	t.Setenv("DODO_ICONS", "ascii")
 	caps := terminal.DetectCurrentIconCapabilities()
 	if !caps.ExplicitOverride {
-		t.Fatalf("expected ExplicitOverride=true for SUNADE_ICONS=ascii, got %+v", caps)
+		t.Fatalf("expected ExplicitOverride=true for DODO_ICONS=ascii, got %+v", caps)
 	}
 	if got := ResolveFileIcons(cfg.FileIcons, caps); got != "classic" {
-		t.Fatalf("ResolveFileIcons = %q, want classic under SUNADE_ICONS=ascii", got)
+		t.Fatalf("ResolveFileIcons = %q, want classic under DODO_ICONS=ascii", got)
 	}
 	if got := ResolveActivityIcons(cfg.ActivityIcons, caps); got != "ascii" {
-		t.Fatalf("ResolveActivityIcons = %q, want ascii under SUNADE_ICONS=ascii", got)
+		t.Fatalf("ResolveActivityIcons = %q, want ascii under DODO_ICONS=ascii", got)
 	}
 	doc := Doctor(cfg)
-	if !strings.Contains(doc, "File icons:     expressive (effective: classic via SUNADE_ICONS=ascii)") {
+	if !strings.Contains(doc, "File icons:     expressive (effective: classic via DODO_ICONS=ascii)") {
 		t.Fatalf("Doctor did not report overridden file icons:\n%s", doc)
 	}
-	if !strings.Contains(doc, "Button icons:   nerd (effective: ascii via SUNADE_ICONS=ascii)") {
+	if !strings.Contains(doc, "Button icons:   nerd (effective: ascii via DODO_ICONS=ascii)") {
 		t.Fatalf("Doctor did not report overridden button icons:\n%s", doc)
 	}
 
-	// Removing SUNADE_ICONS immediately restores the saved config values without modifying disk.
-	t.Setenv("SUNADE_ICONS", "")
+	// Removing DODO_ICONS immediately restores the saved config values without modifying disk.
+	t.Setenv("DODO_ICONS", "")
 	caps = terminal.DetectCurrentIconCapabilities()
 	if caps.ExplicitOverride {
-		t.Fatalf("expected ExplicitOverride=false once SUNADE_ICONS is unset, got %+v", caps)
+		t.Fatalf("expected ExplicitOverride=false once DODO_ICONS is unset, got %+v", caps)
 	}
 	if got := ResolveFileIcons(cfg.FileIcons, caps); got != "expressive" {
 		t.Fatalf("ResolveFileIcons did not restore saved expressive mode: %q", got)

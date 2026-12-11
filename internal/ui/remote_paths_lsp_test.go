@@ -14,11 +14,11 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/sourcegraph/jsonrpc2"
-	"sunade/internal/config"
-	"sunade/internal/editor"
-	"sunade/internal/lsp"
-	"sunade/internal/terminal"
-	"sunade/internal/workspace"
+	"dodo/internal/config"
+	"dodo/internal/editor"
+	"dodo/internal/lsp"
+	"dodo/internal/terminal"
+	"dodo/internal/workspace"
 )
 
 type stubRemotePathOp struct {
@@ -428,7 +428,7 @@ func TestRemoteLSPDefinitionAndWorkspaceEditUseRemoteOSURIs(t *testing.T) {
 	a.view().Set(strings.Index(doc.Buffer.String(), "helper"), false)
 
 	// 1. Definition jump from a Linux language server must decode file:///srv/project/target.go
-	// as POSIX /srv/project/target.go even when the SunBook client runs on Windows.
+	// as POSIX /srv/project/target.go even when the Dodo client runs on Windows.
 	a.definition(false)
 	waitUpdates(t, a, func() bool { return a.view().Doc.Path == targetPath })
 

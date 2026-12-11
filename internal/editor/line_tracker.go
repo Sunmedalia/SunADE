@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 // lineRun maps a contiguous range of unchanged buffer lines:

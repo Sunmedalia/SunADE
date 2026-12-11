@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/lsp"
-	"sunade/internal/text"
+	"dodo/internal/lsp"
+	"dodo/internal/text"
 )
 
 func BenchmarkDiagnosticRendering(b *testing.B) {

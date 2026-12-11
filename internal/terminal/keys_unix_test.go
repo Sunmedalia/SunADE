@@ -334,10 +334,10 @@ func TestSessionSetsDefaultOSC52EnvAndRespectsOverride(t *testing.T) {
 		return buf.String()
 	}
 
-	if got := runEnvCheck(t, "", false); !strings.Contains(got, "ENV:SunBook:1") {
-		t.Fatalf("default PTY env = %q, want ENV:SunBook:1", got)
+	if got := runEnvCheck(t, "", false); !strings.Contains(got, "ENV:Dodo:1") {
+		t.Fatalf("default PTY env = %q, want ENV:Dodo:1", got)
 	}
-	if got := runEnvCheck(t, "0", true); !strings.Contains(got, "ENV:SunBook:0") {
-		t.Fatalf("overridden PTY env = %q, want ENV:SunBook:0", got)
+	if got := runEnvCheck(t, "0", true); !strings.Contains(got, "ENV:Dodo:0") {
+		t.Fatalf("overridden PTY env = %q, want ENV:Dodo:0", got)
 	}
 }

@@ -20,7 +20,7 @@ func isNoDesktopClipboardErr(err error) bool {
 }
 
 func TestWindowsClipboardRoundTripUnicode(t *testing.T) {
-	want := "SunBook Windows 剪贴板 🚀\nLine 2"
+	want := "Dodo Windows 剪贴板 🚀\nLine 2"
 	if err := writeWinClipboard(want); err != nil {
 		if isNoDesktopClipboardErr(err) {
 			t.Skipf("Windows desktop session unavailable: %v", err)

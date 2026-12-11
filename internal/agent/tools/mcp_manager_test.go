@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 type handlerRoundTripper struct {
@@ -101,7 +101,7 @@ func newFullMockMCPHandler(t *testing.T, authWant string, hitCount *atomic.Int32
 		case "resources/read":
 			reply(map[string]any{
 				"contents": []map[string]any{
-					{"uri": "docs://arch", "mimeType": "text/markdown", "text": "# Architecture\nSunBook Native Harness"},
+					{"uri": "docs://arch", "mimeType": "text/markdown", "text": "# Architecture\nDodo Native Harness"},
 				},
 			})
 		case "prompts/list":
@@ -182,7 +182,7 @@ func TestMCPManagerFullProtocolHotReloadAndModeFiltering(t *testing.T) {
 
 	// Read resource & get prompt.
 	text, mime, err := mgr.ReadResource(context.Background(), "docs", "docs://arch")
-	if err != nil || mime != "text/markdown" || !strings.Contains(text, "SunBook Native Harness") {
+	if err != nil || mime != "text/markdown" || !strings.Contains(text, "Dodo Native Harness") {
 		t.Fatalf("ReadResource = (%q, %q, %v)", text, mime, err)
 	}
 	promptText, err := mgr.GetPrompt(context.Background(), "docs", "audit", nil)
@@ -222,7 +222,7 @@ func TestMCPManagerFullProtocolHotReloadAndModeFiltering(t *testing.T) {
 
 // TestHelperStdioMCPFull is invoked as a subprocess by TestMCPStdioStderrAndEnvScrubbing.
 func TestHelperStdioMCPFull(t *testing.T) {
-	if os.Getenv("SUNBOOK_MCP_STDIO_FULL_HELPER") != "1" {
+	if os.Getenv("DODO_MCP_STDIO_FULL_HELPER") != "1" {
 		return
 	}
 	fmt.Fprintf(os.Stderr, "stdio-mcp-boot leaked=%s passed=%s\n", os.Getenv("ANTHROPIC_API_KEY"), os.Getenv("MCP_CUSTOM_TOKEN"))
@@ -275,7 +275,7 @@ func TestMCPStdioStderrAndEnvScrubbing(t *testing.T) {
 			Transport: "stdio",
 			Command:   exe,
 			Args:      []string{"-test.run=^TestHelperStdioMCPFull$"},
-			Env:       map[string]string{"SUNBOOK_MCP_STDIO_FULL_HELPER": "1", "MCP_CUSTOM_TOKEN": "${secret:tok}"},
+			Env:       map[string]string{"DODO_MCP_STDIO_FULL_HELPER": "1", "MCP_CUSTOM_TOKEN": "${secret:tok}"},
 		},
 	}}
 	mgr.Reconcile(context.Background(), entries, config.SetBoundMCPSecret(nil, entries[0], "tok", "safe-token"))
@@ -291,15 +291,15 @@ func TestMCPStdioStderrAndEnvScrubbing(t *testing.T) {
 func TestDiscoverWorkspaceMCPPrecedence(t *testing.T) {
 	ws := t.TempDir()
 	_ = os.WriteFile(filepath.Join(ws, ".mcp.json"), []byte(`{"mcpServers":{"s1":{"command":"cmd-root"}}}`), 0o644)
-	_ = os.MkdirAll(filepath.Join(ws, ".sunbook"), 0o755)
-	_ = os.WriteFile(filepath.Join(ws, ".sunbook", "mcp.json"), []byte(`{"mcpServers":{"s1":{"command":"cmd-sunbook"},"s2":{"command":"cmd-two"}}}`), 0o644)
+	_ = os.MkdirAll(filepath.Join(ws, ".dodo"), 0o755)
+	_ = os.WriteFile(filepath.Join(ws, ".dodo", "mcp.json"), []byte(`{"mcpServers":{"s1":{"command":"cmd-dodo"},"s2":{"command":"cmd-two"}}}`), 0o644)
 
 	discovered := DiscoverWorkspaceMCP(context.Background(), nil, ws, false)
 	if len(discovered) != 2 {
 		t.Fatalf("expected 2 workspace MCP servers, got %+v", discovered)
 	}
-	if discovered[0].ID != "s1" || discovered[0].Config.Command != "cmd-sunbook" || discovered[0].Source != "workspace:.sunbook/mcp.json" {
-		t.Fatalf("expected .sunbook/mcp.json override for s1, got %+v", discovered[0])
+	if discovered[0].ID != "s1" || discovered[0].Config.Command != "cmd-dodo" || discovered[0].Source != "workspace:.dodo/mcp.json" {
+		t.Fatalf("expected .dodo/mcp.json override for s1, got %+v", discovered[0])
 	}
 	if discovered[1].ID != "s2" || discovered[1].Config.Command != "cmd-two" {
 		t.Fatalf("unexpected s2: %+v", discovered[1])

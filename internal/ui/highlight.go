@@ -8,9 +8,9 @@ import (
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/config"
-	"sunade/internal/syntax"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	"dodo/internal/syntax"
+	"dodo/internal/text"
 )
 
 func applyFontAttr(attr config.FontAttr, base bool) bool {

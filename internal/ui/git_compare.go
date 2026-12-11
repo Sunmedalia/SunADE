@@ -9,9 +9,9 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
-	"sunade/internal/config"
-	gitservice "sunade/internal/git"
-	"sunade/internal/text"
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
+	"dodo/internal/text"
 )
 
 type comparisonRow struct {

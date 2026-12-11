@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
-	"sunade/internal/agent"
-	"sunade/internal/agent/llm"
-	"sunade/internal/agent/skills"
-	"sunade/internal/config"
+	"dodo/internal/agent"
+	"dodo/internal/agent/llm"
+	"dodo/internal/agent/skills"
+	"dodo/internal/config"
 )
 
 const (
@@ -26,8 +26,8 @@ type ProjectMemory struct {
 	Sources      []string
 }
 
-// LoadProjectMemory discovers repository instructions (SUNBOOK.md, AGENTS.md,
-// CLAUDE.md, .sunbook/rules/*.md) and skill metadata stubs using bounded reads.
+// LoadProjectMemory discovers repository instructions (DODO.md, AGENTS.md,
+// CLAUDE.md, .dodo/rules/*.md) and skill metadata stubs using bounded reads.
 func LoadProjectMemory(ctx context.Context, host agent.HostEnv) ProjectMemory {
 	return LoadProjectMemoryWithSkills(ctx, host, nil)
 }
@@ -59,12 +59,12 @@ func LoadProjectMemoryWithSkills(ctx context.Context, host agent.HostEnv, catalo
 		remaining -= len(text)
 	}
 
-	for _, name := range []string{"SUNADE.md", "SUNBOOK.md", "AGENTS.md", "CLAUDE.md"} {
+	for _, name := range []string{"DODO.md", "AGENTS.md", "CLAUDE.md"} {
 		tryFile(name)
 	}
 
-	// Load .sunade/rules/*.md and legacy .sunbook/rules/*.md in deterministic order.
-	for _, relRulesDir := range []string{".sunade/rules", ".sunbook/rules"} {
+	// Load .dodo/rules/*.md in deterministic order.
+	for _, relRulesDir := range []string{".dodo/rules"} {
 		rulesDir := joinHostPath(root, relRulesDir, host.IsRemote())
 		if entries, err := ws.ReadDir(ctx, rulesDir); err == nil {
 			var names []string
@@ -86,7 +86,7 @@ func LoadProjectMemoryWithSkills(ctx context.Context, host agent.HostEnv, catalo
 		// Fallback progressive skill disclosure when called standalone without a Catalog.
 		var skillLines []string
 		seenSkills := make(map[string]bool)
-		for _, relSkillsDir := range []string{".sunade/skills", ".sunbook/skills"} {
+		for _, relSkillsDir := range []string{".dodo/skills"} {
 			skillsDir := joinHostPath(root, relSkillsDir, host.IsRemote())
 			if entries, err := ws.ReadDir(ctx, skillsDir); err == nil {
 				for _, e := range entries {
@@ -144,13 +144,13 @@ func joinHostPath(root, rel string, isRemote bool) string {
 }
 
 // BuildSystemSections assembles cache-friendly, layered system prompt sections:
-//   - Section 0 (static, CachePoint=false): core SunBook Native Agent harness prompt + ACI rules
+//   - Section 0 (static, CachePoint=false): core Dodo Native Agent harness prompt + ACI rules
 //   - Section 1 (session-static, CachePoint=true): workspace env + AGENTS.md/rules/skills + session-pinned RepoMap
 //     (single cache breakpoint at the end of the static prefix covers Tools + Section 0 + Section 1)
 //   - Section 2 (dynamic, CachePoint=false): active mode directive so switching between Plan/Auto/Bypass
 //     never invalidates the static prefix above it.
 func BuildSystemSections(mode string, host agent.HostEnv, pm ProjectMemory, repoMap string) []llm.SystemSection {
-	core := strings.TrimSpace(`You are SunADE Native Agent, an autonomous software engineering agent running inside SunADE.
+	core := strings.TrimSpace(`You are Dodo Native Agent, an autonomous software engineering agent running inside Dodo.
 
 Core Operating Rules:
 1. Verify before claiming: inspect real code with tools before proposing changes, and run tests/build checks after edits whenever possible.

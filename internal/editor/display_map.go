@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/rivo/uniseg"
-	"sunade/internal/text"
+	"dodo/internal/text"
 )
 
 // FoldRegion hides logical lines [StartLine+1 .. EndLine] behind StartLine.

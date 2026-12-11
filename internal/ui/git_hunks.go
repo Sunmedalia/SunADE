@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	gitservice "sunade/internal/git"
+	gitservice "dodo/internal/git"
 )
 
 func (c *gitComparison) activeHunkIndex() int {

@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"sunade/internal/editor"
-	gitservice "sunade/internal/git"
-	"sunade/internal/text"
+	"dodo/internal/editor"
+	gitservice "dodo/internal/git"
+	"dodo/internal/text"
 )
 
 const (

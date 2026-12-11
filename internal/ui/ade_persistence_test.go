@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3/vt"
-	"sunade/internal/config"
+	"dodo/internal/config"
 )
 
 func TestADESessionPersistenceV2RoundTripAndBackwardCompat(t *testing.T) {
@@ -64,7 +64,7 @@ func TestADESessionPersistenceV2RoundTripAndBackwardCompat(t *testing.T) {
 	a2.restoreSession()
 
 	if !a2.inADEMode() {
-		t.Fatalf("expected SunADE to remain in ADE mode after restoreSession")
+		t.Fatalf("expected Dodo to remain in ADE mode after restoreSession")
 	}
 	if a2.ade.stageTab != adeStageCode || math.Abs(a2.ade.agentRatio-0.64) > 0.001 {
 		t.Fatalf("expected restored ADE prefs stage=code ratio=0.64, got stage=%q ratio=%.2f", a2.ade.stageTab, a2.ade.agentRatio)
@@ -86,7 +86,7 @@ func TestADESessionPersistenceV2RoundTripAndBackwardCompat(t *testing.T) {
 	a3.readOnly = false
 	a3.restoreSession()
 	if !a3.inADEMode() {
-		t.Fatalf("SunADE must remain in ADE mode even for legacy v2 session")
+		t.Fatalf("Dodo must remain in ADE mode even for legacy v2 session")
 	}
 }
 
@@ -95,14 +95,14 @@ func TestApplyStartupWorkspaceModeAndReadOnlyGuard(t *testing.T) {
 	a.readOnly = false
 	a.ApplyStartupWorkspaceMode("")
 	if !a.inADEMode() {
-		t.Fatalf("expected SunADE startup to enter ADE mode")
+		t.Fatalf("expected Dodo startup to enter ADE mode")
 	}
 
 	// Read-Only workspace keeps ADE layout open on Code stage for safe inspection.
 	a.readOnly = true
 	a.ApplyStartupWorkspaceMode("")
 	if !a.inADEMode() {
-		t.Fatalf("expected SunADE to keep ADE layout in Read-Only workspace")
+		t.Fatalf("expected Dodo to keep ADE layout in Read-Only workspace")
 	}
 	if a.ade == nil || !a.ade.stageOpen {
 		t.Fatalf("expected Right Context Stage open in Read-Only workspace")

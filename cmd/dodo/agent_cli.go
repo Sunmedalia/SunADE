@@ -14,12 +14,12 @@ import (
 	"syscall"
 	"time"
 
-	"sunade/internal/acp"
-	"sunade/internal/agent"
-	"sunade/internal/agent/acpserver"
-	"sunade/internal/agent/harness"
-	"sunade/internal/agent/llm"
-	"sunade/internal/config"
+	"dodo/internal/acp"
+	"dodo/internal/agent"
+	"dodo/internal/agent/acpserver"
+	"dodo/internal/agent/harness"
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 )
 
 // Exit codes for --agent-run (keep in sync with the flag help text).
@@ -78,7 +78,7 @@ func resolveCLIWorkspaceMCPTrust(cfg config.Config, ws string, explicitOptIn boo
 }
 
 func hasWorkspaceMCPConfig(ws string) bool {
-	for _, rel := range []string{".mcp.json", filepath.Join(".sunbook", "mcp.json"), filepath.Join(".sunade", "mcp.json")} {
+	for _, rel := range []string{".mcp.json", filepath.Join(".dodo", "mcp.json"), filepath.Join(".dodo", "mcp.json")} {
 		if info, err := os.Stat(filepath.Join(ws, rel)); err == nil && !info.IsDir() {
 			return true
 		}
@@ -90,7 +90,7 @@ func hasWorkspaceMCPConfig(ws string) bool {
 // (stdout is reserved for agent output / NDJSON / the ACP stream).
 func printConfigLoadWarnings(w io.Writer, cfg config.Config) {
 	for _, warn := range cfg.LoadWarnings {
-		fmt.Fprintf(w, "sunade: warning: %s\n", warn)
+		fmt.Fprintf(w, "dodo: warning: %s\n", warn)
 	}
 }
 
@@ -155,7 +155,7 @@ func runNativeAgentCLI(cfg config.Config, opts agentCLIOptions) (int, error) {
 	}
 	workspaceMCPTrusted := resolveCLIWorkspaceMCPTrust(cfg, ws, opts.TrustWorkspaceMCP)
 	sess, err := harness.NewSession(harness.Options{
-		AgentName:           "SunADE Native",
+		AgentName:           "Dodo Native",
 		WorkspaceKey:        ws,
 		ConfigDir:           cfgDir,
 		Config:              na,
