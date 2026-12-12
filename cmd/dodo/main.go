@@ -89,7 +89,7 @@ func run() (int, error) {
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: dodo [options] [directory]")
 		fmt.Fprintln(os.Stderr, "       dodo mux <command> [args...]")
-		fmt.Fprintln(os.Stderr, "       dodo hook <emit|config|install|uninstall|status> [args...]")
+		fmt.Fprintln(os.Stderr, "       dodo hook <emit|config|install|uninstall|status|test> [args...]")
 		fmt.Fprintln(os.Stderr, "       dodo inbox <list|send|ack|watch|clear|path> [args...]")
 		fmt.Fprintln(os.Stderr, "")
 		flag.VisitAll(func(f *flag.Flag) {

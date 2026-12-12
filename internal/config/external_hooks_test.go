@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,6 +24,7 @@ func TestDetectExternalHarnessesAndInstallUninstallCursorAndClaude(t *testing.T)
 		"claude":       "/usr/local/bin/claude",
 		"cursor-agent": "/usr/local/bin/cursor-agent",
 		"opencode":     "/usr/local/bin/opencode",
+		"goose":        "/usr/local/bin/goose",
 	}
 	lookPath := func(name string) (string, error) {
 		if p, ok := fakeBins[name]; ok {
@@ -54,8 +56,11 @@ func TestDetectExternalHarnessesAndInstallUninstallCursorAndClaude(t *testing.T)
 	if byID["gemini"].Detected {
 		t.Fatalf("did not expect gemini detected: %+v", byID["gemini"])
 	}
-	if !byID["opencode"].Detected || byID["opencode"].SupportsHook {
-		t.Fatalf("expected opencode detected as non-hookable CLI harness: %+v", byID["opencode"])
+	if !byID["opencode"].Detected || !byID["opencode"].SupportsHook {
+		t.Fatalf("expected opencode detected as hookable harness: %+v", byID["opencode"])
+	}
+	if !byID["goose"].Detected || byID["goose"].SupportsHook {
+		t.Fatalf("expected goose detected as non-hookable CLI harness: %+v", byID["goose"])
 	}
 	if _, ok := byID["aider"]; ok {
 		t.Fatalf("did not expect undetected non-hookable harness aider in list")
@@ -551,5 +556,354 @@ func TestUninstallPreservesCombinedCommandsAndRemovesStandalone(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(combinedClaude); string(got) != claudeContent {
 		t.Fatalf("combined claude settings must remain byte-for-byte identical:\ngot:\n%q\nwant:\n%q", string(got), claudeContent)
+	}
+}
+
+func TestClaudeHookOmitsInvalidStarMatcherAndRepairsLegacyConfig(t *testing.T) {
+	dir := t.TempDir()
+	fakeDodo := filepath.Join(dir, "my tools", "dodo")
+	if err := os.MkdirAll(filepath.Dir(fakeDodo), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fakeDodo, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Fresh Claude install omits matcher "*" (Claude treats matcher as JS regex) while Gemini retains matcher "*".
+	claudePath := filepath.Join(dir, ".claude", "settings.json")
+	res, err := InstallExternalHook("claude", claudePath, fakeDodo, false)
+	if err != nil {
+		t.Fatalf("InstallExternalHook(claude) failed: %v", err)
+	}
+	if res.Added != len(claudeHookEvents) || res.Updated != 0 {
+		t.Fatalf("unexpected claude install result: %+v", res)
+	}
+	raw, err := os.ReadFile(claudePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"matcher": "*"`) {
+		t.Fatalf("claude settings must not contain invalid matcher \"*\":\n%s", string(raw))
+	}
+	wantCmd := DodoHookCommand(fakeDodo, "claude")
+	insp := inspectExternalHookWithLookPath("claude", claudePath, func(string) (string, error) {
+		return "", exec.ErrNotFound
+	})
+	if !insp.Installed || insp.NeedsRepair || len(insp.Issues) != 0 || len(insp.Commands) != 1 || insp.Commands[0] != wantCmd {
+		t.Fatalf("expected healthy claude hook inspection with command %q, got %+v", wantCmd, insp)
+	}
+
+	geminiPath := filepath.Join(dir, ".gemini", "settings.json")
+	if _, err := InstallExternalHook("gemini", geminiPath, fakeDodo, false); err != nil {
+		t.Fatalf("InstallExternalHook(gemini) failed: %v", err)
+	}
+	gemRaw, _ := os.ReadFile(geminiPath)
+	if !strings.Contains(string(gemRaw), `"matcher": "*"`) {
+		t.Fatalf("expected gemini BeforeTool/AfterTool to keep matcher \"*\":\n%s", string(gemRaw))
+	}
+
+	// 2. Legacy broken Claude config with matcher "*" and bare "dodo" + partial events is flagged by Inspect
+	// and repaired in-place by InstallExternalHook while preserving custom user hooks.
+	legacyPath := filepath.Join(dir, "legacy-claude.json")
+	legacyJSON := `{
+  "theme": "dark",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": "my-custom-guard"}]
+      },
+      {
+        "matcher": "*",
+        "hooks": [{"type": "command", "command": "dodo hook emit --agent claude"}]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{"type": "command", "command": "dodo hook emit --agent claude"}]
+      }
+    ]
+  }
+}`
+	if err := os.WriteFile(legacyPath, []byte(legacyJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacyInsp := inspectExternalHookWithLookPath("claude", legacyPath, func(string) (string, error) {
+		return "", exec.ErrNotFound
+	})
+	if !legacyInsp.Installed || !legacyInsp.NeedsRepair || len(legacyInsp.MissingEvents) == 0 {
+		t.Fatalf("expected legacy config flagged for repair, got %+v", legacyInsp)
+	}
+	joinedIssues := strings.Join(legacyInsp.Issues, "\n")
+	if !strings.Contains(joinedIssues, `matcher "*"`) || !strings.Contains(joinedIssues, `not found in PATH`) {
+		t.Fatalf("expected matcher and binary issues reported, got %+v", legacyInsp.Issues)
+	}
+
+	repairRes, err := InstallExternalHook("claude", legacyPath, fakeDodo, false)
+	if err != nil {
+		t.Fatalf("repair install failed: %v", err)
+	}
+	if repairRes.AlreadyInstalled || repairRes.Updated != 2 || repairRes.Added != len(claudeHookEvents)-2 {
+		t.Fatalf("expected 2 updated + %d added, got %+v", len(claudeHookEvents)-2, repairRes)
+	}
+	repairedRaw, _ := os.ReadFile(legacyPath)
+	if strings.Contains(string(repairedRaw), `"matcher": "*"`) {
+		t.Fatalf("expected legacy matcher \"*\" removed:\n%s", string(repairedRaw))
+	}
+	if !strings.Contains(string(repairedRaw), "my-custom-guard") || !strings.Contains(string(repairedRaw), `"theme": "dark"`) {
+		t.Fatalf("expected user custom hook and settings preserved:\n%s", string(repairedRaw))
+	}
+	afterInsp := inspectExternalHookWithLookPath("claude", legacyPath, func(string) (string, error) {
+		return "", exec.ErrNotFound
+	})
+	if !afterInsp.Installed || afterInsp.NeedsRepair || len(afterInsp.Issues) != 0 {
+		t.Fatalf("expected repaired claude config healthy, got %+v", afterInsp)
+	}
+
+	// Re-installing again is now a clean no-op.
+	noopRes, err := InstallExternalHook("claude", legacyPath, fakeDodo, false)
+	if err != nil || !noopRes.AlreadyInstalled || noopRes.Added != 0 || noopRes.Updated != 0 {
+		t.Fatalf("expected idempotent no-op after repair, got %+v err=%v", noopRes, err)
+	}
+}
+
+func TestPlanUninstallExternalHookMatchesActualRemovalWithoutModifyingDisk(t *testing.T) {
+	dir := t.TempDir()
+	claudePath := filepath.Join(dir, "settings.json")
+	seed := `{"theme":"dark","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"my-check"}]}]}}`
+	if err := os.WriteFile(claudePath, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallExternalHook("claude", claudePath, "/usr/local/bin/dodo", false); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(claudePath)
+
+	plan, err := PlanUninstallExternalHook("claude", claudePath)
+	if err != nil {
+		t.Fatalf("PlanUninstallExternalHook failed: %v", err)
+	}
+	if !plan.DryRun || plan.Removed != len(claudeHookEvents) || len(plan.RemovedEvents) != len(claudeHookEvents) || !plan.PreservedUser {
+		t.Fatalf("unexpected uninstall plan: %+v", plan)
+	}
+	if got, _ := os.ReadFile(claudePath); string(got) != string(before) {
+		t.Fatal("PlanUninstallExternalHook must not modify file on disk")
+	}
+
+	actual, err := UninstallExternalHook("claude", claudePath)
+	if err != nil {
+		t.Fatalf("UninstallExternalHook failed: %v", err)
+	}
+	if actual.DryRun || actual.Removed != plan.Removed || len(actual.RemovedEvents) != len(plan.RemovedEvents) || !actual.PreservedUser {
+		t.Fatalf("actual uninstall mismatch: actual=%+v plan=%+v", actual, plan)
+	}
+	for i := range plan.RemovedEvents {
+		if actual.RemovedEvents[i] != plan.RemovedEvents[i] {
+			t.Fatalf("removed events order mismatch at %d: %q vs %q", i, actual.RemovedEvents[i], plan.RemovedEvents[i])
+		}
+	}
+}
+
+func TestResolveDodoBinaryAndExtractShellCommandBinary(t *testing.T) {
+	dir := t.TempDir()
+	realBin := filepath.Join(dir, "dodo")
+	if err := os.WriteFile(realBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Prefers real os.Executable() over PATH.
+	wantRealBin := realBin
+	if evaled, err := filepath.EvalSymlinks(realBin); err == nil {
+		wantRealBin = evaled
+	}
+	bin, ok := resolveDodoBinaryWith("", func() (string, error) { return realBin, nil }, func(string) (string, error) { return "/usr/bin/dodo", nil })
+	if !ok || bin != wantRealBin {
+		t.Fatalf("expected real executable %q, got %q ok=%v", wantRealBin, bin, ok)
+	}
+
+	// 2. Ignores transient go-build / *.test binary and falls back to PATH.
+	bin, ok = resolveDodoBinaryWith("", func() (string, error) { return "/var/folders/xx/go-build123/b001/config.test", nil }, func(string) (string, error) { return "/opt/homebrew/bin/dodo", nil })
+	if !ok || bin != "/opt/homebrew/bin/dodo" {
+		t.Fatalf("expected PATH fallback, got %q ok=%v", bin, ok)
+	}
+
+	// 3. Falls back to unresolved "dodo" when neither executable nor PATH is available.
+	bin, ok = resolveDodoBinaryWith("", func() (string, error) { return "/tmp/go-build999/exe/dodo", nil }, func(string) (string, error) { return "", exec.ErrNotFound })
+	if ok || bin != "dodo" {
+		t.Fatalf("expected unresolved bare dodo fallback, got %q ok=%v", bin, ok)
+	}
+
+	// 4. Quoted paths with spaces round-trip through DodoHookCommand, ExtractShellCommandBinary, and isStandaloneDodoHookCmd.
+	spaced := "/Applications/My Tools/dodo"
+	cmd := DodoHookCommand(spaced, "claude")
+	if got := ExtractShellCommandBinary(cmd); got != spaced {
+		t.Fatalf("ExtractShellCommandBinary(%q) = %q, want %q", cmd, got, spaced)
+	}
+	if !isStandaloneDodoHookCmd(cmd, "claude") {
+		t.Fatalf("expected quoted spaced command %q recognized as standalone", cmd)
+	}
+}
+
+func TestInstallInspectRepairUninstallPiOpenCodeAndAGY(t *testing.T) {
+	dir := t.TempDir()
+	fakeDodo := filepath.Join(dir, "dodo")
+	if err := os.WriteFile(fakeDodo, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeDodo2 := filepath.Join(dir, "dodo-v2")
+	if err := os.WriteFile(fakeDodo2, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. AGY hooks.json merges "dodo" block while preserving existing named user hooks.
+	agyPath := filepath.Join(dir, ".agents", "hooks.json")
+	if err := os.MkdirAll(filepath.Dir(agyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agyPath, []byte(`{"lint-check":{"PostToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"./lint.sh"}]}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	agyRes, err := InstallExternalHook("agy", agyPath, fakeDodo, false)
+	if err != nil || agyRes.Added != len(agyHookEvents) {
+		t.Fatalf("InstallExternalHook(agy) = %+v, err=%v", agyRes, err)
+	}
+	agyInsp := InspectExternalHook("agy", agyPath)
+	if !agyInsp.Installed || agyInsp.NeedsRepair || len(agyInsp.Events) != len(agyHookEvents) {
+		t.Fatalf("expected healthy agy inspection, got %+v", agyInsp)
+	}
+	// Upgrade binary path in-place.
+	agyUp, err := InstallExternalHook("agy", agyPath, fakeDodo2, false)
+	if err != nil || agyUp.Updated != len(agyHookEvents) || agyUp.AlreadyInstalled {
+		t.Fatalf("expected agy binary upgrade, got %+v err=%v", agyUp, err)
+	}
+	// Plan + uninstall preserves lint-check.
+	agyPlan, err := PlanUninstallExternalHook("agy", agyPath)
+	if err != nil || !agyPlan.DryRun || agyPlan.Removed != len(agyHookEvents) || !agyPlan.PreservedUser {
+		t.Fatalf("unexpected agy uninstall plan: %+v err=%v", agyPlan, err)
+	}
+	agyUn, err := UninstallExternalHook("agy", agyPath)
+	if err != nil || agyUn.Removed != len(agyHookEvents) || !agyUn.PreservedUser {
+		t.Fatalf("unexpected agy uninstall: %+v err=%v", agyUn, err)
+	}
+	agyRaw, _ := os.ReadFile(agyPath)
+	if strings.Contains(string(agyRaw), "dodo hook emit") || !strings.Contains(string(agyRaw), "lint-check") {
+		t.Fatalf("expected agy uninstall to preserve lint-check and remove dodo:\n%s", string(agyRaw))
+	}
+
+	// 2. Pi & OpenCode managed JS extension/plugin lifecycle + non-Dodo file safety.
+	for _, tc := range []struct {
+		agent  string
+		path   string
+		events int
+	}{
+		{"pi", filepath.Join(dir, ".pi", "extensions", "dodo-hook.js"), len(piHookEvents)},
+		{"opencode", filepath.Join(dir, ".opencode", "plugins", "dodo-hook.js"), len(opencodeHookEvents)},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			res, err := InstallExternalHook(tc.agent, tc.path, fakeDodo, false)
+			if err != nil || res.Added != tc.events {
+				t.Fatalf("InstallExternalHook(%s) = %+v, err=%v", tc.agent, res, err)
+			}
+			if !IsExternalHookInstalled(tc.agent, tc.path) {
+				t.Fatalf("expected %s hook installed", tc.agent)
+			}
+			insp := InspectExternalHook(tc.agent, tc.path)
+			if !insp.Installed || insp.NeedsRepair || len(insp.Events) != tc.events {
+				t.Fatalf("expected healthy %s inspection, got %+v", tc.agent, insp)
+			}
+			// Idempotent re-install.
+			noop, err := InstallExternalHook(tc.agent, tc.path, fakeDodo, false)
+			if err != nil || !noop.AlreadyInstalled {
+				t.Fatalf("expected idempotent %s install, got %+v err=%v", tc.agent, noop, err)
+			}
+			// Binary upgrade.
+			up, err := InstallExternalHook(tc.agent, tc.path, fakeDodo2, false)
+			if err != nil || up.Updated != tc.events {
+				t.Fatalf("expected %s upgrade, got %+v err=%v", tc.agent, up, err)
+			}
+			// Plan does not delete file; uninstall removes it cleanly.
+			plan, err := PlanUninstallExternalHook(tc.agent, tc.path)
+			if err != nil || !plan.DryRun || plan.Removed != tc.events {
+				t.Fatalf("unexpected %s plan: %+v err=%v", tc.agent, plan, err)
+			}
+			if _, err := os.Stat(tc.path); err != nil {
+				t.Fatalf("plan must not remove %s file", tc.agent)
+			}
+			un, err := UninstallExternalHook(tc.agent, tc.path)
+			if err != nil || un.Removed != tc.events {
+				t.Fatalf("unexpected %s uninstall: %+v err=%v", tc.agent, un, err)
+			}
+			if _, err := os.Stat(tc.path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected %s managed file removed, stat err=%v", tc.agent, err)
+			}
+
+			// Safety: refuse to overwrite or delete a user-authored file without Dodo marker.
+			if err := os.MkdirAll(filepath.Dir(tc.path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			userCode := "// custom user extension\nexport default function() {}\n"
+			if err := os.WriteFile(tc.path, []byte(userCode), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := InstallExternalHook(tc.agent, tc.path, fakeDodo, false); err == nil {
+				t.Fatalf("expected %s install to refuse overwriting non-Dodo file", tc.agent)
+			}
+			if _, err := UninstallExternalHook(tc.agent, tc.path); err == nil {
+				t.Fatalf("expected %s uninstall to refuse deleting non-Dodo file", tc.agent)
+			}
+			if got, _ := os.ReadFile(tc.path); string(got) != userCode {
+				t.Fatalf("non-Dodo %s file was modified!", tc.agent)
+			}
+		})
+	}
+}
+
+func TestCodexHooksJSONInstallInspectAndUninstall(t *testing.T) {
+	dir := t.TempDir()
+	fakeDodo := filepath.Join(dir, "dodo")
+	if err := os.WriteFile(fakeDodo, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default Codex settings path is now hooks.json in both user and project scopes.
+	projPath, err := ExternalHookSettingsPath("codex", true, dir, dir)
+	if err != nil || projPath != filepath.Join(dir, ".codex", "hooks.json") {
+		t.Fatalf("unexpected codex project path: %q err=%v", projPath, err)
+	}
+	userPath, err := ExternalHookSettingsPath("codex", false, dir, dir)
+	if err != nil || userPath != filepath.Join(dir, ".codex", "hooks.json") {
+		t.Fatalf("unexpected codex user path: %q err=%v", userPath, err)
+	}
+
+	// Seed existing user hook in hooks.json and install Dodo hooks.
+	if err := os.MkdirAll(filepath.Dir(projPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projPath, []byte(`{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"my-codex-guard"}]}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := InstallExternalHook("codex", projPath, fakeDodo, false)
+	if err != nil || res.Added != len(codexHookEvents) {
+		t.Fatalf("InstallExternalHook(codex hooks.json) = %+v, err=%v", res, err)
+	}
+	raw, _ := os.ReadFile(projPath)
+	if !strings.Contains(string(raw), `"matcher": ".*"`) || !strings.Contains(string(raw), "my-codex-guard") {
+		t.Fatalf("unexpected codex hooks.json:\n%s", string(raw))
+	}
+	insp := InspectExternalHook("codex", projPath)
+	if !insp.Installed || insp.NeedsRepair || len(insp.Events) != len(codexHookEvents) {
+		t.Fatalf("expected healthy codex hooks.json inspection, got %+v", insp)
+	}
+	plan, err := PlanUninstallExternalHook("codex", projPath)
+	if err != nil || !plan.DryRun || plan.Removed != len(codexHookEvents) || !plan.PreservedUser {
+		t.Fatalf("unexpected codex hooks.json uninstall plan: %+v err=%v", plan, err)
+	}
+	un, err := UninstallExternalHook("codex", projPath)
+	if err != nil || un.Removed != len(codexHookEvents) || !un.PreservedUser {
+		t.Fatalf("unexpected codex hooks.json uninstall: %+v err=%v", un, err)
+	}
+	after, _ := os.ReadFile(projPath)
+	if strings.Contains(string(after), "dodo hook emit") || !strings.Contains(string(after), "my-codex-guard") {
+		t.Fatalf("expected codex hooks.json uninstall to keep my-codex-guard:\n%s", string(after))
 	}
 }

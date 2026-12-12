@@ -302,6 +302,69 @@ func TestMuxHookEvaluatesConfiguredAgentPreToolHook(t *testing.T) {
 	}
 }
 
+func TestMuxHookClaudePostToolUseEditTriggersPostEditAndCWDTargetsNonTerminalWorkspace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell hook test uses /bin/sh")
+	}
+	dir1 := t.TempDir()
+	dir2 := t.TempDir()
+	cfg := config.Default()
+	claudeCfg := cfg.Agents["claude"]
+	claudeCfg.Hooks = []config.AgentHookConfig{
+		{
+			Event:     "PostEdit",
+			MatchTool: "Edit",
+			Command:   "/bin/sh",
+			Args:      []string{"-c", `echo 'post-edit-ran'`},
+		},
+		{
+			Event:     "PostToolUse",
+			MatchTool: "Edit",
+			Command:   "/bin/sh",
+			Args:      []string{"-c", `echo 'post-tool-ran'`},
+		},
+	}
+	cfg.Agents["claude"] = claudeCfg
+
+	mgr := NewWorkspaceManager(ManagerOptions{
+		Root:        dir1,
+		Config:      cfg,
+		SkipTermPTY: true,
+	})
+	defer mgr.Close()
+
+	// Create a second workspace with NO terminal pane, keeping ws1 active.
+	mgr.mu.Lock()
+	ws2, _ := mgr.newWorkspaceLocked("ws2", dir2, false, "", "", PaneAgent)
+	mgr.workspaces = append(mgr.workspaces, ws2)
+	mgr.mu.Unlock()
+	if ws2 == nil {
+		t.Fatal("expected second workspace created")
+	}
+	mgr.SwitchWorkspaceByIndex(1)
+
+	raw, err := mgr.HandleControlRPC(context.Background(), daemon.ActionMuxHook, mustMarshal(t, daemon.MuxHookRequest{
+		Agent:    "claude",
+		Event:    "PostToolUse",
+		Tool:     "Edit",
+		FilePath: filepath.Join(dir2, "main.go"),
+		CWD:      dir2,
+	}))
+	if err != nil {
+		t.Fatalf("mux.hook PostToolUse failed: %v", err)
+	}
+	var resp daemon.MuxHookResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.WorkspaceID != ws2.ID {
+		t.Fatalf("expected CWD %q to route to ws2 (%d), got workspace %d", dir2, ws2.ID, resp.WorkspaceID)
+	}
+	if !strings.Contains(resp.Feedback, "post-edit-ran") || !strings.Contains(resp.Feedback, "post-tool-ran") {
+		t.Fatalf("expected both PostEdit and PostToolUse feedback, got %q", resp.Feedback)
+	}
+}
+
 func mustMarshal(t *testing.T, v any) json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(v)
