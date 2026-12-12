@@ -5,80 +5,49 @@ import (
 	"strings"
 
 	"dodo/internal/core"
+	"github.com/gdamore/tcell/v3"
 )
 
-// drawTopBar renders the single-row uncluttered workbench header:
-// Left:  ◆ dodo · active workspace & git branch
-// Right: live telemetry pills (active agents, pending perms, review files) + [⌘ ^K]
+func (a *App) toggleSidebar() {
+	a.sidebarOpen = a.sidebarRect.W == 0
+	a.sidebarManual = true
+	if !a.sidebarOpen && a.focus == FocusSidebar {
+		a.SyncFocusWithActivePane()
+	}
+}
+
 func (a *App) drawTopBar() {
 	r := a.topBarRect
 	a.fill(r, a.styles.Chrome)
-	if r.W < 20 {
-		return
-	}
-
-	// Right-aligned status pills
-	rx := r.W - 1
-	stats := a.mgr.GlobalStats()
-
-	// Command Palette button
-	cmdLbl := " ^K Cmd "
-	if !a.ascii && r.W >= 80 {
-		cmdLbl = " ⌘ ^K "
-	}
-	cw := displayWidth(cmdLbl)
-	if rx-cw > 24 {
-		rx -= cw
-		a.drawPill(rx, 0, cmdLbl, a.styles.Chrome.Foreground(a.palette.Muted))
-		a.registerClick(core.Rect{X: rx, Y: 0, W: cw, H: 1}, func() { a.openCommandPalette() })
-		rx--
-	}
-
-	// Companion quick-switcher pills: [T] [D] [F]
 	ws := a.mgr.ActiveWorkspace()
-	for _, spec := range []struct {
-		kind  core.PaneKind
-		label string
-	}{
-		{core.PaneFiles, " F:Files "},
-		{core.PaneDiff, " D:Diff "},
-		{core.PaneTerminal, " T:Term "},
-	} {
-		lbl := spec.label
-		if spec.kind == core.PaneDiff && stats.PendingReviews > 0 {
-			lbl = fmt.Sprintf(" Δ%d ", stats.PendingReviews)
-		}
-		w := displayWidth(lbl)
-		if rx-w <= 30 {
-			continue
-		}
-		rx -= w
-		st := a.styles.Chrome.Foreground(a.palette.Muted)
-		if ws != nil && ws.FindPaneByKind(spec.kind) != nil {
-			st = a.styles.Raised.Foreground(a.palette.Accent).Bold(true)
-		} else if spec.kind == core.PaneDiff && stats.PendingReviews > 0 {
-			st = a.styles.Raised.Foreground(a.palette.Info).Bold(true)
-		}
-		a.drawPill(rx, 0, lbl, st)
-		k := spec.kind
-		a.registerClick(core.Rect{X: rx, Y: 0, W: w, H: 1}, func() {
-			a.mgr.ToggleKindPresence(k)
-			a.SyncFocusWithActivePane()
-		})
-		rx--
-	}
+	stats := a.mgr.GlobalStats()
+	x := a.drawTopActions(r, ws, stats.PendingReviews)
+	rx := r.X + r.W - 1
+	statusMinX := x + 12
 
-	// Pending Permissions alert pill (highest visual priority)
+	// Anchor status indicators on the right and leave room for the task title.
 	if stats.PendingPermissions > 0 {
 		pLbl := fmt.Sprintf(" ⚠ %d perm ", stats.PendingPermissions)
 		if a.ascii {
 			pLbl = fmt.Sprintf(" ! %d perm ", stats.PendingPermissions)
 		}
 		pw := displayWidth(pLbl)
-		if rx-pw > 24 {
+		if rx-pw >= statusMinX {
 			rx -= pw
 			a.drawPill(rx, 0, pLbl, a.styles.WarningPill)
 			a.registerClick(core.Rect{X: rx, Y: 0, W: pw, H: 1}, func() { a.jumpToPermission() })
+			rx--
+		}
+	}
+	if stats.PendingReviews > 0 {
+		lbl := fmt.Sprintf(" Δ%d ", stats.PendingReviews)
+		if a.ascii {
+			lbl = fmt.Sprintf(" D%d ", stats.PendingReviews)
+		}
+		w := displayWidth(lbl)
+		if rx-w >= statusMinX {
+			rx -= w
+			a.drawPill(rx, 0, lbl, a.styles.Chrome.Foreground(a.palette.Info))
 			rx--
 		}
 	}
@@ -87,21 +56,25 @@ func (a *App) drawTopBar() {
 	if stats.RunningAgents > 0 {
 		runLbl := fmt.Sprintf(" %s %d active ", spinnerGlyph(a.animFrame, a.ascii), stats.RunningAgents)
 		rw := displayWidth(runLbl)
-		if rx-rw > 24 {
+		if rx-rw >= statusMinX {
 			rx -= rw
 			a.drawPill(rx, 0, runLbl, a.styles.Chrome.Foreground(a.palette.Accent).Bold(true))
 			rx--
 		}
 	}
 
-	// Left-aligned Brand + Active Workspace + Branch
-	x := 1
+	// Brand and task title follow the controls and yield space on narrow screens.
 	brand := "◆ dodo"
 	if a.ascii {
 		brand = "* dodo"
 	}
-	bw := a.put(x, 0, rx-x, brand, a.styles.Chrome.Foreground(a.palette.Accent).Bold(true))
-	x += bw + 1
+	if rx-x < displayWidth(brand) {
+		brand = "dodo"
+	}
+	if rx-x >= displayWidth(brand) {
+		bw := a.put(x, 0, rx-x, brand, a.styles.Chrome.Foreground(a.palette.Accent).Bold(true))
+		x += bw + 1
+	}
 
 	if ws != nil && x+6 < rx {
 		sep := "·"
@@ -121,6 +94,129 @@ func (a *App) drawTopBar() {
 		}
 		a.put(x, 0, max(0, rx-x), fitLabel(title, max(0, rx-x)), a.styles.Chrome.Bold(true))
 	}
+}
+
+// drawTopActions keeps the sidebar toggle and pane switches at the left edge.
+func (a *App) drawTopActions(r core.Rect, ws *core.Workspace, pendingReviews int) int {
+	x := r.X + 1
+	compact := r.W < 42
+	muted := a.styles.Chrome.Foreground(a.palette.Muted)
+	button := func(label string, style tcell.Style, action func()) {
+		w := a.drawPill(x, r.Y, label, style)
+		a.registerClick(core.Rect{X: x, Y: r.Y, W: w, H: 1}, action)
+		x += w
+	}
+	sidebarLabel := " ◧ "
+	if a.ascii {
+		sidebarLabel = " [|] "
+	}
+	button(sidebarLabel, muted, a.toggleSidebar)
+
+	for _, pane := range []struct {
+		kind  core.PaneKind
+		label string
+	}{
+		{core.PaneFiles, "Files"},
+		{core.PaneDiff, "Diff"},
+		{core.PaneTerminal, "Term"},
+	} {
+		label := pane.label
+		if compact {
+			label = label[:1]
+		}
+		style := a.styles.Chrome
+		if ws != nil && ws.FindPaneByKind(pane.kind) != nil {
+			style = a.styles.Raised.Foreground(a.palette.Accent).Bold(true)
+		} else if pane.kind == core.PaneDiff && pendingReviews > 0 {
+			style = style.Foreground(a.palette.Info)
+		}
+		button(" "+label+" ", style, func() {
+			a.mgr.ToggleKindPresence(pane.kind)
+			a.SyncFocusWithActivePane()
+		})
+	}
+
+	a.put(x+1, r.Y, 1, a.glyphs().v, muted)
+	x += 3
+	cmdLabel := " Cmd "
+	if compact {
+		cmdLabel = " ^K "
+	}
+	button(cmdLabel, muted, a.openCommandPalette)
+	return x + 1
+}
+
+func (a *App) newWorkspaceTab() {
+	a.mgr.NewWorkspaceTab()
+	a.SyncFocusWithActivePane()
+}
+
+func (a *App) switchWorkspaceTab(workspaceID, tabID int) {
+	if a.mgr.SwitchWorkspaceTab(workspaceID, tabID) {
+		a.SyncFocusWithActivePane()
+	}
+}
+
+func (a *App) drawWorkspaceTabs(r core.Rect) {
+	a.fill(r, a.styles.Chrome)
+	workspaceID, tabs := a.mgr.WorkspaceTabs()
+	if len(tabs) == 0 {
+		return
+	}
+	const tabWidth = 11
+	newLabel := " + Tab "
+	end := r.X + r.W - 1 - displayWidth(newLabel)
+
+	x := r.X + 1
+	if len(tabs) > (end-x)/tabWidth {
+		moreLabel := " Tabs "
+		moreX := r.X + r.W - 1 - displayWidth(moreLabel)
+		w := a.drawPill(moreX, r.Y, moreLabel, a.styles.Raised)
+		a.registerClick(core.Rect{X: moreX, Y: r.Y, W: w, H: 1}, a.openWorkspaceTabsModal)
+		end = moreX - displayWidth(newLabel) - 1
+	}
+	visible := min(len(tabs), (end-x)/tabWidth)
+	start := 0
+	for i, tab := range tabs {
+		if tab.Active {
+			start = max(0, i-visible+1)
+			break
+		}
+	}
+	for _, tab := range tabs[start : start+visible] {
+		x += a.drawWorkspaceTab(x, r.Y, workspaceID, tab, len(tabs) > 1) + 1
+	}
+	w := a.drawPill(x, r.Y, newLabel, a.styles.AccentPill)
+	a.registerClick(core.Rect{X: x, Y: r.Y, W: w, H: 1}, a.newWorkspaceTab)
+}
+
+func (a *App) drawWorkspaceTab(x, y, workspaceID int, tab core.WorkspaceTabStatus, closable bool) int {
+	st := a.styles.Chrome.Foreground(a.palette.Muted)
+	if tab.Active {
+		st = a.styles.Selection.Bold(true)
+	}
+	label := " " + fitLabel(fmt.Sprintf("Tab %d", tab.ID), 6) + " "
+	w := a.drawPill(x, y, label, st)
+	a.registerClick(core.Rect{X: x, Y: y, W: w, H: 1}, func() {
+		a.switchWorkspaceTab(workspaceID, tab.ID)
+	})
+	if tab.Active && closable {
+		glyph := "×"
+		if a.ascii {
+			glyph = "x"
+		}
+		closeX := x + w
+		width := a.drawPill(closeX, y, glyph+" ", st)
+		a.registerClick(core.Rect{X: closeX, Y: y, W: width, H: 1}, func() {
+			if err := a.mgr.CloseWorkspaceTab(workspaceID, tab.ID); err != nil {
+				a.Toast(err.Error())
+			} else {
+				a.SyncFocusWithActivePane()
+			}
+		})
+		w += width
+	}
+	return w
 }
 
 // drawSidebar renders the focused Left Workspace Rail (Workspaces & Worktrees ONLY).

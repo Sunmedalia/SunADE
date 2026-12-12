@@ -70,6 +70,10 @@ func TestInitialRenderWideAndNarrow(t *testing.T) {
 	if !strings.Contains(txt, "dodo") || !strings.Contains(txt, "WORKSPACES") {
 		t.Fatalf("expected brand and WORKSPACES rail on wide screen:\n%s", txt)
 	}
+	header := strings.SplitN(txt, "\n", 2)[0]
+	if controls := strings.Join(strings.Fields(header), " "); !strings.HasPrefix(controls, "◧ Files Diff Term │ Cmd ") {
+		t.Fatalf("expected pane actions grouped at the left edge: %s", header)
+	}
 	// Narrow screen auto-hides sidebar without panicking
 	mt.SetSize(vt.Coord{X: 72, Y: 20})
 	scr.Sync()
@@ -77,6 +81,96 @@ func TestInitialRenderWideAndNarrow(t *testing.T) {
 	narrow := screenText(scr)
 	if strings.Contains(narrow, "WORKSPACES") {
 		t.Fatalf("expected WORKSPACES rail auto-hidden on narrow screen")
+	}
+}
+
+func TestCompactTopActionsRemainClickable(t *testing.T) {
+	app, scr, _, _ := newTestApp(t, 28, 20)
+	app.ascii = true
+	app.Draw()
+	top := strings.SplitN(screenText(scr), "\n", 2)[0]
+	if controls := strings.Join(strings.Fields(top), " "); !strings.HasPrefix(controls, "[|] F D T | ^K") {
+		t.Fatalf("expected compact controls grouped at the left edge: %s", top)
+	}
+	ws := app.mgr.ActiveWorkspace()
+	for _, action := range []struct {
+		label string
+		kind  core.PaneKind
+	}{
+		{" T ", core.PaneTerminal},
+		{" D ", core.PaneDiff},
+		{" F ", core.PaneFiles},
+	} {
+		header := strings.SplitN(screenText(scr), "\n", 2)[0]
+		pos := strings.Index(header, action.label)
+		if pos < 0 {
+			t.Fatalf("missing compact %q button: %s", action.kind, header)
+		}
+		x := displayWidth(header[:pos]) + 1
+		app.HandleEvent(tcell.NewEventMouse(x, 0, tcell.Button1, tcell.ModNone))
+		app.HandleEvent(tcell.NewEventMouse(x, 0, tcell.ButtonNone, tcell.ModNone))
+		app.Draw()
+		if ws.ActivePane().Kind != action.kind {
+			t.Fatalf("expected clicking %q to open its pane", action.kind)
+		}
+	}
+}
+
+func TestTaskSidebarAndWorkspaceTabButtons(t *testing.T) {
+	app, scr, mt, _ := newTestApp(t, 140, 40)
+	clickLabel := func(y int, label string) {
+		t.Helper()
+		row := strings.Split(screenText(scr), "\n")[y]
+		pos := strings.Index(row, label)
+		if pos < 0 {
+			t.Fatalf("missing button %q on row %d: %s", label, y, row)
+		}
+		x := displayWidth(row[:pos])
+		app.HandleEvent(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+		app.HandleEvent(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+		app.Draw()
+	}
+
+	top := strings.Split(screenText(scr), "\n")[0]
+	if !strings.HasPrefix(strings.TrimSpace(top), "◧") {
+		t.Fatalf("expected sidebar toggle above the left sidebar: %s", top)
+	}
+	clickLabel(0, "◧")
+	if app.sidebarRect.W != 0 {
+		t.Fatal("expected Tasks button to hide the sidebar")
+	}
+	clickLabel(0, "◧")
+	if app.sidebarRect.W == 0 {
+		t.Fatal("expected Tasks button to show the sidebar")
+	}
+
+	ws := app.mgr.ActiveWorkspace()
+	files := app.mgr.FocusKind(core.PaneFiles)
+	app.Draw()
+	clickLabel(1, "+ Tab")
+	if ws.ActivePane().Kind != core.PaneAgent || ws.FindPaneByKind(core.PaneFiles) != nil || files.Rect.W != 0 {
+		t.Fatal("expected a new tab with its own panes and mouse hitboxes")
+	}
+	tabRow := strings.Split(screenText(scr), "\n")[1]
+	if !strings.Contains(tabRow, "Tab 2 ×   + Tab") {
+		t.Fatalf("expected + Tab next to the new tab: %s", tabRow)
+	}
+	clickLabel(1, "Tab 1")
+	if ws.ActivePane() != files {
+		t.Fatal("expected Tab 1 to restore its focused Files pane")
+	}
+
+	mt.SetSize(vt.Coord{X: 28, Y: 20})
+	scr.Sync()
+	app.Draw()
+	clickLabel(1, "Tabs")
+	clickLabel(app.modal.itemRect.Y+1, "Tab 2")
+	if ws.ActivePane().Kind != core.PaneAgent {
+		t.Fatal("expected the tab picker to switch to Tab 2")
+	}
+	clickLabel(1, "×")
+	if ws.ActivePane() != files {
+		t.Fatal("expected closing Tab 2 to return to Tab 1")
 	}
 }
 
@@ -182,6 +276,46 @@ func TestAgentSlashAutocompleteAndDiffReviewFlow(t *testing.T) {
 	app.Draw()
 	if ws.Review.Summary().PendingFiles != 0 {
 		t.Fatalf("expected 0 pending diff files after accepting hunk")
+	}
+}
+
+func TestPaneHeaderSplitButtons(t *testing.T) {
+	app, scr, _, _ := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+	agent := ws.ActivePane()
+	click := func(x, y int) {
+		app.HandleEvent(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+		app.HandleEvent(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+		app.Draw()
+	}
+	clickSplit := func(p *core.Pane, glyph, title string) {
+		t.Helper()
+		for x := p.Rect.X; x < p.Rect.X+p.Rect.W; x++ {
+			if cell, _, _ := scr.Get(x, p.Rect.Y); cell == glyph {
+				click(x, p.Rect.Y)
+				if app.modal == nil || !strings.HasPrefix(app.modal.Title, title) {
+					t.Fatalf("expected %s picker", title)
+				}
+				return
+			}
+		}
+		t.Fatalf("missing %s button on pane %d", title, p.ID)
+	}
+
+	clickSplit(agent, "◫", "Split Right")
+	click(app.modal.itemRect.X, app.modal.itemRect.Y+1)
+	files := ws.ActivePane()
+	if app.modal != nil || files.Kind != core.PaneFiles || ws.Layout.Axis != core.SplitHorizontal {
+		t.Fatal("expected clicking Files in the picker to create a right split")
+	}
+
+	clickSplit(agent, "⊟", "Split Down")
+	click(app.modal.itemRect.X, app.modal.itemRect.Y)
+	left := ws.Layout.Left
+	if app.modal != nil || left == nil || left.IsLeaf() || left.Axis != core.SplitVertical ||
+		left.Left.PaneID != agent.ID || left.Right.PaneID != ws.ActivePaneID ||
+		ws.Layout.Right.PaneID != files.ID || ws.ActivePane().Kind != core.PaneTerminal {
+		t.Fatal("expected clicking the Agent header to split Agent down and focus the new Terminal")
 	}
 }
 
@@ -301,7 +435,7 @@ func TestAllPanesCoexistAndNarrowFilesBackNavigation(t *testing.T) {
 	}
 }
 
-func TestFilesMouseWheelScrollsCodeAndTree(t *testing.T) {
+func TestFilesMouseWheelScrollsCode(t *testing.T) {
 	app, _, _, dir := newTestApp(t, 140, 30)
 	var sb strings.Builder
 	for i := 1; i <= 120; i++ {
@@ -335,5 +469,23 @@ func TestFilesMouseWheelScrollsCodeAndTree(t *testing.T) {
 	app.Draw()
 	if fv.codeScroll <= firstScroll {
 		t.Fatalf("expected second wheel down to scroll further, got %d (was %d)", fv.codeScroll, firstScroll)
+	}
+
+	agentRect := ws.FindPaneByKind(core.PaneAgent).Rect
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "z", tcell.ModAlt))
+	app.Draw()
+	cx = fv.codeRect.X + 4
+	cy = fv.codeRect.Y + 4
+	if !agentRect.Contains(cx, cy) {
+		t.Fatal("expected the zoomed file preview to cover the former Agent area")
+	}
+	if ws.FindPaneByKind(core.PaneAgent).Rect.Contains(cx, cy) {
+		t.Fatal("hidden Agent pane still occupies the zoomed file preview")
+	}
+	scrollBeforeZoomedWheel := fv.codeScroll
+	app.HandleEvent(tcell.NewEventMouse(cx, cy, tcell.WheelUp, tcell.ModNone))
+	app.Draw()
+	if fv.codeScroll >= scrollBeforeZoomedWheel {
+		t.Fatalf("expected wheel up to scroll the zoomed file preview, got %d (was %d)", fv.codeScroll, scrollBeforeZoomedWheel)
 	}
 }

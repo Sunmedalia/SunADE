@@ -190,7 +190,7 @@ func (m *WorkspaceManager) paneInfoLocked(ws *Workspace, p *Pane) daemon.MuxPane
 		WorkspaceTitle: ws.DisplayTitle(),
 		Kind:           string(p.Kind),
 		Focused:        ws.ID == m.activeWSID && ws.ActivePaneID == p.ID,
-		Zoomed:         ws.ZoomedPaneID == p.ID,
+		Zoomed:         p.tab.ZoomedPaneID == p.ID,
 		Width:          p.Rect.W,
 		Height:         p.Rect.H,
 		CWD:            ws.Root,
@@ -249,11 +249,12 @@ func (m *WorkspaceManager) paneInfoLocked(ws *Workspace, p *Pane) daemon.MuxPane
 }
 
 func (m *WorkspaceManager) wsInfoLocked(ws *Workspace) daemon.MuxWorkspaceInfo {
-	ids := ws.Layout.LeafIDs()
-	panes := make([]daemon.MuxPaneInfo, 0, len(ids))
-	for _, id := range ids {
-		if p := ws.Panes[id]; p != nil {
-			panes = append(panes, m.paneInfoLocked(ws, p))
+	panes := make([]daemon.MuxPaneInfo, 0, len(ws.Panes))
+	for _, tab := range ws.tabs {
+		for _, id := range tab.Layout.LeafIDs() {
+			if p := ws.Panes[id]; p != nil {
+				panes = append(panes, m.paneInfoLocked(ws, p))
+			}
 		}
 	}
 	return daemon.MuxWorkspaceInfo{
@@ -727,10 +728,11 @@ func (m *WorkspaceManager) muxSplit(req daemon.MuxSplitRequest) (daemon.MuxSplit
 		m.mu.Unlock()
 		return daemon.MuxSplitResponse{}, err
 	}
-	prevActive := ws.ActivePaneID
-	p := m.splitPaneLocked(ws, target.ID, axis, kind, 0.50)
+	tab := target.tab
+	prevActive := tab.ActivePaneID
+	p := m.splitPaneLocked(ws, target, axis, kind, 0.50)
 	if req.Focus != nil && !*req.Focus {
-		ws.ActivePaneID = prevActive
+		tab.ActivePaneID = prevActive
 	}
 	if kind == PaneTerminal && strings.TrimSpace(req.Cmd) != "" {
 		if t := p.ActiveTerminal(); t != nil && t.Session != nil {
@@ -778,9 +780,8 @@ func (m *WorkspaceManager) muxFocus(req daemon.MuxTargetRequest) (daemon.MuxOKRe
 		m.mu.Unlock()
 		return daemon.MuxOKResponse{}, err
 	}
-	m.activeWSID = ws.ID
 	if p != nil {
-		ws.ActivePaneID = p.ID
+		m.focusPaneLocked(ws, p)
 	}
 	paneID := ws.ActivePaneID
 	wsID := ws.ID
@@ -796,23 +797,24 @@ func (m *WorkspaceManager) muxZoom(req daemon.MuxZoomRequest) (daemon.MuxZoomRes
 		m.mu.Unlock()
 		return daemon.MuxZoomResponse{}, err
 	}
+	tab := p.tab
 	switch strings.ToLower(strings.TrimSpace(req.Mode)) {
 	case "on":
-		ws.ZoomedPaneID = p.ID
+		tab.ZoomedPaneID = p.ID
 	case "off":
-		ws.ZoomedPaneID = 0
+		tab.ZoomedPaneID = 0
 	default:
-		if ws.ZoomedPaneID == p.ID {
-			ws.ZoomedPaneID = 0
+		if tab.ZoomedPaneID == p.ID {
+			tab.ZoomedPaneID = 0
 		} else {
-			ws.ZoomedPaneID = p.ID
+			tab.ZoomedPaneID = p.ID
 		}
 	}
 	resp := daemon.MuxZoomResponse{
 		WorkspaceID:  ws.ID,
 		PaneID:       p.ID,
-		Zoomed:       ws.ZoomedPaneID != 0,
-		ZoomedPaneID: ws.ZoomedPaneID,
+		Zoomed:       tab.ZoomedPaneID != 0,
+		ZoomedPaneID: tab.ZoomedPaneID,
 	}
 	m.mu.Unlock()
 	m.emitChange()
@@ -843,7 +845,7 @@ func (m *WorkspaceManager) muxResize(req daemon.MuxResizeRequest) (daemon.MuxOKR
 		m.mu.Unlock()
 		return daemon.MuxOKResponse{}, err
 	}
-	ok := ResizePane(ws.Layout, p.ID, dir, step)
+	ok := ResizePane(p.tab.Layout, p.ID, dir, step)
 	wsID, paneID := ws.ID, p.ID
 	m.mu.Unlock()
 	if ok {

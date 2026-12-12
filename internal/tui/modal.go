@@ -31,7 +31,10 @@ type Modal struct {
 	Selected    int
 	OnSubmit    func(input string)
 
-	rect core.Rect
+	rect        core.Rect
+	mouseSelect bool
+	itemRect    core.Rect
+	firstItem   int
 }
 
 func (m *Modal) refilter() {
@@ -67,7 +70,7 @@ func (a *App) drawModal(screenW, screenH int) {
 	if m == nil {
 		return
 	}
-	w := min(74, max(36, screenW-8))
+	w := min(74, screenW-2, max(36, screenW-8))
 	listH := min(14, max(0, len(m.Visible)))
 	if len(m.Items) > 0 && listH == 0 {
 		listH = 1 // show "No matches"
@@ -80,9 +83,10 @@ func (a *App) drawModal(screenW, screenH int) {
 	x := (screenW - w) / 2
 	y := max(1, (screenH-h)/3)
 	m.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	m.itemRect = core.Rect{}
 
 	a.fill(m.rect, a.styles.Raised)
-	inner := a.drawPaneFrame(m.rect, m.Title, "Esc", a.styles.Muted, true)
+	inner := a.drawPaneFrame(m.rect, m.Title, "Esc", a.styles.Muted, true, 0)
 
 	// Input field row
 	inR := core.Rect{X: inner.X + 1, Y: inner.Y, W: max(0, inner.W-2), H: 1}
@@ -111,10 +115,13 @@ func (a *App) drawModal(screenW, screenH int) {
 			if m.Selected >= listH {
 				start = m.Selected - listH + 1
 			}
-			for row := 0; row < min(listH, len(m.Visible)-start); row++ {
+			rows := min(listH, len(m.Visible)-start)
+			m.itemRect = core.Rect{X: inner.X + 1, Y: listY, W: max(0, inner.W-2), H: rows}
+			m.firstItem = start
+			for row := 0; row < rows; row++ {
 				idx := start + row
 				it := m.Visible[idx]
-				rowR := core.Rect{X: inner.X + 1, Y: listY + row, W: max(0, inner.W-2), H: 1}
+				rowR := core.Rect{X: m.itemRect.X, Y: listY + row, W: m.itemRect.W, H: 1}
 				st := a.styles.Raised
 				if idx == m.Selected {
 					st = a.styles.Selection.Bold(true)
@@ -141,6 +148,16 @@ func (a *App) drawModal(screenW, screenH int) {
 	}
 }
 
+func (a *App) activateModalItem(idx int) bool {
+	m := a.modal
+	if idx < 0 || idx >= len(m.Visible) || m.Visible[idx].Action == nil {
+		return false
+	}
+	a.modal = nil
+	m.Visible[idx].Action()
+	return true
+}
+
 func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 	m := a.modal
 	if m == nil {
@@ -158,10 +175,7 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 			m.Selected++
 		}
 	case "enter":
-		if len(m.Visible) > 0 && m.Selected >= 0 && m.Selected < len(m.Visible) && m.Visible[m.Selected].Action != nil {
-			act := m.Visible[m.Selected].Action
-			a.modal = nil
-			act()
+		if a.activateModalItem(m.Selected) {
 			return
 		}
 		if m.OnSubmit != nil {
@@ -214,6 +228,8 @@ func (a *App) openCommandPalette() {
 		{Label: "New Workspace / Git Worktree", Detail: "Start an isolated task in a shared root or Git worktree", Badge: "Alt+N", Action: func() {
 			a.openNewWorkspaceModal()
 		}},
+		{Label: "New Tab", Detail: "Open a new tab in the current task", Action: a.newWorkspaceTab},
+		{Label: "Switch Tab", Detail: "Choose a tab in the current task", Action: a.openWorkspaceTabsModal},
 		{Label: "New Terminal Tab", Detail: "Add a shell tab in the current workspace", Action: func() {
 			a.mgr.AddTerminalTab()
 			a.SyncFocusWithActivePane()
@@ -242,9 +258,7 @@ func (a *App) openCommandPalette() {
 		{Label: "Toggle Pane Zoom", Detail: "Maximize or restore active pane", Badge: "Alt+Z", Action: func() {
 			a.mgr.ToggleZoom()
 		}},
-		{Label: "Toggle Workspaces Sidebar", Detail: "Show or hide left workspace rail", Badge: "Ctrl+B", Action: func() {
-			a.sidebarOpen = !a.sidebarOpen
-		}},
+		{Label: "Toggle Workspaces Sidebar", Detail: "Show or hide left workspace rail", Badge: "Ctrl+B", Action: a.toggleSidebar},
 	}
 	if ws != nil && ws.PrimaryAgent() != nil {
 		items = append(items,
@@ -287,6 +301,32 @@ func (a *App) openCommandPalette() {
 		Hint:        "↑/↓ navigate · Enter run · Esc close",
 		Filterable:  true,
 		Items:       items,
+	})
+}
+
+func (a *App) openWorkspaceTabsModal() {
+	wsID, tabs := a.mgr.WorkspaceTabs()
+	items := make([]ModalItem, 0, len(tabs))
+	selected := 0
+	for i, tab := range tabs {
+		if tab.Active {
+			selected = i
+		}
+		items = append(items, ModalItem{
+			Label: fmt.Sprintf("Tab %d", tab.ID),
+			Action: func() {
+				a.switchWorkspaceTab(wsID, tab.ID)
+			},
+		})
+	}
+	a.openModal(&Modal{
+		Title:       "Switch Tab",
+		Placeholder: "Filter tabs…",
+		Hint:        "Click or Enter to switch · Esc cancels",
+		Filterable:  true,
+		Items:       items,
+		Selected:    selected,
+		mouseSelect: true,
 	})
 }
 
@@ -334,8 +374,9 @@ func (a *App) openSplitPickerModal(axis core.SplitAxis) {
 	a.openModal(&Modal{
 		Title:       "Split " + dirLbl + " — Choose Pane Type",
 		Placeholder: "Select pane type…",
-		Hint:        "Enter splits active pane · Esc cancels",
+		Hint:        "Click or Enter to split · Esc cancels",
 		Filterable:  true,
+		mouseSelect: true,
 		Items: []ModalItem{
 			{Label: "Terminal Pane", Detail: "Live PTY shell in current workspace", Badge: "term", Action: func() {
 				_, _ = a.mgr.SplitActive(axis, core.PaneTerminal)

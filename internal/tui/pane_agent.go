@@ -85,8 +85,7 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 		title += " [" + snap.Mode + "]"
 	}
 
-	badge := "ready"
-	badgeSt := a.styles.Success
+	badge, badgeSt := "", a.styles.Muted
 	switch {
 	case len(snap.Permissions) > 0:
 		badge = fmt.Sprintf("⚠ perm(%d)", len(snap.Permissions))
@@ -100,7 +99,7 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 	}
 
 	closable := ws != nil && len(ws.Layout.LeafIDs()) > 1
-	inner := a.drawPaneFrameWithClose(r, title, badge, badgeSt, focused, closable, p.ID)
+	inner := a.drawWorkbenchPaneFrame(r, title, badge, badgeSt, focused, closable, p.ID)
 	if inner.W < 6 || inner.H < 4 {
 		return
 	}
@@ -426,7 +425,7 @@ func (a *App) drawAgentAutocomplete(compRect core.Rect, v *agentPaneView) {
 	popY := max(1, compRect.Y-popH)
 	popR := core.Rect{X: compRect.X + 1, Y: popY, W: popW, H: popH}
 	a.fill(popR, a.styles.Raised)
-	inner := a.drawPaneFrame(popR, "Complete ("+v.acMode+")", "", a.styles.Muted, true)
+	inner := a.drawPaneFrame(popR, "Complete ("+v.acMode+")", "", a.styles.Muted, true, 0)
 	for i := 0; i < count; i++ {
 		st := a.styles.Raised
 		if i == v.acIdx {

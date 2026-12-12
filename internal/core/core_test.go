@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,6 +61,54 @@ func TestLayoutBSPSplitResizeNavigateRemove(t *testing.T) {
 	newRoot, ok := RemoveLeaf(root, 2)
 	if !ok || len(newRoot.LeafIDs()) != 2 {
 		t.Fatalf("RemoveLeaf failed: ok=%v leaves=%v", ok, newRoot.LeafIDs())
+	}
+}
+
+func TestWorkspaceTabsKeepPaneOperationsInTheirLayouts(t *testing.T) {
+	mgr := NewWorkspaceManager(ManagerOptions{Root: t.TempDir(), SkipTermPTY: true})
+	t.Cleanup(mgr.Close)
+	ws := mgr.ActiveWorkspace()
+	first := ws.WorkspaceTab
+	agent := ws.ActivePane()
+	term, err := mgr.SplitActive(SplitHorizontal, PaneTerminal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.ToggleZoom()
+	mgr.NewWorkspaceTab()
+	second := ws.WorkspaceTab
+	if second == first || ws.ActivePane() == agent || len(ws.Layout.LeafIDs()) != 1 {
+		t.Fatal("expected an independent tab with its own Agent")
+	}
+	if !mgr.SwitchWorkspaceTab(ws.ID, first.ID) || ws.ActivePane() != term || ws.ZoomedPaneID != term.ID {
+		t.Fatal("returning to a tab should restore its focused pane and zoom")
+	}
+	mgr.SwitchWorkspaceTab(ws.ID, second.ID)
+
+	mgr.mu.Lock()
+	err = mgr.closeTerminalTabLocked(ws, term, term.ActiveTerminal())
+	mgr.mu.Unlock()
+	if err != nil || ws.WorkspaceTab != second || first.ActivePaneID != agent.ID || first.ZoomedPaneID != 0 {
+		t.Fatalf("closing a hidden terminal should only change its own layout, got %v", err)
+	}
+	target := fmt.Sprintf("%%%d", agent.ID)
+	if _, err := mgr.muxSplit(daemon.MuxSplitRequest{Target: target, Kind: "files"}); err != nil {
+		t.Fatal(err)
+	}
+	if ws.WorkspaceTab != second || len(second.Layout.LeafIDs()) != 1 || len(first.Layout.LeafIDs()) != 2 {
+		t.Fatal("mux split should affect the targeted tab")
+	}
+	if list := mgr.muxList(daemon.MuxListRequest{}); list.TotalPanes != 3 {
+		t.Fatalf("mux should list panes on every tab, got %d", list.TotalPanes)
+	}
+	if _, err := mgr.muxFocus(daemon.MuxTargetRequest{Target: target}); err != nil || ws.WorkspaceTab != first {
+		t.Fatalf("mux focus should reveal the target tab, got %v", err)
+	}
+	if err := mgr.CloseWorkspaceTab(ws.ID, first.ID); err != nil || ws.WorkspaceTab != second || len(ws.Panes) != 1 {
+		t.Fatalf("closing a tab should remove only its panes, got %v", err)
+	}
+	if err := mgr.CloseWorkspaceTab(ws.ID, second.ID); err == nil {
+		t.Fatal("expected the last tab in the task to stay open")
 	}
 }
 

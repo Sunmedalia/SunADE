@@ -174,10 +174,7 @@ func (a *App) handleGlobalKey(name string) bool {
 		a.openQuickOpenModal()
 		return true
 	case "ctrl+b":
-		a.sidebarOpen = !a.sidebarOpen
-		if !a.sidebarOpen && a.focus == FocusSidebar {
-			a.SyncFocusWithActivePane()
-		}
+		a.toggleSidebar()
 		return true
 	case "alt+a":
 		a.mgr.FocusKind(core.PaneAgent)
@@ -223,7 +220,7 @@ func (a *App) handleGlobalKey(name string) bool {
 		a.openSplitPickerModal(core.SplitVertical)
 		return true
 	case "alt+h", "alt+left":
-		if !a.mgr.Navigate(core.DirLeft) && a.sidebarOpen {
+		if !a.mgr.Navigate(core.DirLeft) && a.sidebarRect.W > 0 {
 			a.focus = FocusSidebar
 		} else {
 			a.SyncFocusWithActivePane()
@@ -391,9 +388,13 @@ func (a *App) handleMouse(e *tcell.EventMouse) {
 		return
 	}
 
-	if a.modal != nil {
-		if pressed && !a.modal.rect.Contains(x, y) {
-			a.modal = nil
+	if m := a.modal; m != nil {
+		if pressed {
+			if !m.rect.Contains(x, y) {
+				a.modal = nil
+			} else if m.mouseSelect && m.itemRect.Contains(x, y) {
+				a.activateModalItem(m.firstItem + y - m.itemRect.Y)
+			}
 		}
 		return
 	}
@@ -433,8 +434,8 @@ func (a *App) handleMouse(e *tcell.EventMouse) {
 	// 3. Click inside a pane focuses it
 	ws := a.mgr.ActiveWorkspace()
 	if ws != nil {
-		for _, p := range ws.Panes {
-			if p.Rect.Contains(x, y) {
+		for _, id := range ws.Layout.LeafIDs() {
+			if p := ws.Panes[id]; p != nil && p.Rect.Contains(x, y) {
 				a.mgr.FocusPane(p.ID)
 				a.SyncFocusWithActivePane()
 				return
@@ -448,8 +449,9 @@ func (a *App) handleMouseScroll(x, y, delta int) {
 	if ws == nil {
 		return
 	}
-	for _, p := range ws.Panes {
-		if !p.Rect.Contains(x, y) {
+	for _, id := range ws.Layout.LeafIDs() {
+		p := ws.Panes[id]
+		if p == nil || !p.Rect.Contains(x, y) {
 			continue
 		}
 		switch p.Kind {

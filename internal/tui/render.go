@@ -63,7 +63,7 @@ func (a *App) drawPill(x, y int, label string, st tcell.Style) int {
 	return w
 }
 
-func (a *App) drawPaneFrame(r core.Rect, title, badge string, badgeSt tcell.Style, focused bool) core.Rect {
+func (a *App) drawPaneFrame(r core.Rect, title, badge string, badgeSt tcell.Style, focused bool, controlsW int) core.Rect {
 	if r.W < 4 || r.H < 3 {
 		return r
 	}
@@ -98,64 +98,72 @@ func (a *App) drawPaneFrame(r core.Rect, title, badge string, badgeSt tcell.Styl
 	}
 
 	// Embedded header title & status badge
-	avail := r.W - 4
-	if avail > 2 && title != "" {
-		badgeW := 0
+	titleX := r.X + 2
+	headerEnd := r.X + r.W - 1 - controlsW
+	if avail := headerEnd - titleX - 2; avail > 0 && title != "" {
 		if badge != "" {
-			badgeW = displayWidth(badge) + 2
+			badgeW := displayWidth(badge) + 2
+			if displayWidth(title)+badgeW+1 <= avail {
+				a.put(headerEnd-badgeW, r.Y, badgeW, " "+badge+" ", badgeSt)
+				avail -= badgeW + 1
+			}
 		}
-		titleAvail := max(2, avail-badgeW)
-		tLabel := " " + fitLabel(title, titleAvail) + " "
 		tSt := a.styles.Muted
 		if focused {
 			tSt = a.styles.Base.Bold(true)
 		}
-		a.put(r.X+2, r.Y, min(r.W-3, displayWidth(tLabel)), tLabel, tSt)
-		if badge != "" && badgeW < avail {
-			bx := r.X + r.W - 2 - displayWidth(badge) - 1
-			if bx > r.X+2+displayWidth(tLabel) {
-				a.put(bx, r.Y, displayWidth(badge)+2, " "+badge+" ", badgeSt)
-			}
-		}
+		a.put(titleX, r.Y, avail+2, " "+fitLabel(title, avail)+" ", tSt)
 	}
 
 	return core.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}
 }
 
-// drawPaneFrameWithClose renders a pane frame and, when closable, puts a crisp
-// clickable [×] close button at the top-right border edge.
-func (a *App) drawPaneFrameWithClose(r core.Rect, title, badge string, badgeSt tcell.Style, focused bool, closable bool, paneID int) core.Rect {
-	if !closable || r.W < 14 {
-		return a.drawPaneFrame(r, title, badge, badgeSt, focused)
+// drawWorkbenchPaneFrame adds the split and close controls to a pane header.
+func (a *App) drawWorkbenchPaneFrame(r core.Rect, title, badge string, badgeSt tcell.Style, focused, closable bool, paneID int) core.Rect {
+	const controlW = 3
+	showClose := closable && r.W >= 14 && r.H >= 3
+	controlsW := 0
+	if showClose {
+		controlsW += controlW
 	}
-	// Reserve 4 cells on the right for " × " before the right corner.
-	inner := a.drawPaneFrame(r, title, "", badgeSt, focused)
-	xGlyph := "×"
+	showSplit := r.W-controlsW >= 14 && r.H >= 3
+	if showSplit {
+		controlsW += 2 * controlW
+	}
+	inner := a.drawPaneFrame(r, title, badge, badgeSt, focused, controlsW)
+	rightGlyph, downGlyph, closeGlyph := "◫", "⊟", "×"
 	if a.ascii {
-		xGlyph = "x"
+		rightGlyph, downGlyph, closeGlyph = "|", "-", "x"
 	}
-	closeLbl := " " + xGlyph + " "
-	cw := displayWidth(closeLbl)
-	cx := r.X + r.W - 1 - cw
-	if cx > r.X+4 {
-		a.put(cx, r.Y, cw, closeLbl, a.styles.Muted.Bold(true))
-		pid := paneID
-		a.registerClick(core.Rect{X: cx, Y: r.Y, W: cw, H: 1}, func() {
-			if err := a.mgr.ClosePane(pid); err != nil {
+
+	x := r.X + r.W - 1 - controlsW
+	if showSplit {
+		for _, split := range []struct {
+			glyph string
+			axis  core.SplitAxis
+		}{
+			{rightGlyph, core.SplitHorizontal},
+			{downGlyph, core.SplitVertical},
+		} {
+			a.put(x, r.Y, controlW, " "+split.glyph+" ", a.styles.Accent.Bold(true))
+			a.registerClick(core.Rect{X: x, Y: r.Y, W: controlW, H: 1}, func() {
+				if a.mgr.FocusPane(paneID) {
+					a.SyncFocusWithActivePane()
+					a.openSplitPickerModal(split.axis)
+				}
+			})
+			x += controlW
+		}
+	}
+	if showClose {
+		a.put(x, r.Y, controlW, " "+closeGlyph+" ", a.styles.Muted.Bold(true))
+		a.registerClick(core.Rect{X: x, Y: r.Y, W: controlW, H: 1}, func() {
+			if err := a.mgr.ClosePane(paneID); err != nil {
 				a.Toast(err.Error())
 			} else {
 				a.SyncFocusWithActivePane()
 			}
 		})
-		// Draw status badge cleanly to the left of [×]
-		if badge != "" {
-			bw := displayWidth(badge) + 2
-			bx := cx - bw
-			titleEnd := r.X + 4 + displayWidth(title)
-			if bx > titleEnd {
-				a.put(bx, r.Y, bw, " "+badge+" ", badgeSt)
-			}
-		}
 	}
 	return inner
 }

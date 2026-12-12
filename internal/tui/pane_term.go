@@ -38,7 +38,7 @@ func (a *App) drawTerminalPane(ws *core.Workspace, p *core.Pane, r core.Rect, fo
 	}
 
 	closable := ws != nil && len(ws.Layout.LeafIDs()) > 1
-	inner := a.drawPaneFrameWithClose(r, title, badge, badgeSt, focused, closable, p.ID)
+	inner := a.drawWorkbenchPaneFrame(r, title, badge, badgeSt, focused, closable, p.ID)
 	if inner.W < 2 || inner.H < 2 {
 		return
 	}

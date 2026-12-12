@@ -78,15 +78,14 @@ func (a *App) drawFilesPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 			title = "# " + snap.RelPath
 		}
 	}
-	badge := "read-only"
-	badgeSt := a.styles.Muted
+	badge, badgeSt := "", a.styles.Muted
 	if lo, hi, ok := v.selectedRange(); ok {
 		badge = fmt.Sprintf("L%d-L%d · Enter→@Agent", lo+1, hi+1)
 		badgeSt = a.styles.Accent.Bold(true)
 	}
 
 	closable := len(ws.Layout.LeafIDs()) > 1
-	inner := a.drawPaneFrameWithClose(r, title, badge, badgeSt, focused, closable, p.ID)
+	inner := a.drawWorkbenchPaneFrame(r, title, badge, badgeSt, focused, closable, p.ID)
 	if inner.W < 6 || inner.H < 2 {
 		return
 	}

@@ -79,10 +79,11 @@ type App struct {
 	clip    clipboard.Clipboard
 
 	// Layout & focus state
-	focus       FocusTarget
-	sidebarOpen bool
-	sidebarIdx  int
-	prefix      string // "ctrl+space" when tmux-style fallback prefix is armed
+	focus         FocusTarget
+	sidebarOpen   bool
+	sidebarManual bool
+	sidebarIdx    int
+	prefix        string // "ctrl+space" when tmux-style fallback prefix is armed
 
 	// Per-pane / per-workspace lightweight view state
 	agentViews map[int]*agentPaneView
@@ -492,29 +493,34 @@ func (a *App) Draw() {
 		return
 	}
 
-	// Layout regions: 1-row TopBar, 1-row BottomBar, optional Left Sidebar, Main Canvas.
+	// Reserve the first two rows for the task header and tab strip.
+	const bodyY = 2
 	a.topBarRect = core.Rect{X: 0, Y: 0, W: w, H: 1}
 	a.bottomBarRect = core.Rect{X: 0, Y: h - 1, W: w, H: 1}
-	bodyH := h - 2
+	bodyH := h - bodyY - 1
 
 	sideW := 0
-	if a.sidebarOpen && w >= 88 {
-		sideW = min(24, w/4)
+	if a.sidebarOpen && (w >= 88 || a.sidebarManual) {
+		sideW = min(24, max(8, w/4))
 	}
 	if sideW > 0 {
-		a.sidebarRect = core.Rect{X: 0, Y: 1, W: sideW, H: bodyH}
-		a.canvasRect = core.Rect{X: sideW + 1, Y: 1, W: w - sideW - 1, H: bodyH}
+		a.sidebarRect = core.Rect{X: 0, Y: bodyY, W: sideW, H: bodyH}
+		a.canvasRect = core.Rect{X: sideW + 1, Y: bodyY, W: w - sideW - 1, H: bodyH}
 	} else {
 		a.sidebarRect = core.Rect{}
-		a.canvasRect = core.Rect{X: 0, Y: 1, W: w, H: bodyH}
+		a.canvasRect = core.Rect{X: 0, Y: bodyY, W: w, H: bodyH}
+		if a.focus == FocusSidebar {
+			a.SyncFocusWithActivePane()
+		}
 	}
 
 	a.drawTopBar()
+	a.drawWorkspaceTabs(core.Rect{X: 0, Y: 1, W: w, H: 1})
 	if sideW > 0 {
 		a.drawSidebar()
 		// Crisp vertical divider between sidebar and canvas
 		g := a.glyphs()
-		for y := 1; y < h-1; y++ {
+		for y := bodyY; y < h-1; y++ {
 			a.put(sideW, y, 1, g.v, a.styles.Border)
 		}
 	}
@@ -582,13 +588,16 @@ func (a *App) drawCanvas() {
 		}
 	}
 
-	// Draw each visible pane
-	for id, r := range rects {
-		p := ws.Panes[id]
+	// Refresh mouse hitboxes for all panes, including those hidden by zoom.
+	for id, p := range ws.Panes {
 		if p == nil {
 			continue
 		}
+		r, visible := rects[id]
 		p.Rect = r
+		if !visible {
+			continue
+		}
 		focused := ws.ActivePaneID == id && a.focus != FocusSidebar && a.modal == nil
 		switch p.Kind {
 		case core.PaneAgent:
