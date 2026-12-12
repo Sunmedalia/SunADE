@@ -62,34 +62,7 @@ func (h *LocalHostEnv) PathGuard() acp.PathGuard {
 	}
 }
 
-func (h *LocalHostEnv) ReadWorkspaceText(ctx context.Context, absPath string) (string, bool, error) {
-	resolved, err := h.PathGuard().ResolveRead(ctx, h.Root, absPath)
-	if err != nil {
-		return "", false, err
-	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return "", false, err
-	}
-	if info.Size() > acp.MaxReadFileBytes {
-		return "", false, acp.ErrFileTooLarge
-	}
-	data, err := os.ReadFile(resolved)
-	if err != nil {
-		return "", false, err
-	}
-	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
-		return "", false, acp.ErrInvalidTextContent
-	}
-	textStr, _, _ := editor.DecodeText(data)
-	return textStr, false, nil
-}
-
-func (h *LocalHostEnv) WriteWorkspaceText(ctx context.Context, absPath, content, agentName string) (WriteOutcome, error) {
-	return h.WriteWorkspaceTextChecked(ctx, absPath, content, agentName, WriteCondition{})
-}
-
-func (h *LocalHostEnv) WriteWorkspaceTextChecked(ctx context.Context, absPath, content, _ string, cond WriteCondition) (WriteOutcome, error) {
+func (h *LocalHostEnv) WriteWorkspaceText(ctx context.Context, absPath, content, _ string, cond WriteCondition) (WriteOutcome, error) {
 	if h.ReadOnlyMode {
 		return WriteOutcome{}, errors.New("workspace is read-only")
 	}
@@ -112,20 +85,9 @@ func (h *LocalHostEnv) WriteWorkspaceTextChecked(ctx context.Context, absPath, c
 	if err != nil {
 		return WriteOutcome{}, err
 	}
-	if cond.MustNotExist && exists {
-		return WriteOutcome{}, fmt.Errorf("%w: %s", ErrFileExists, absPath)
-	}
 	if cond.RequireOldState {
-		if exists != cond.ExpectedOldExist {
+		if exists != cond.ExpectedOldExist || (exists && cond.HasExpectedHash && st.Hash != cond.ExpectedOldHash) {
 			return WriteOutcome{}, fmt.Errorf("%w: %s", ErrWriteConflict, absPath)
-		}
-		if exists {
-			if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
-				return WriteOutcome{}, fmt.Errorf("%w: %s", acp.ErrInvalidTextContent, absPath)
-			}
-			if cond.HasExpectedHash && st.Hash != cond.ExpectedOldHash {
-				return WriteOutcome{}, fmt.Errorf("%w: %s", ErrWriteConflict, absPath)
-			}
 		}
 	}
 	if exists {
@@ -136,11 +98,9 @@ func (h *LocalHostEnv) WriteWorkspaceTextChecked(ctx context.Context, absPath, c
 		}
 	}
 	normalized := strings.ReplaceAll(content, "\r\n", "\n")
-	if _, err := h.backend.FileStore().SaveData(resolved, EncodeTextLike(normalized, oldBOM, oldCRLF), diskState.Hash, oldExists, false); err != nil {
+	saved, err := h.backend.FileStore().SaveData(resolved, EncodeTextLike(normalized, oldBOM, oldCRLF), diskState.Hash, oldExists, false)
+	if err != nil {
 		if errors.Is(err, editor.ErrConflict) {
-			if cond.MustNotExist {
-				return WriteOutcome{}, fmt.Errorf("%w: %s", ErrFileExists, absPath)
-			}
 			return WriteOutcome{}, fmt.Errorf("%w: %s", ErrWriteConflict, absPath)
 		}
 		return WriteOutcome{}, err
@@ -154,21 +114,10 @@ func (h *LocalHostEnv) WriteWorkspaceTextChecked(ctx context.Context, absPath, c
 		OldText:   oldText,
 		OldExists: oldExists,
 		NewText:   normalized,
+		NewHash:   saved.Hash,
 		Added:     diffRes.Added,
 		Removed:   diffRes.Removed,
 	}, nil
-}
-
-func (h *LocalHostEnv) ActiveDiagnostics(_ context.Context, _ string) ([]DiagnosticItem, error) {
-	return nil, nil
-}
-
-func (h *LocalHostEnv) WaitDiagnosticsAfterEdit(_ context.Context, _ string, _ time.Duration) ([]DiagnosticItem, error) {
-	return nil, nil
-}
-
-func (h *LocalHostEnv) QueryLSP(_ context.Context, _ LSPQuery) (LSPQueryResult, error) {
-	return LSPQueryResult{}, errors.New("LSP is unavailable in headless mode")
 }
 
 func (h *LocalHostEnv) RequestPermission(ctx context.Context, req acp.RequestPermissionParams) (acp.RequestPermissionResult, error) {

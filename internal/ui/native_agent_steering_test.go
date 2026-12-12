@@ -43,8 +43,8 @@ func (p *uiGatedProvider) Stream(ctx context.Context, _ llm.StreamRequest, onEve
 		case <-ctx.Done():
 			return llm.Usage{}, "", ctx.Err()
 		}
-		onEvent(llm.StreamEvent{Kind: llm.EventToolCallStart, ToolCallID: "r1", ToolName: "read_file"})
-		onEvent(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "r1", ToolName: "read_file", Args: json.RawMessage(`{"path":"x.txt"}`)})
+		onEvent(llm.StreamEvent{Kind: llm.EventToolCallStart, ToolCallID: "r1", ToolName: "Read"})
+		onEvent(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "r1", ToolName: "Read", Args: json.RawMessage(`{"file_path":"x.txt"}`)})
 		return llm.Usage{}, "tool_use", nil
 	}
 	onEvent(llm.StreamEvent{Kind: llm.EventTextDelta, Text: "Adjusted course."})

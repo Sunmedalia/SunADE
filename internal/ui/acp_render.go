@@ -98,43 +98,25 @@ func summarizeToolArgs(toolName string, raw json.RawMessage) string {
 		return ""
 	}
 	switch toolName {
-	case "read_file", "write_file", "edit_file":
-		p := pickStr("path", "file_path")
-		if sl, ok := obj["start_line"]; ok {
-			if el, ok2 := obj["end_line"]; ok2 {
-				return fmt.Sprintf("%s:%v-%v", p, sl, el)
-			}
-			return fmt.Sprintf("%s:%v", p, sl)
+	case "Read", "Write", "Edit":
+		p := pickStr("file_path")
+		if off, ok := obj["offset"]; ok {
+			return fmt.Sprintf("%s:%v", p, off)
 		}
 		return p
-	case "search_files":
-		q := pickStr("pattern", "query")
+	case "Grep", "Glob":
+		q := pickStr("pattern")
 		if dir := pickStr("path", "glob"); dir != "" {
 			return fmt.Sprintf("%q in %s", q, dir)
 		}
 		if q != "" {
 			return fmt.Sprintf("%q", q)
 		}
-	case "run_command":
-		cmd := pickStr("command", "cmd")
-		if cmd != "" {
+	case "Bash":
+		if cmd := pickStr("command"); cmd != "" {
 			line, _, _ := strings.Cut(cmd, "\n")
 			return "$ " + line
 		}
-	case "code_intel":
-		act := pickStr("action")
-		target := pickStr("path", "query")
-		if act != "" && target != "" {
-			return act + " " + target
-		}
-		return act
-	case "git_inspect":
-		act := pickStr("action")
-		ref := pickStr("path", "ref")
-		if act != "" && ref != "" {
-			return act + " " + ref
-		}
-		return act
 	case "load_skill":
 		return pickStr("name")
 	case "mcp_read_resource":

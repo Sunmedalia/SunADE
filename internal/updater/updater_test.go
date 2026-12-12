@@ -250,7 +250,7 @@ func TestCheckLatestAndApplyDirect(t *testing.T) {
 				switch r.URL.String() {
 				case DefaultRepoURL + "/releases/latest/download/SHA256SUMS":
 					return makeResponse(r, http.StatusOK, []byte(sumsBody), nil), nil
-				case "https://raw.githubusercontent.com/Sunmedalia/Dodo/v0.5.6/docs/releases/v0.5.6.md":
+				case "https://raw.githubusercontent.com/Sunmedalia/dodo/v0.5.6/docs/releases/v0.5.6.md":
 					return makeResponse(r, http.StatusOK, []byte(notesBody), nil), nil
 				case DefaultRepoURL + "/releases/download/v0.5.6/" + archiveName:
 					return makeResponse(r, http.StatusOK, archive, nil), nil
@@ -446,7 +446,7 @@ func TestSignedManifestAllowsProxyFallbackAndRejectsTamperedSignature(t *testing
 						return makeResponse(r, http.StatusOK, []byte(badSig), nil), nil
 					}
 					return makeResponse(r, http.StatusOK, []byte(sigBody), nil), nil
-				case "https://raw.githubusercontent.com/Sunmedalia/Dodo/v0.5.6/docs/releases/v0.5.6.md":
+				case "https://raw.githubusercontent.com/Sunmedalia/dodo/v0.5.6/docs/releases/v0.5.6.md":
 					return makeResponse(r, http.StatusOK, []byte("signed fallback notes"), nil), nil
 				case DefaultRepoURL + "/releases/download/v0.5.6/" + archiveName:
 					return makeResponse(r, http.StatusOK, archive, nil), nil
@@ -661,11 +661,11 @@ func TestExplicitGHProxyAndRedirectSecurity(t *testing.T) {
 	}{
 		{"https://release-assets.githubusercontent.com/assets/SHA256SUMS?sig=1", true},
 		{"https://objects.githubusercontent.com/github-production-release-asset/SHA256SUMS", true},
-		{GHProxyPrefix + "https://github.com/Sunmedalia/Dodo/releases/download/v0.5.6/SHA256SUMS", true},
+		{GHProxyPrefix + "https://github.com/Sunmedalia/dodo/releases/download/v0.5.6/SHA256SUMS", true},
 		{"https://evil.example/SHA256SUMS", false},
 		{"https://gh-proxy.com/https://evil.example/SHA256SUMS", false},
-		{"http://gh-proxy.com/https://github.com/Sunmedalia/Dodo/releases/download/v0.5.6/SHA256SUMS", false},
-		{"https://gh-proxy.com.evil.example/https://github.com/Sunmedalia/Dodo/releases/download/v0.5.6/SHA256SUMS", false},
+		{"http://gh-proxy.com/https://github.com/Sunmedalia/dodo/releases/download/v0.5.6/SHA256SUMS", false},
+		{"https://gh-proxy.com.evil.example/https://github.com/Sunmedalia/dodo/releases/download/v0.5.6/SHA256SUMS", false},
 	}
 
 	sumsBody := []byte(fmt.Sprintf("%s  dodo_0.5.6_linux_amd64.tar.gz\n", strings.Repeat("c", 64)))

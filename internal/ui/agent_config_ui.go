@@ -1691,10 +1691,6 @@ func harnessSettingMeta(a *App, key string) harnessMeta {
 		return harnessMeta{"Compaction Threshold", fmt.Sprintf("%.0f%%", na.EffectiveCompactionThreshold()*100), "80%", "nativeAgent.compactionThreshold",
 			"Effective input-budget utilization ratio (0.40–0.95) at which automatic 2-stage compaction triggers.",
 			"Original conversation nodes remain safely preserved in the JSONL session tree."}
-	case "h:autoLSP":
-		return harnessMeta{"Auto LSP Verification", onOff(na.EffectiveAutoLSPVerify()), "On", "nativeAgent.autoLSPVerify",
-			"Automatically waits for active LSP diagnostics after edit_file and injects newly introduced errors directly back into the tool result.",
-			"Strongly recommended for Go, TypeScript, Python, and Rust repositories."}
 	case "h:repoMap":
 		return harnessMeta{"Tree-sitter Repo Map", onOff(na.EffectiveEnableRepoMap()), "On", "nativeAgent.enableRepoMap",
 			"Includes a token-budgeted symbol skeleton of the repository in the prompt-cached project context section.",
@@ -1859,15 +1855,6 @@ func (a *App) buildHarnessSettingsItems() []item {
 					}
 					a.openAgentConfigModal(agentTabHarness, "h:compact")
 				})
-			},
-		},
-		{
-			Label: "Auto LSP Verification", Detail: onOff(na.EffectiveAutoLSPVerify()), Path: "h:autoLSP",
-			Action: func() {
-				next := !a.cfg.NativeAgent.EffectiveAutoLSPVerify()
-				a.cfg.NativeAgent.AutoLSPVerify = &next
-				a.persistNativeAgentConfig()
-				a.openAgentConfigModal(agentTabHarness, "h:autoLSP")
 			},
 		},
 		{

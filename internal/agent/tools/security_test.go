@@ -15,7 +15,7 @@ import (
 	"dodo/internal/config"
 )
 
-func TestSearchFilesWithholdsSensitiveFiles(t *testing.T) {
+func TestGrepWithholdsSensitiveFiles(t *testing.T) {
 	root := t.TempDir()
 	_ = os.WriteFile(filepath.Join(root, "credentials.json"), []byte(`{"k":"SECRET_PK"}`+"\n"), 0644)
 	_ = os.WriteFile(filepath.Join(root, "server.pem"), []byte("SECRET_PEM\n"), 0644)
@@ -23,7 +23,7 @@ func TestSearchFilesWithholdsSensitiveFiles(t *testing.T) {
 	host := agent.NewLocalHostEnv(root, false, false)
 	for _, policy := range []string{"block", "confirm", ""} {
 		ec := &ExecContext{Host: host, SensitiveFilePolicy: policy}
-		out := SearchFilesTool{}.Execute(context.Background(), ec, json.RawMessage(`{"query":"SECRET"}`))
+		out := GrepTool{}.Execute(context.Background(), ec, json.RawMessage(`{"pattern":"SECRET","output_mode":"content"}`))
 		if strings.Contains(out.Text, "SECRET_PK") || strings.Contains(out.Text, "SECRET_PEM") {
 			t.Fatalf("policy %q leaked sensitive content: %s", policy, out.Text)
 		}
@@ -32,21 +32,21 @@ func TestSearchFilesWithholdsSensitiveFiles(t *testing.T) {
 		}
 	}
 	ec := &ExecContext{Host: host, SensitiveFilePolicy: "allow"}
-	out := SearchFilesTool{}.Execute(context.Background(), ec, json.RawMessage(`{"query":"SECRET"}`))
+	out := GrepTool{}.Execute(context.Background(), ec, json.RawMessage(`{"pattern":"SECRET","output_mode":"content"}`))
 	if !strings.Contains(out.Text, "SECRET_PK") {
 		t.Fatalf("allow policy should return sensitive hits: %s", out.Text)
 	}
 }
 
-func TestRunCommandRefusedOnReadOnlyHost(t *testing.T) {
+func TestBashRefusedOnReadOnlyHost(t *testing.T) {
 	ec := &ExecContext{Host: agent.NewLocalHostEnv(t.TempDir(), true, true)}
-	out := RunCommandTool{}.Execute(context.Background(), ec, json.RawMessage(`{"command":"echo hi"}`))
+	out := BashTool{}.Execute(context.Background(), ec, json.RawMessage(`{"command":"echo hi"}`))
 	if !out.IsError || !strings.Contains(out.Text, "read-only") {
 		t.Fatalf("expected read-only refusal, got %+v", out)
 	}
 }
 
-func TestReadFileCanPageScratchSpillButNotOtherOutsidePaths(t *testing.T) {
+func TestReadCanPageScratchSpillButNotOtherOutsidePaths(t *testing.T) {
 	root := t.TempDir()
 	scratch := t.TempDir()
 	long := strings.Repeat("line of output\n", 5000)
@@ -55,19 +55,19 @@ func TestReadFileCanPageScratchSpillButNotOtherOutsidePaths(t *testing.T) {
 		t.Fatal("expected spill file")
 	}
 	ec := &ExecContext{Host: agent.NewLocalHostEnv(root, false, false), ScratchDir: scratch}
-	raw, _ := json.Marshal(map[string]any{"path": spill, "start_line": 10, "limit": 5})
-	out := ReadFileTool{}.Execute(context.Background(), ec, raw)
+	raw, _ := json.Marshal(map[string]any{"file_path": spill, "offset": 10, "limit": 5})
+	out := ReadTool{}.Execute(context.Background(), ec, raw)
 	if out.IsError || !strings.Contains(out.Text, "line of output") {
 		t.Fatalf("expected spill to be readable, got %+v", out)
 	}
 	outside := filepath.Join(t.TempDir(), "x.txt")
 	_ = os.WriteFile(outside, []byte("nope"), 0644)
-	raw, _ = json.Marshal(map[string]any{"path": outside})
-	if out := (ReadFileTool{}).Execute(context.Background(), ec, raw); !out.IsError {
+	raw, _ = json.Marshal(map[string]any{"file_path": outside})
+	if out := (ReadTool{}).Execute(context.Background(), ec, raw); !out.IsError {
 		t.Fatalf("paths outside workspace and scratch must stay denied: %+v", out)
 	}
-	raw, _ = json.Marshal(map[string]any{"path": filepath.Join(scratch, "..", filepath.Base(outside))})
-	if out := (ReadFileTool{}).Execute(context.Background(), ec, raw); !out.IsError {
+	raw, _ = json.Marshal(map[string]any{"file_path": filepath.Join(scratch, "..", filepath.Base(outside))})
+	if out := (ReadTool{}).Execute(context.Background(), ec, raw); !out.IsError {
 		t.Fatalf("scratch traversal must be denied: %+v", out)
 	}
 }

@@ -830,13 +830,6 @@ func (a *App) cycleNativeAgentReasoningEffort() {
 	a.configureNativeAgent()
 }
 
-func (a *App) toggleNativeAgentAutoLSP() {
-	next := !a.cfg.NativeAgent.EffectiveAutoLSPVerify()
-	a.cfg.NativeAgent.AutoLSPVerify = &next
-	a.persistNativeAgentConfig()
-	a.configureNativeAgent()
-}
-
 func (a *App) toggleNativeAgentRepoMap() {
 	next := !a.cfg.NativeAgent.EffectiveEnableRepoMap()
 	a.cfg.NativeAgent.EnableRepoMap = &next

@@ -1,59 +1,26 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"dodo/internal/acp"
+	"dodo/internal/editor"
 	"dodo/internal/workspace"
 )
 
-var (
-	// ErrFileExists is returned by conditional create_only writes when the target already exists.
-	ErrFileExists = errors.New("file already exists")
-	// ErrWriteConflict is returned when a target file changed on disk between read and conditional write.
-	ErrWriteConflict = errors.New("file changed on disk since read")
-)
+// ErrWriteConflict is returned when a target file changed on disk between read and conditional write.
+var ErrWriteConflict = errors.New("file changed on disk since read")
 
-// WriteCondition enforces pre-write disk invariants during conditional file writes.
+// WriteCondition is an optional compare-and-swap guard for WriteWorkspaceText.
 type WriteCondition struct {
-	MustNotExist     bool     // fail with ErrFileExists if the target already exists
 	RequireOldState  bool     // fail with ErrWriteConflict if disk existence or bytes changed since read
 	ExpectedOldExist bool     // whether target existed on disk at read time
 	ExpectedOldHash  [32]byte // expected SHA-256 of existing disk bytes when HasExpectedHash is true
 	HasExpectedHash  bool
-}
-
-// ConditionalWriteHost is an optional HostEnv extension supporting atomic
-// pre-write checks (create_only / append CAS verification).
-type ConditionalWriteHost interface {
-	WriteWorkspaceTextChecked(ctx context.Context, absPath, content, agentName string, cond WriteCondition) (WriteOutcome, error)
-}
-
-// DiagnosticItem represents one normalized IDE/LSP diagnostic reported to the agent.
-type DiagnosticItem struct {
-	Path     string `json:"path"`
-	Line     int    `json:"line"`     // 1-based
-	Col      int    `json:"col"`      // 1-based
-	Severity string `json:"severity"` // "error" | "warning" | "info" | "hint"
-	Source   string `json:"source,omitempty"`
-	Message  string `json:"message"`
-}
-
-// LSPQuery requests an IDE-native language intelligence lookup from the host.
-type LSPQuery struct {
-	Action string // "definition" | "references" | "hover" | "workspace_symbols"
-	Path   string // absolute path (for file-scoped queries)
-	Line   int    // 1-based line
-	Col    int    // 1-based column
-	Query  string // symbol query for workspace_symbols
-}
-
-// LSPQueryResult holds formatted locations or hover markdown returned by HostEnv.
-type LSPQueryResult struct {
-	Summary   string
-	Locations []acp.ToolCallLocation
 }
 
 // WriteOutcome reports the before/after state of an agent-initiated file write.
@@ -62,6 +29,7 @@ type WriteOutcome struct {
 	OldText   string
 	OldExists bool
 	NewText   string
+	NewHash   [32]byte // SHA-256 of the bytes now on disk
 	Added     int
 	Removed   int
 }
@@ -84,9 +52,36 @@ type CommandResult struct {
 	Duration  time.Duration
 }
 
+// DiskText is a decoded (LF-normalized, BOM-stripped) text file read straight
+// from the workspace backend, plus the SHA-256 of its raw on-disk bytes.
+type DiskText struct {
+	Text   string
+	Hash   [32]byte
+	Exists bool
+}
+
+// ReadDiskText reads absPath (already PathGuard-resolved) from host.Backend().
+// A missing file returns Exists=false with a nil error; binary or oversized
+// files return acp.ErrInvalidTextContent / acp.ErrFileTooLarge.
+func ReadDiskText(host HostEnv, absPath string) (DiskText, error) {
+	_, data, exists, st, err := host.Backend().FileStore().OpenData(absPath)
+	if err != nil || !exists {
+		return DiskText{}, err
+	}
+	if len(data) > acp.MaxReadFileBytes {
+		return DiskText{}, acp.ErrFileTooLarge
+	}
+	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+		return DiskText{}, acp.ErrInvalidTextContent
+	}
+	text, _, _ := editor.DecodeText(data)
+	return DiskText{Text: text, Hash: st.Hash, Exists: true}, nil
+}
+
 // HostEnv decouples internal/agent from internal/ui so the exact same harness
-// runs inside Dodo TUI, over Remote-SSH, in headless CLI, ACP server mode,
-// and deterministic eval tests.
+// runs inside the TUI, over Remote-SSH, in headless CLI, ACP server mode, and
+// deterministic eval tests. Tools read files straight from Backend(); writes go
+// through the host so it can keep Review / self-write bookkeeping in sync.
 type HostEnv interface {
 	WorkspaceRoot() string
 	IsRemote() bool
@@ -95,12 +90,9 @@ type HostEnv interface {
 	Backend() workspace.Backend
 	PathGuard() acp.PathGuard
 
-	ReadWorkspaceText(ctx context.Context, absPath string) (content string, dirty bool, err error)
-	WriteWorkspaceText(ctx context.Context, absPath string, content string, agentName string) (WriteOutcome, error)
-
-	ActiveDiagnostics(ctx context.Context, absPath string) ([]DiagnosticItem, error)
-	WaitDiagnosticsAfterEdit(ctx context.Context, absPath string, wait time.Duration) ([]DiagnosticItem, error)
-	QueryLSP(ctx context.Context, req LSPQuery) (LSPQueryResult, error)
+	// WriteWorkspaceText writes LF text to absPath (re-applying the existing
+	// file's BOM/CRLF). cond is an optional compare-and-swap guard.
+	WriteWorkspaceText(ctx context.Context, absPath, content, agentName string, cond WriteCondition) (WriteOutcome, error)
 
 	RequestPermission(ctx context.Context, req acp.RequestPermissionParams) (acp.RequestPermissionResult, error)
 	RunHostCommand(ctx context.Context, req CommandRequest, onOutput func(chunk []byte)) (CommandResult, error)

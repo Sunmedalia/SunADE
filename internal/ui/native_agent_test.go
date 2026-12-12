@@ -12,7 +12,6 @@ import (
 
 	"dodo/internal/acp"
 	"dodo/internal/agent/llm"
-	"dodo/internal/agent/tools"
 	"dodo/internal/config"
 	"dodo/internal/review"
 )
@@ -101,10 +100,9 @@ func TestNativeAgentUnifiedPanelEditReviewAndRewind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	anchor4 := "4:" + tools.LineHash("\treturn \"old\"")
 	editArgs, _ := json.Marshal(map[string]any{
-		"path":  "hello.go",
-		"edits": []tools.HashlineOp{{Op: "replace", StartAnchor: anchor4, NewText: "\treturn \"new\""}},
+		"file_path":  "hello.go",
+		"old_string": "\treturn \"old\"", "new_string": "\treturn \"new\"",
 	})
 	mockProv := &uiMockProvider{
 		steps: []struct {
@@ -115,7 +113,7 @@ func TestNativeAgentUnifiedPanelEditReviewAndRewind(t *testing.T) {
 		}{
 			{
 				think: "Updating Hello() return value",
-				calls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "e1", ToolName: "edit_file", Input: editArgs}},
+				calls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "r-e1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"hello.go"}`)}, {Type: "tool_use", ToolCallID: "e1", ToolName: "Edit", Input: editArgs}},
 				usage: llm.Usage{InputTokens: 200, CacheReadTokens: 800, OutputTokens: 30, EstimatedCostNano: 5000000},
 			},
 			{

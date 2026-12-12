@@ -743,7 +743,7 @@ func (a *App) showAppReleaseNotes(tag, notes string) {
 	lines := strings.Split(strings.ReplaceAll(notes, "\r\n", "\n"), "\n")
 	a.setModal(&modal{
 		Title:    "Release Notes · " + tag,
-		Subtitle: "github.com/Sunmedalia/Dodo",
+		Subtitle: "github.com/Sunmedalia/dodo",
 		Body:     lines,
 		Hint:     "↑/↓ scroll · ←/→ pan · Esc back",
 		Cancel:   a.showAppUpdateModal,

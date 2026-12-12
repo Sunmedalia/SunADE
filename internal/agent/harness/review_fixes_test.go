@@ -98,7 +98,7 @@ func TestReviewCostBudgetIncludesSubagentSpend(t *testing.T) {
 		if i == 0 {
 			return "", []llm.ContentPart{toolCall("sa", "spawn_subagent", `{"role":"explore","prompt":"look around"}`)}
 		}
-		return "", []llm.ContentPart{toolCall(fmt.Sprint("r", i), "read_file", `{"path":"nope.txt"}`)}
+		return "", []llm.ContentPart{toolCall(fmt.Sprint("r", i), "Read", `{"file_path":"nope.txt"}`)}
 	}}
 	subProv := &funcProvider{
 		fn:    func(int, llm.StreamRequest) (string, []llm.ContentPart) { return "Report: nothing found.", nil },
@@ -214,8 +214,8 @@ func TestReviewCommandFailureSignatureUsesDiagnostics(t *testing.T) {
 	// Progress: each round edits a different file and a different test fails.
 	d := &DoomLoopDetector{}
 	for i := 0; i < 8; i++ {
-		d.ObserveCall("edit_file", args(t, map[string]any{"path": fmt.Sprintf("f%d.go", i)}), false, true, false, "")
-		if n, h := d.ObserveCall("run_command", testArgs, false, false, true, cmdOut(fmt.Sprintf("TestCase%d", i), 100+i)); n != "" || h {
+		d.ObserveCall("Edit", args(t, map[string]any{"path": fmt.Sprintf("f%d.go", i)}), false, true, false, "")
+		if n, h := d.ObserveCall("Bash", testArgs, false, false, true, cmdOut(fmt.Sprintf("TestCase%d", i), 100+i)); n != "" || h {
 			t.Fatalf("round %d: progressing test fixes flagged as repeated failure: %q", i, n)
 		}
 	}
@@ -224,8 +224,8 @@ func TestReviewCommandFailureSignatureUsesDiagnostics(t *testing.T) {
 	d2 := &DoomLoopDetector{}
 	var halted bool
 	for i := 1; i <= 5; i++ {
-		d2.ObserveCall("edit_file", args(t, map[string]any{"path": "a.go", "try": i}), false, true, false, "")
-		_, h := d2.ObserveCall("run_command", testArgs, false, false, true, cmdOut("TestSame", 100+i*7))
+		d2.ObserveCall("Edit", args(t, map[string]any{"path": "a.go", "try": i}), false, true, false, "")
+		_, h := d2.ObserveCall("Bash", testArgs, false, false, true, cmdOut("TestSame", 100+i*7))
 		halted = h
 	}
 	if !halted {
@@ -233,13 +233,13 @@ func TestReviewCommandFailureSignatureUsesDiagnostics(t *testing.T) {
 	}
 
 	// Exit status is part of the signature.
-	if failureSignature("run_command", testArgs, "Command: x\nExit code: 1 (elapsed: 1ms)\n\nOutput:\nboom") ==
-		failureSignature("run_command", testArgs, "Command: x\nExit code: 2 (elapsed: 1ms)\n\nOutput:\nboom") {
+	if failureSignature("Bash", testArgs, "Command: x\nExit code: 1 (elapsed: 1ms)\n\nOutput:\nboom") ==
+		failureSignature("Bash", testArgs, "Command: x\nExit code: 2 (elapsed: 1ms)\n\nOutput:\nboom") {
 		t.Fatalf("exit status should distinguish failures")
 	}
 	// Random temp-dir suffixes are normalized.
-	if failureSignature("run_command", testArgs, "open /tmp/go-build1234567890/x: denied") !=
-		failureSignature("run_command", testArgs, "open /tmp/go-build9876543210/x: denied") {
+	if failureSignature("Bash", testArgs, "open /tmp/go-build1234567890/x: denied") !=
+		failureSignature("Bash", testArgs, "open /tmp/go-build9876543210/x: denied") {
 		t.Fatalf("temp dir suffixes should be normalized")
 	}
 }
@@ -262,7 +262,7 @@ func TestReviewSubagentStopsImmediatelyWhenSharedCostBudgetExhausted(t *testing.
 			if len(req.Tools) == 0 {
 				return "unexpected wrap-up", nil
 			}
-			return "", []llm.ContentPart{toolCall(fmt.Sprint("r", i), "read_file", fmt.Sprintf(`{"path":"f%d.go"}`, i))}
+			return "", []llm.ContentPart{toolCall(fmt.Sprint("r", i), "Read", fmt.Sprintf(`{"file_path":"f%d.go"}`, i))}
 		},
 		usage: func(int) llm.Usage { return llm.Usage{EstimatedCostNano: 1_000_000_000} },
 	}

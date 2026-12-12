@@ -125,6 +125,7 @@ type Session struct {
 	sessionDir          string
 	checkpointDir       string
 	scratchDir          string
+	reads               *tools.ReadTracker // files Read this session (Edit/Write precondition)
 	ownsScratch         bool
 	configDir           string
 	homeDir             string
@@ -231,6 +232,7 @@ func NewSession(opts Options) (*Session, error) {
 		sessionDir:          opts.SessionDir,
 		checkpointDir:       opts.CheckpointDir,
 		scratchDir:          scratch,
+		reads:               tools.NewReadTracker(),
 		ownsScratch:         ownsScratch,
 		configDir:           opts.ConfigDir,
 		homeDir:             opts.HomeDir,
@@ -656,7 +658,6 @@ func (s *Session) UpdateRuntimeConfig(naCfg config.NativeAgentConfig, provCfg co
 	s.cfg.CompactionThreshold = cloned.CompactionThreshold
 	s.cfg.MaxStepsPerTurn = cloned.MaxStepsPerTurn
 	s.cfg.MaxCostUSDPerTurn = cloned.MaxCostUSDPerTurn
-	s.cfg.AutoLSPVerify = cloned.AutoLSPVerify
 	s.cfg.EnableRepoMap = cloned.EnableRepoMap
 	s.cfg.SandboxCommands = cloned.SandboxCommands
 	s.cfg.SensitiveFilePolicy = cloned.SensitiveFilePolicy
@@ -871,8 +872,6 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	doom := &DoomLoopDetector{}
 	var (
 		editedAnyFile     bool
-		ranVerification   bool
-		verifyNudged      bool
 		stopReason        = acp.StopReasonEndTurn
 		overflowRetried   bool
 		streamRetries     int
@@ -895,7 +894,6 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 			s.emit(Event{Kind: EventUserMessageInjected, TurnID: turnID, SystemKind: kind, Text: in.Text, Labels: in.Labels})
 		}
 		doom.Reset()
-		verifyNudged = false
 		return nil
 	}
 
@@ -1213,23 +1211,6 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 			if s.hasSteering() {
 				continue
 			}
-			stepCapReached := maxSteps > 0 && step >= maxSteps
-			if config.IsWritableMode(mode) && editedAnyFile && !ranVerification && !verifyNudged && !stepCapReached && cfgSnap.EffectiveAutoLSPVerify() {
-				if errCount := s.countWorkspaceErrors(ctx); errCount > 0 {
-					verifyNudged = true
-					nudgeMsg := llm.Message{
-						Role: llm.RoleUser,
-						Parts: []llm.ContentPart{{
-							Type: "text",
-							Text: fmt.Sprintf("Harness verification notice: %d active LSP error(s) remain in the workspace after your edits. Call code_intel(action=\"diagnostics\") to inspect and fix them before concluding.", errCount),
-						}},
-					}
-					if _, err := store.Append(SessionNode{Kind: NodeMessage, Mode: mode, Message: &nudgeMsg}); err != nil {
-						return failTurn(fmt.Errorf("persist verification notice: %w", err))
-					}
-					continue
-				}
-			}
 			// The turn would end here: deliver queued input atomically or close the
 			// queue so later Steer/FollowUp calls are rejected (never lost).
 			switch kind, msgs := s.takeQueuedOrClose(); kind {
@@ -1251,12 +1232,9 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 		}
 
 		// Execute tool calls: parallel for pure read-only batches, strictly serial for mutations.
-		results, doomHalt, doomNotice, stepEdited, stepVerified := s.executeToolBatch(ctx, turnID, mode, cfgSnap, pendingCalls, argErrs, doom)
+		results, doomHalt, doomNotice, stepEdited := s.executeToolBatch(ctx, turnID, mode, cfgSnap, pendingCalls, argErrs, doom)
 		if stepEdited {
 			editedAnyFile = true
-		}
-		if stepVerified {
-			ranVerification = true
 		}
 
 		toolMsg := llm.Message{Role: llm.RoleTool, Parts: results}
@@ -1304,7 +1282,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	return stopReason, nil
 }
 
-func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfgSnap config.NativeAgentConfig, calls []llm.ContentPart, argErrs []string, doom *DoomLoopDetector) (parts []llm.ContentPart, doomHalt bool, doomNotice string, edited bool, verified bool) {
+func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfgSnap config.NativeAgentConfig, calls []llm.ContentPart, argErrs []string, doom *DoomLoopDetector) (parts []llm.ContentPart, doomHalt bool, doomNotice string, edited bool) {
 	outputs := make([]tools.ToolOutput, len(calls))
 	durations := make([]time.Duration, len(calls))
 	skipped := make([]bool, len(calls))
@@ -1366,11 +1344,11 @@ func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfg
 			Mode:                     mode,
 			AgentName:                s.agentName,
 			ScratchDir:               s.scratchDir,
+			Reads:                    s.reads,
 			SensitiveFilePolicy:      sensPolicy,
 			RequireCommandPermission: reqPerm,
 			BypassPermissions:        bypass,
 			SandboxCommands:          cfgSnap.SandboxCommands,
-			AutoLSPVerify:            cfgSnap.EffectiveAutoLSPVerify(),
 			AllowSubagent:            true,
 			OnStreamTail: func(tail string) {
 				s.emit(Event{
@@ -1389,9 +1367,6 @@ func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfg
 				s.emit(Event{Kind: EventPlanUpdate, TurnID: turnID, Plan: entries})
 			},
 			RecordBeforeWrite: s.recordBeforeWrite,
-			BuildRepoMap: func(c context.Context, focus []string, maxTok int) (string, error) {
-				return BuildRepoMap(c, s.host, focus, maxTok)
-			},
 			SpawnSubagent: func(c context.Context, req tools.SubagentRequest) (string, error) {
 				return s.runSubagentWithConfig(c, mode, cfgSnap, req)
 			},
@@ -1466,9 +1441,6 @@ func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfg
 		if len(out.Diffs) > 0 && !out.IsError {
 			edited = true
 		}
-		if !skipped[i] && (call.ToolName == "run_command" || call.ToolName == "code_intel") {
-			verified = true
-		}
 
 		if !skipped[i] {
 			t, ok := s.registry.Get(call.ToolName)
@@ -1510,12 +1482,12 @@ func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfg
 			IsError:    out.IsError,
 		})
 	}
-	return parts, doomHalt, doomNotice, edited, verified
+	return parts, doomHalt, doomNotice, edited
 }
 
 // isParallelSafeToolCall reports whether call can safely execute concurrently
 // with adjacent read-only calls in the same LLM turn. In addition to tools
-// declaring ReadOnly()==true, low-risk read-only run_command invocations (which
+// declaring ReadOnly()==true, low-risk read-only Bash invocations (which
 // never mutate files or trigger interactive permission prompts) are eligible.
 func isParallelSafeToolCall(reg *tools.Registry, call llm.ContentPart, argErr string) bool {
 	if argErr != "" {
@@ -1528,7 +1500,7 @@ func isParallelSafeToolCall(reg *tools.Registry, call llm.ContentPart, argErr st
 	if t.ReadOnly() {
 		return true
 	}
-	if call.ToolName == "run_command" {
+	if call.ToolName == "Bash" {
 		var in struct {
 			Command string `json:"command"`
 		}
@@ -2241,20 +2213,6 @@ func (s *Session) ensureRepoMap(ctx context.Context) string {
 	}
 	s.mu.Unlock()
 	return rm
-}
-
-func (s *Session) countWorkspaceErrors(ctx context.Context) int {
-	diags, err := s.host.ActiveDiagnostics(ctx, "")
-	if err != nil {
-		return 0
-	}
-	n := 0
-	for _, d := range diags {
-		if d.Severity == "error" {
-			n++
-		}
-	}
-	return n
 }
 
 func (s *Session) recordUsage(delta llm.Usage, promptTokens int) {

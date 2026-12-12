@@ -22,10 +22,10 @@ func TestDoomTrackAFailurePersistsAcrossUnrelatedSuccess(t *testing.T) {
 	var nudges, halts int
 	for i := 1; i <= 5; i++ {
 		// A successful, distinct edit in between must not clear the test failure history.
-		if n, h := d.ObserveCall("edit_file", args(t, map[string]any{"path": "a.go", "new": fmt.Sprint(i)}), false, true, false, ""); n != "" || h {
+		if n, h := d.ObserveCall("Edit", args(t, map[string]any{"path": "a.go", "new": fmt.Sprint(i)}), false, true, false, ""); n != "" || h {
 			t.Fatalf("edit %d unexpectedly flagged: %q %v", i, n, h)
 		}
-		n, h := d.ObserveCall("run_command", testArgs, false, false, true, fmt.Sprintf("--- FAIL: TestMul (0.0%ds)\nexpected 6 got 5", i))
+		n, h := d.ObserveCall("Bash", testArgs, false, false, true, fmt.Sprintf("--- FAIL: TestMul (0.0%ds)\nexpected 6 got 5", i))
 		if n != "" {
 			nudges++
 		}
@@ -46,11 +46,11 @@ func TestDoomTrackAFailurePersistsAcrossUnrelatedSuccess(t *testing.T) {
 	// Success on the same tool+target clears its failure history.
 	d2 := &DoomLoopDetector{}
 	for i := 0; i < 2; i++ {
-		d2.ObserveCall("run_command", testArgs, false, false, true, "FAIL")
+		d2.ObserveCall("Bash", testArgs, false, false, true, "FAIL")
 	}
-	d2.ObserveCall("run_command", testArgs, false, false, false, "ok")
+	d2.ObserveCall("Bash", testArgs, false, false, false, "ok")
 	for i := 0; i < 2; i++ {
-		if n, h := d2.ObserveCall("run_command", testArgs, false, false, true, "FAIL"); n != "" || h {
+		if n, h := d2.ObserveCall("Bash", testArgs, false, false, true, "FAIL"); n != "" || h {
 			t.Fatalf("failure history should reset after same-target success: %q %v", n, h)
 		}
 	}
@@ -61,7 +61,7 @@ func TestDoomTrackBReadOnlySpinAndMutationEpochReset(t *testing.T) {
 	d := &DoomLoopDetector{}
 	var gotNudge, gotHalt bool
 	for i := 1; i <= 5; i++ {
-		n, h := d.ObserveCall("read_file", read, true, false, false, "")
+		n, h := d.ObserveCall("Read", read, true, false, false, "")
 		if i < 3 && n != "" {
 			t.Fatalf("premature nudge at call %d", i)
 		}
@@ -80,18 +80,18 @@ func TestDoomTrackBReadOnlySpinAndMutationEpochReset(t *testing.T) {
 	d2 := &DoomLoopDetector{}
 	for round := 0; round < 6; round++ {
 		for i := 0; i < 2; i++ {
-			if n, h := d2.ObserveCall("read_file", read, true, false, false, ""); n != "" || h {
+			if n, h := d2.ObserveCall("Read", read, true, false, false, ""); n != "" || h {
 				t.Fatalf("round %d: read after edit flagged: %q", round, n)
 			}
 		}
-		d2.ObserveCall("edit_file", args(t, map[string]any{"path": "a.go", "n": round}), false, true, false, "")
+		d2.ObserveCall("Edit", args(t, map[string]any{"path": "a.go", "n": round}), false, true, false, "")
 	}
 
 	// Key order / whitespace differences are the same call.
 	d3 := &DoomLoopDetector{}
-	d3.ObserveCall("search_files", json.RawMessage(`{"query":"x","path":"."}`), true, false, false, "")
-	d3.ObserveCall("search_files", json.RawMessage(`{ "path": ".", "query": "x" }`), true, false, false, "")
-	if n, _ := d3.ObserveCall("search_files", json.RawMessage(`{"path":".","query":"x"}`), true, false, false, ""); n == "" {
+	d3.ObserveCall("Grep", json.RawMessage(`{"query":"x","path":"."}`), true, false, false, "")
+	d3.ObserveCall("Grep", json.RawMessage(`{ "path": ".", "query": "x" }`), true, false, false, "")
+	if n, _ := d3.ObserveCall("Grep", json.RawMessage(`{"path":".","query":"x"}`), true, false, false, ""); n == "" {
 		t.Fatalf("canonicalized identical calls should be detected")
 	}
 }
@@ -106,11 +106,11 @@ func TestDoomTrackCExactCycleAndNoFalsePositiveForTDD(t *testing.T) {
 	for rep := 1; rep <= 5 && haltAt == 0; rep++ {
 		for _, c := range []json.RawMessage{e1, test, e2, test} {
 			call++
-			name := "run_command"
+			name := "Bash"
 			if strings.Contains(string(c), "old_string") {
-				name = "edit_file"
+				name = "Edit"
 			}
-			n, h := d.ObserveCall(name, c, false, name == "edit_file", false, "")
+			n, h := d.ObserveCall(name, c, false, name == "Edit", false, "")
 			if n != "" && nudgeAt == 0 && !h {
 				nudgeAt = call
 			}
@@ -127,10 +127,10 @@ func TestDoomTrackCExactCycleAndNoFalsePositiveForTDD(t *testing.T) {
 	// Normal TDD: distinct edits between test runs never form an exact cycle.
 	d2 := &DoomLoopDetector{}
 	for i := 0; i < 15; i++ {
-		if n, h := d2.ObserveCall("edit_file", args(t, map[string]any{"path": "a.go", "try": i}), false, true, false, ""); n != "" || h {
+		if n, h := d2.ObserveCall("Edit", args(t, map[string]any{"path": "a.go", "try": i}), false, true, false, ""); n != "" || h {
 			t.Fatalf("TDD edit %d flagged: %q", i, n)
 		}
-		if n, h := d2.ObserveCall("run_command", test, false, false, false, ""); n != "" || h {
+		if n, h := d2.ObserveCall("Bash", test, false, false, false, ""); n != "" || h {
 			t.Fatalf("TDD test %d flagged: %q", i, n)
 		}
 	}
@@ -140,10 +140,10 @@ func TestDoomResetAndLegacyObserve(t *testing.T) {
 	d := &DoomLoopDetector{}
 	a := args(t, map[string]any{"path": "missing.go"})
 	for i := 0; i < 4; i++ {
-		d.Observe("read_file", a, true, "no such file")
+		d.Observe("Read", a, true, "no such file")
 	}
 	d.Reset()
-	if n, h := d.Observe("read_file", a, true, "no such file"); n != "" || h {
+	if n, h := d.Observe("Read", a, true, "no such file"); n != "" || h {
 		t.Fatalf("Reset should clear state, got %q %v", n, h)
 	}
 }

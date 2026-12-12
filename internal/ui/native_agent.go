@@ -153,65 +153,7 @@ func scrubbedSecretEnv(extra []string) []string {
 	return out
 }
 
-func (h *uiAgentHost) ReadWorkspaceText(ctx context.Context, absPath string) (string, bool, error) {
-	resolved, err := h.PathGuard().ResolveRead(ctx, h.root, absPath)
-	if err != nil {
-		return "", false, err
-	}
-	type memSnap struct {
-		found   bool
-		dirty   bool
-		content string
-	}
-	ch := make(chan memSnap, 1)
-	h.app.post(func() {
-		for _, d := range h.app.docs {
-			if d != nil && d.Buffer != nil && sameCanonicalPath(d.Path, resolved) {
-				ch <- memSnap{found: true, dirty: d.Dirty(), content: d.Buffer.String()}
-				return
-			}
-		}
-		ch <- memSnap{}
-	})
-	select {
-	case snap := <-ch:
-		if snap.found {
-			if len(snap.content) > acp.MaxReadFileBytes {
-				return "", snap.dirty, acp.ErrFileTooLarge
-			}
-			return snap.content, snap.dirty, nil
-		}
-	case <-ctx.Done():
-		return "", false, ctx.Err()
-	case <-time.After(2 * time.Second):
-	}
-
-	ws := h.ws
-	if info, serr := ws.Stat(ctx, resolved); serr == nil && info.Size > acp.MaxReadFileBytes {
-		return "", false, acp.ErrFileTooLarge
-	}
-	_, data, exists, _, err := ws.FileStore().OpenData(resolved)
-	if err != nil {
-		return "", false, err
-	}
-	if !exists {
-		return "", false, os.ErrNotExist
-	}
-	if len(data) > acp.MaxReadFileBytes {
-		return "", false, acp.ErrFileTooLarge
-	}
-	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
-		return "", false, acp.ErrInvalidTextContent
-	}
-	decoded, _, _ := editor.DecodeText(data)
-	return decoded, false, nil
-}
-
-func (h *uiAgentHost) WriteWorkspaceText(ctx context.Context, absPath, content, agentName string) (agent.WriteOutcome, error) {
-	return h.WriteWorkspaceTextChecked(ctx, absPath, content, agentName, agent.WriteCondition{})
-}
-
-func (h *uiAgentHost) WriteWorkspaceTextChecked(ctx context.Context, absPath, content, agentName string, cond agent.WriteCondition) (agent.WriteOutcome, error) {
+func (h *uiAgentHost) WriteWorkspaceText(ctx context.Context, absPath, content, agentName string, cond agent.WriteCondition) (agent.WriteOutcome, error) {
 	if h.ReadOnly() {
 		return agent.WriteOutcome{}, errors.New("workspace is read-only")
 	}
@@ -221,27 +163,6 @@ func (h *uiAgentHost) WriteWorkspaceTextChecked(ctx context.Context, absPath, co
 	resolved, err := h.PathGuard().ResolveWrite(ctx, h.root, absPath)
 	if err != nil {
 		return agent.WriteOutcome{}, err
-	}
-	if cond.MustNotExist {
-		openCh := make(chan bool, 1)
-		h.app.post(func() {
-			for _, d := range h.app.docs {
-				if d != nil && d.Buffer != nil && sameCanonicalPath(d.Path, resolved) {
-					openCh <- true
-					return
-				}
-			}
-			openCh <- false
-		})
-		select {
-		case hasOpen := <-openCh:
-			if hasOpen {
-				return agent.WriteOutcome{}, fmt.Errorf("%w: %s", agent.ErrFileExists, absPath)
-			}
-		case <-ctx.Done():
-			return agent.WriteOutcome{}, ctx.Err()
-		case <-time.After(2 * time.Second):
-		}
 	}
 	ws := h.ws
 	parentDir := filepath.Dir(resolved)
@@ -265,9 +186,6 @@ func (h *uiAgentHost) WriteWorkspaceTextChecked(ctx context.Context, absPath, co
 	_, data, exists, st, err := ws.FileStore().OpenData(resolved)
 	if err != nil {
 		return agent.WriteOutcome{}, err
-	}
-	if cond.MustNotExist && exists {
-		return agent.WriteOutcome{}, fmt.Errorf("%w: %s", agent.ErrFileExists, absPath)
 	}
 	if cond.RequireOldState {
 		if exists != cond.ExpectedOldExist {
@@ -301,9 +219,6 @@ func (h *uiAgentHost) WriteWorkspaceTextChecked(ctx context.Context, absPath, co
 	savedState, err := ws.FileStore().SaveData(resolved, writtenBytes, diskState.Hash, diskExists, false)
 	if err != nil {
 		if errors.Is(err, editor.ErrConflict) {
-			if cond.MustNotExist {
-				return agent.WriteOutcome{}, fmt.Errorf("%w: %s", agent.ErrFileExists, absPath)
-			}
 			return agent.WriteOutcome{}, fmt.Errorf("%w: %s", agent.ErrWriteConflict, absPath)
 		}
 		return agent.WriteOutcome{}, err
@@ -347,306 +262,10 @@ func (h *uiAgentHost) WriteWorkspaceTextChecked(ctx context.Context, absPath, co
 		OldText:   diskBase,
 		OldExists: diskExists,
 		NewText:   decodedText,
+		NewHash:   savedState.Hash,
 		Added:     diffRes.Added,
 		Removed:   diffRes.Removed,
 	}, nil
-}
-
-func (h *uiAgentHost) ActiveDiagnostics(ctx context.Context, absPath string) ([]agent.DiagnosticItem, error) {
-	ch := make(chan []agent.DiagnosticItem, 1)
-	h.app.post(func() {
-		var out []agent.DiagnosticItem
-		targetURI := ""
-		if strings.TrimSpace(absPath) != "" {
-			targetURI = lsp.URI(absPath)
-		}
-		for uri, bundle := range h.app.diagnostics {
-			if targetURI != "" && uri != targetURI {
-				continue
-			}
-			p := lsp.Path(uri)
-			if p == "" {
-				p = uri
-			}
-			for _, d := range bundle.Diagnostics {
-				out = append(out, agent.DiagnosticItem{
-					Path:     p,
-					Line:     d.Range.Start.Line + 1,
-					Col:      d.Range.Start.Character + 1,
-					Severity: lspSeverityLabel(d.Severity),
-					Source:   d.Source,
-					Message:  strings.TrimSpace(d.Message),
-				})
-			}
-		}
-		ch <- out
-	})
-	select {
-	case res := <-ch:
-		return res, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(2 * time.Second):
-		return nil, nil
-	}
-}
-
-func diagnosticsFingerprint(diags []lsp.Diagnostic) string {
-	if len(diags) == 0 {
-		return ""
-	}
-	var sb strings.Builder
-	for _, d := range diags {
-		fmt.Fprintf(&sb, "%d:%d:%d:%s\n", d.Range.Start.Line, d.Range.Start.Character, d.Severity, strings.TrimSpace(d.Message))
-	}
-	return sb.String()
-}
-
-func (h *uiAgentHost) WaitDiagnosticsAfterEdit(ctx context.Context, absPath string, wait time.Duration) ([]agent.DiagnosticItem, error) {
-	if wait <= 0 {
-		wait = 400 * time.Millisecond
-	}
-	// Check whether an active LSP client actually covers this file's language;
-	// skip waiting completely (0ms) for markdown/JSON/config or unattached files.
-	type lspProbe struct {
-		covered bool
-		fp      string
-	}
-	targetURI := ""
-	if strings.TrimSpace(absPath) != "" {
-		targetURI = lsp.URI(absPath)
-	}
-	probeCh := make(chan lspProbe, 1)
-	h.app.post(func() {
-		covered := false
-		if absPath != "" {
-			for _, rl := range h.app.resolveLanguages(absPath) {
-				if h.app.clients[rl.ServerKey] != nil {
-					covered = true
-					break
-				}
-			}
-		} else {
-			covered = len(h.app.clients) > 0
-		}
-		fp := ""
-		if covered && targetURI != "" {
-			if bundle, ok := h.app.diagnostics[targetURI]; ok {
-				fp = diagnosticsFingerprint(bundle.Diagnostics)
-			}
-		}
-		probeCh <- lspProbe{covered: covered, fp: fp}
-	})
-	var initProbe lspProbe
-	select {
-	case initProbe = <-probeCh:
-		if !initProbe.covered {
-			return nil, nil
-		}
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(500 * time.Millisecond):
-		return nil, nil
-	}
-
-	// Reactive short polling: return early as soon as diagnostics for absPath update,
-	// rather than blindly sleeping the full wait duration on every single edit.
-	deadline := time.Now().Add(wait)
-	pollInterval := 40 * time.Millisecond
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
-	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-ticker.C:
-		}
-		if targetURI == "" {
-			continue
-		}
-		curCh := make(chan string, 1)
-		h.app.post(func() {
-			if bundle, ok := h.app.diagnostics[targetURI]; ok {
-				curCh <- diagnosticsFingerprint(bundle.Diagnostics)
-				return
-			}
-			curCh <- ""
-		})
-		select {
-		case curFP := <-curCh:
-			if curFP != initProbe.fp {
-				return h.ActiveDiagnostics(ctx, absPath)
-			}
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-	return h.ActiveDiagnostics(ctx, absPath)
-}
-
-func (h *uiAgentHost) QueryLSP(ctx context.Context, req agent.LSPQuery) (agent.LSPQueryResult, error) {
-	type clientPick struct {
-		client *lsp.Client
-	}
-	pickCh := make(chan clientPick, 1)
-	h.app.post(func() {
-		var chosen *lsp.Client
-		if req.Path != "" {
-			for _, rl := range h.app.resolveLanguages(req.Path) {
-				if c := h.app.clients[rl.ServerKey]; c != nil {
-					chosen = c
-					break
-				}
-			}
-		}
-		if chosen == nil {
-			for _, c := range h.app.clients {
-				if c != nil {
-					chosen = c
-					break
-				}
-			}
-		}
-		pickCh <- clientPick{client: chosen}
-	})
-	var cl *lsp.Client
-	select {
-	case p := <-pickCh:
-		cl = p.client
-	case <-ctx.Done():
-		return agent.LSPQueryResult{}, ctx.Err()
-	case <-time.After(2 * time.Second):
-		return agent.LSPQueryResult{}, errors.New("timed out resolving active LSP client")
-	}
-	if cl == nil {
-		return agent.LSPQueryResult{}, errors.New("no active LSP server running for this file (open a file of this language first or use search_files/code_intel outline)")
-	}
-
-	callCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-
-	type rpcResp struct {
-		raw json.RawMessage
-		err error
-	}
-	done := make(chan rpcResp, 1)
-
-	var method string
-	var params any
-	switch req.Action {
-	case "definition":
-		method = "textDocument/definition"
-		params = map[string]any{
-			"textDocument": map[string]string{"uri": lsp.URI(req.Path)},
-			"position":     lsp.Position{Line: max(0, req.Line-1), Character: max(0, req.Col-1)},
-		}
-	case "references":
-		method = "textDocument/references"
-		params = map[string]any{
-			"textDocument": map[string]string{"uri": lsp.URI(req.Path)},
-			"position":     lsp.Position{Line: max(0, req.Line-1), Character: max(0, req.Col-1)},
-			"context":      map[string]bool{"includeDeclaration": true},
-		}
-	case "hover":
-		method = "textDocument/hover"
-		params = map[string]any{
-			"textDocument": map[string]string{"uri": lsp.URI(req.Path)},
-			"position":     lsp.Position{Line: max(0, req.Line-1), Character: max(0, req.Col-1)},
-		}
-	case "workspace_symbols":
-		method = "workspace/symbol"
-		params = map[string]any{"query": req.Query}
-	default:
-		return agent.LSPQueryResult{}, fmt.Errorf("unsupported LSP query %q", req.Action)
-	}
-
-	cl.Request(callCtx, method, params, func(raw json.RawMessage, err error) {
-		done <- rpcResp{raw: raw, err: err}
-	})
-
-	var resp rpcResp
-	select {
-	case resp = <-done:
-	case <-callCtx.Done():
-		return agent.LSPQueryResult{}, callCtx.Err()
-	}
-	if resp.err != nil {
-		return agent.LSPQueryResult{}, resp.err
-	}
-
-	switch req.Action {
-	case "definition", "references":
-		locs, err := lsp.ParseLocations(resp.raw)
-		if err != nil {
-			return agent.LSPQueryResult{}, err
-		}
-		if len(locs) == 0 {
-			return agent.LSPQueryResult{Summary: fmt.Sprintf("No %s found.", req.Action)}, nil
-		}
-		var sb strings.Builder
-		var acpLocs []acp.ToolCallLocation
-		fmt.Fprintf(&sb, "LSP %s (%d result(s)):\n", req.Action, len(locs))
-		limit := min(len(locs), 40)
-		for i := 0; i < limit; i++ {
-			l := locs[i]
-			uri := l.TargetURI
-			r := l.TargetSelectionRange
-			if uri == "" {
-				uri = l.URI
-				r = l.Range
-			}
-			p := lsp.Path(uri)
-			if p == "" {
-				p = uri
-			}
-			ln := r.Start.Line + 1
-			fmt.Fprintf(&sb, "  - %s:%d:%d\n", h.relPath(p), ln, r.Start.Character+1)
-			if len(acpLocs) < 12 {
-				lnCopy := ln
-				acpLocs = append(acpLocs, acp.ToolCallLocation{Path: p, Line: &lnCopy})
-			}
-		}
-		return agent.LSPQueryResult{Summary: sb.String(), Locations: acpLocs}, nil
-
-	case "hover":
-		hov, err := lsp.ParseHover(resp.raw)
-		if err != nil {
-			return agent.LSPQueryResult{}, err
-		}
-		if strings.TrimSpace(hov.Markdown) == "" {
-			return agent.LSPQueryResult{Summary: "No hover documentation available at that position."}, nil
-		}
-		return agent.LSPQueryResult{Summary: hov.Markdown}, nil
-
-	case "workspace_symbols":
-		syms, err := lsp.ParseWorkspaceSymbols(resp.raw)
-		if err != nil {
-			return agent.LSPQueryResult{}, err
-		}
-		if len(syms) == 0 {
-			return agent.LSPQueryResult{Summary: fmt.Sprintf("No workspace symbols matched %q.", req.Query)}, nil
-		}
-		var sb strings.Builder
-		var acpLocs []acp.ToolCallLocation
-		fmt.Fprintf(&sb, "Workspace symbols matching %q (%d):\n", req.Query, len(syms))
-		limit := min(len(syms), 40)
-		for i := 0; i < limit; i++ {
-			s := syms[i]
-			p := lsp.Path(s.URI)
-			if p == "" {
-				p = s.URI
-			}
-			ln := s.Range.Start.Line + 1
-			fmt.Fprintf(&sb, "  - [%s] %s — %s:%d\n", lsp.SymbolKindName(s.Kind), s.Name, h.relPath(p), ln)
-			if len(acpLocs) < 12 {
-				lnCopy := ln
-				acpLocs = append(acpLocs, acp.ToolCallLocation{Path: p, Line: &lnCopy})
-			}
-		}
-		return agent.LSPQueryResult{Summary: sb.String(), Locations: acpLocs}, nil
-	}
-	return agent.LSPQueryResult{}, nil
 }
 
 func (h *uiAgentHost) RequestPermission(ctx context.Context, req acp.RequestPermissionParams) (acp.RequestPermissionResult, error) {
@@ -1337,13 +956,13 @@ func (a *App) replayNativeSessionTranscript(sess *harness.Session) {
 
 func inferToolKindFromName(name string) string {
 	switch name {
-	case "read_file", "list_files", "load_skill", "mcp_read_resource":
+	case "Read", "load_skill", "mcp_read_resource":
 		return "read"
-	case "search_files", "code_intel", "git_inspect":
+	case "Glob", "Grep":
 		return "search"
-	case "edit_file", "write_file":
+	case "Edit", "Write":
 		return "edit"
-	case "run_command":
+	case "Bash":
 		return "execute"
 	case "spawn_subagent", "update_plan":
 		return "think"

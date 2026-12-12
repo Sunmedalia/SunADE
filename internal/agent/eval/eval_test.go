@@ -12,7 +12,6 @@ import (
 
 	"dodo/internal/agent/harness"
 	"dodo/internal/agent/llm"
-	"dodo/internal/agent/tools"
 )
 
 type replayStep struct {
@@ -65,26 +64,25 @@ func (p *replayProvider) Stream(_ context.Context, _ llm.StreamRequest, onEvent 
 
 func TestDeterministicHarnessEvalSuite(t *testing.T) {
 	origGo := "package mathx\n\nfunc Mul(a, b int) int {\n\treturn a + b\n}\n"
-	anchor4 := "4:" + tools.LineHash("\treturn a + b")
 	editArgs, _ := json.Marshal(map[string]any{
-		"path":  "mathx.go",
-		"edits": []tools.HashlineOp{{Op: "replace", StartAnchor: anchor4, NewText: "\treturn a * b"}},
+		"file_path":  "mathx.go",
+		"old_string": "\treturn a + b", "new_string": "\treturn a * b",
 	})
 
 	scenarios := []Scenario{
 		{
-			Name:         "hashline-bugfix-and-checkpoint",
+			Name:         "edit-bugfix-and-checkpoint",
 			InitialFiles: map[string]string{"mathx.go": origGo},
 			Prompt:       "Fix Mul in mathx.go",
 			Provider: &replayProvider{
 				id: "eval-mock",
 				steps: []replayStep{
 					{
-						toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "1", ToolName: "read_file", Input: json.RawMessage(`{"path":"mathx.go"}`)}},
+						toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"mathx.go"}`)}},
 						usage:     llm.Usage{InputTokens: 200, CacheReadTokens: 800, OutputTokens: 25},
 					},
 					{
-						toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "2", ToolName: "edit_file", Input: editArgs}},
+						toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "2", ToolName: "Edit", Input: editArgs}},
 						usage:     llm.Usage{InputTokens: 150, CacheReadTokens: 1000, OutputTokens: 35},
 					},
 					{
@@ -116,7 +114,7 @@ func TestDeterministicHarnessEvalSuite(t *testing.T) {
 				id: "eval-mock",
 				steps: []replayStep{
 					{
-						toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "p1", ToolName: "write_file", Input: json.RawMessage(`{"path":"app.go","content":"mutated"}`)}},
+						toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "p1", ToolName: "Write", Input: json.RawMessage(`{"file_path":"app.go","content":"mutated"}`)}},
 						usage:     llm.Usage{InputTokens: 100, OutputTokens: 20},
 					},
 					{
@@ -154,7 +152,7 @@ func TestDeterministicHarnessEvalSuite(t *testing.T) {
 			SubagentProvider: &replayProvider{
 				id: "eval-fast",
 				steps: []replayStep{
-					{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "f1", ToolName: "search_files", Input: json.RawMessage(`{"query":"RunServer"}`)}}},
+					{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "f1", ToolName: "Grep", Input: json.RawMessage(`{"pattern":"RunServer"}`)}}},
 					{text: "Found RunServer at service.go:2"},
 				},
 			},
@@ -179,7 +177,7 @@ func TestDeterministicHarnessEvalSuite(t *testing.T) {
 			Provider: &replayProvider{
 				id: "eval-overflow",
 				steps: []replayStep{
-					{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "r1", ToolName: "read_file", Input: json.RawMessage(`{"path":"README.md"}`)}}},
+					{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "r1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"README.md"}`)}}},
 					{err: &llm.APIError{Provider: "eval-overflow", StatusCode: 400, Message: "maximum context length exceeded", Kind: llm.ErrContextOverflow}},
 					{text: "## 1. User Goal\nSummarize README.md"},
 					{text: "Demo repository summarized after automatic compaction."},

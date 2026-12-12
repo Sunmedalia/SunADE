@@ -215,7 +215,6 @@ type NativeAgentConfig struct {
 	MaxCostUSDPerTurn        float64                      `json:"maxCostUSDPerTurn,omitempty"`
 	AutoCompact              *bool                        `json:"autoCompact,omitempty"`
 	CompactionThreshold      float64                      `json:"compactionThreshold,omitempty"`
-	AutoLSPVerify            *bool                        `json:"autoLSPVerify,omitempty"`
 	EnableRepoMap            *bool                        `json:"enableRepoMap,omitempty"`
 	SandboxCommands          bool                         `json:"sandboxCommands,omitempty"`
 	SensitiveFilePolicy      string                       `json:"sensitiveFilePolicy,omitempty"` // "confirm" | "block" | "allow"
@@ -298,10 +297,6 @@ func (n NativeAgentConfig) EffectiveCompactionThreshold() float64 {
 		return 0.95
 	}
 	return n.CompactionThreshold
-}
-
-func (n NativeAgentConfig) EffectiveAutoLSPVerify() bool {
-	return n.AutoLSPVerify == nil || *n.AutoLSPVerify
 }
 
 func (n NativeAgentConfig) EffectiveEnableRepoMap() bool {
@@ -855,7 +850,6 @@ func CloneNativeAgentConfig(na NativeAgentConfig) NativeAgentConfig {
 	}
 	out.Enabled = cloneBool(na.Enabled)
 	out.AutoCompact = cloneBool(na.AutoCompact)
-	out.AutoLSPVerify = cloneBool(na.AutoLSPVerify)
 	out.EnableRepoMap = cloneBool(na.EnableRepoMap)
 	out.RequireCommandPermission = cloneBool(na.RequireCommandPermission)
 	out.UI.ShowToolArgs = cloneBool(na.UI.ShowToolArgs)

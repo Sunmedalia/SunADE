@@ -32,7 +32,7 @@ func TestNativeAgentConfigDefaultsAndMerge(t *testing.T) {
       }
     },
     "hooks": [
-      {"event": "PostEdit", "matchTool": "edit_file", "command": "gofmt", "args": ["-w"]}
+      {"event": "PostEdit", "matchTool": "Edit", "command": "gofmt", "args": ["-w"]}
     ],
     "mcpServers": {
       "docs": {"transport": "http", "url": "https://mcp.example.com/rpc"}

@@ -13,7 +13,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"dodo/internal/acp"
 	"dodo/internal/agent"
@@ -83,30 +82,6 @@ func (p *scriptedProvider) Stream(_ context.Context, req llm.StreamRequest, onEv
 	return st.usage, stop, nil
 }
 
-type lspFeedbackHost struct {
-	*agent.LocalHostEnv
-	mu        sync.Mutex
-	failUntil int
-	writes    int
-}
-
-func (h *lspFeedbackHost) WaitDiagnosticsAfterEdit(_ context.Context, absPath string, _ time.Duration) ([]agent.DiagnosticItem, error) {
-	h.mu.Lock()
-	h.writes++
-	n := h.writes
-	h.mu.Unlock()
-	if n <= h.failUntil {
-		return []agent.DiagnosticItem{{
-			Path:     absPath,
-			Line:     3,
-			Col:      9,
-			Severity: "error",
-			Message:  "undefined: brokenVar",
-		}}, nil
-	}
-	return nil, nil
-}
-
 func TestHarnessSelfCorrectionCheckpointRewindAndSessionTree(t *testing.T) {
 	root := t.TempDir()
 	fpath := filepath.Join(root, "calc.go")
@@ -125,17 +100,15 @@ func TestHarnessSelfCorrectionCheckpointRewindAndSessionTree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	host := &lspFeedbackHost{LocalHostEnv: agent.NewLocalHostEnv(root, false, true), failUntil: 1}
-	anchor4 := "4:" + tools.LineHash("\treturn a - b")
-	anchor4Broken := "4:" + tools.LineHash("\treturn brokenVar")
+	host := agent.NewLocalHostEnv(root, false, true)
 
 	edit1, _ := json.Marshal(map[string]any{
-		"path":  "calc.go",
-		"edits": []tools.HashlineOp{{Op: "replace", StartAnchor: anchor4, NewText: "\treturn brokenVar"}},
+		"file_path":  "calc.go",
+		"old_string": "\treturn a - b", "new_string": "\treturn brokenVar",
 	})
 	edit2, _ := json.Marshal(map[string]any{
-		"path":  "calc.go",
-		"edits": []tools.HashlineOp{{Op: "replace", StartAnchor: anchor4Broken, NewText: "\treturn a + b"}},
+		"file_path":  "calc.go",
+		"old_string": "\treturn brokenVar", "new_string": "\treturn a + b",
 	})
 
 	prov := &scriptedProvider{
@@ -144,20 +117,20 @@ func TestHarnessSelfCorrectionCheckpointRewindAndSessionTree(t *testing.T) {
 			{
 				think: "Reading calc.go first",
 				toolCalls: []llm.ContentPart{{
-					Type: "tool_use", ToolCallID: "c1", ToolName: "read_file", Input: json.RawMessage(`{"path":"calc.go"}`),
+					Type: "tool_use", ToolCallID: "c1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"calc.go"}`),
 				}},
 				usage: llm.Usage{InputTokens: 200, OutputTokens: 30},
 			},
 			{
 				toolCalls: []llm.ContentPart{{
-					Type: "tool_use", ToolCallID: "c2", ToolName: "edit_file", Input: edit1,
+					Type: "tool_use", ToolCallID: "c2", ToolName: "Edit", Input: edit1,
 				}},
 				usage: llm.Usage{InputTokens: 300, CacheReadTokens: 150, OutputTokens: 40},
 			},
 			{
-				// After seeing LSP error "undefined: brokenVar", model self-corrects!
+				// Model self-corrects its own broken edit (no re-Read needed).
 				toolCalls: []llm.ContentPart{{
-					Type: "tool_use", ToolCallID: "c3", ToolName: "edit_file", Input: edit2,
+					Type: "tool_use", ToolCallID: "c3", ToolName: "Edit", Input: edit2,
 				}},
 				usage: llm.Usage{InputTokens: 350, CacheReadTokens: 250, OutputTokens: 40},
 			},
@@ -203,19 +176,6 @@ func TestHarnessSelfCorrectionCheckpointRewindAndSessionTree(t *testing.T) {
 	if !strings.Contains(sys1, "Always run go test.") || !strings.Contains(sys1, "Profile hot loops carefully") || !strings.Contains(sys1, "calc.go") {
 		t.Fatalf("missing project memory/skill/repomap in system[1]:\n%s", sys1)
 	}
-	// Verify step 3 saw the LSP error from step 2.
-	foundDiag := false
-	for _, m := range prov.requests[2].Messages {
-		for _, p := range m.Parts {
-			if strings.Contains(p.Text, "undefined: brokenVar") {
-				foundDiag = true
-			}
-		}
-	}
-	if !foundDiag {
-		t.Fatalf("expected LSP error diagnostic injected into step 3 messages")
-	}
-
 	// Verify checkpoint exists and /rewind restores calc.go to original content!
 	cps := sess.Checkpoints()
 	if len(cps) != 1 {
@@ -287,7 +247,7 @@ func TestHarnessDoomLoopGuardrailHaltsRunawayRetries(t *testing.T) {
 	root := t.TempDir()
 	host := agent.NewLocalHostEnv(root, false, true)
 	badCall := llm.ContentPart{
-		Type: "tool_use", ToolCallID: "bad", ToolName: "read_file", Input: json.RawMessage(`{"path":"missing.go"}`),
+		Type: "tool_use", ToolCallID: "bad", ToolName: "Read", Input: json.RawMessage(`{"file_path":"missing.go"}`),
 	}
 	steps := make([]scriptedStep, 7)
 	for i := range steps {
@@ -331,7 +291,7 @@ func TestHarnessSubagentIsolationAndFastModelRouting(t *testing.T) {
 	subProv := &scriptedProvider{
 		id: "fast-sub",
 		steps: []scriptedStep{
-			{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "s1", ToolName: "read_file", Input: json.RawMessage(`{"path":"app.go"}`)}}},
+			{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "s1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"app.go"}`)}}},
 			{text: "Found Hello() in app.go:2"},
 		},
 	}
@@ -380,7 +340,7 @@ func TestHarnessSubagentIsolationAndFastModelRouting(t *testing.T) {
 	}
 	// Subagent must never receive edit_file or spawn_subagent tools.
 	for _, ts := range subProv.requests[0].Tools {
-		if ts.Name == "edit_file" || ts.Name == "write_file" || ts.Name == "spawn_subagent" {
+		if ts.Name == "Edit" || ts.Name == "Write" || ts.Name == "spawn_subagent" {
 			t.Fatalf("forbidden tool %q exposed to explore subagent", ts.Name)
 		}
 	}
@@ -432,19 +392,19 @@ func TestSubagentRegistryIsStrictWhitelist(t *testing.T) {
 		for _, spec := range sub.SpecsForMode("code", true) {
 			switch {
 			case strings.HasPrefix(spec.Name, "mcp__"),
-				spec.Name == "edit_file", spec.Name == "write_file",
+				spec.Name == "Edit", spec.Name == "Write",
 				spec.Name == "spawn_subagent", spec.Name == "update_plan",
 				spec.Name == "custom_mutator":
 				t.Fatalf("role %s: forbidden tool %q leaked into subagent registry", role, spec.Name)
-			case spec.Name == "run_command" && role != "verify":
+			case spec.Name == "Bash" && role != "verify":
 				t.Fatalf("role %s: run_command must only be available to verify", role)
 			}
 		}
-		_, hasCmd := sub.Get("run_command")
+		_, hasCmd := sub.Get("Bash")
 		if role == "verify" && !hasCmd {
 			t.Fatalf("verify subagent should get run_command")
 		}
-		if _, ok := sub.Get("read_file"); !ok {
+		if _, ok := sub.Get("Read"); !ok {
 			t.Fatalf("role %s: read_file missing", role)
 		}
 	}
@@ -491,7 +451,7 @@ func TestHookDecisionNormalizationAndFailClosed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		r := NewHookRunner(root, false, false, []config.AgentHookConfig{shHook(tc.event, "*", tc.script)})
-		dec := r.RunEvent(context.Background(), tc.event, "read_file", map[string]any{})
+		dec := r.RunEvent(context.Background(), tc.event, "Read", map[string]any{})
 		if dec.Decision != tc.want {
 			t.Fatalf("%s: decision = %q, want %q (%+v)", tc.name, dec.Decision, tc.want, dec)
 		}
@@ -517,9 +477,9 @@ func TestPreToolUseAskRequiresHostPermissionAndSubagentHonorsHooks(t *testing.T)
 			return acp.SelectedPermissionResult("reject_once"), nil
 		}
 		cfg := config.DefaultNativeAgentConfig()
-		cfg.Hooks = []config.AgentHookConfig{shHook("PreToolUse", "read_file", `echo '{"decision":"ASK","reason":"confirm read"}'`)}
+		cfg.Hooks = []config.AgentHookConfig{shHook("PreToolUse", "Read", `echo '{"decision":"ASK","reason":"confirm read"}'`)}
 		prov := &scriptedProvider{id: "mock", steps: []scriptedStep{
-			{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "r1", ToolName: "read_file", Input: json.RawMessage(`{"path":"a.txt"}`)}}},
+			{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "r1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.txt"}`)}}},
 			{text: "done"},
 		}}
 		sess := newTestSession(t, host, prov, cfg, nil)
@@ -548,9 +508,9 @@ func TestPreToolUseAskRequiresHostPermissionAndSubagentHonorsHooks(t *testing.T)
 		t.Fatal(err)
 	}
 	cfg := config.DefaultNativeAgentConfig()
-	cfg.Hooks = []config.AgentHookConfig{shHook("PreToolUse", "read_file", `echo '{"decision":"deny","reason":"no reads"}'`)}
+	cfg.Hooks = []config.AgentHookConfig{shHook("PreToolUse", "Read", `echo '{"decision":"deny","reason":"no reads"}'`)}
 	subProv := &scriptedProvider{id: "sub", steps: []scriptedStep{
-		{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "s1", ToolName: "read_file", Input: json.RawMessage(`{"path":"a.txt"}`)}}},
+		{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "s1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.txt"}`)}}},
 		{text: "report"},
 	}}
 	sess, err := NewSession(Options{
@@ -764,7 +724,7 @@ func TestThinkingBlocksAndToolUseSignatureRoundTrip(t *testing.T) {
 			on(llm.StreamEvent{Kind: llm.EventThinkingBlockDone, Block: &llm.ContentPart{Type: "thinking", Text: "t1", Signature: "s1"}})
 			on(llm.StreamEvent{Kind: llm.EventThinkingBlockDone, Block: &llm.ContentPart{Type: "redacted_thinking", Data: "opaque"}})
 			on(llm.StreamEvent{Kind: llm.EventThinkingBlockDone, Block: &llm.ContentPart{Type: "thinking", Text: "t2", Signature: "s2"}})
-			on(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "c1", ToolName: "read_file", Args: json.RawMessage(`{"path":"a.txt"}`), Signature: "gemini-sig"})
+			on(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "c1", ToolName: "Read", Args: json.RawMessage(`{"file_path":"a.txt"}`), Signature: "gemini-sig"})
 			return "tool_use", nil
 		},
 		textStep("done"),
@@ -800,7 +760,7 @@ func TestThinkingBlocksAndToolUseSignatureRoundTrip(t *testing.T) {
 	subProv := &eventProvider{steps: []func(func(llm.StreamEvent)) (string, error){
 		func(on func(llm.StreamEvent)) (string, error) {
 			on(llm.StreamEvent{Kind: llm.EventThinkingBlockDone, Block: &llm.ContentPart{Type: "thinking", Text: "st", Signature: "ss"}})
-			on(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "s1", ToolName: "read_file", Args: json.RawMessage(`{"path":"a.txt"}`), Signature: "sub-sig"})
+			on(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "s1", ToolName: "Read", Args: json.RawMessage(`{"file_path":"a.txt"}`), Signature: "sub-sig"})
 			return "tool_use", nil
 		},
 		textStep("report"),
@@ -820,7 +780,7 @@ func TestInvalidToolArgsAreNotExecuted(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(root, "a.txt"), []byte("SECRET-CONTENT\n"), 0644)
 	prov := &eventProvider{steps: []func(func(llm.StreamEvent)) (string, error){
 		func(on func(llm.StreamEvent)) (string, error) {
-			on(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "c1", ToolName: "read_file",
+			on(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "c1", ToolName: "Read",
 				Args: json.RawMessage(`{"path":"a.txt"}`), ArgsInvalid: true, ArgsError: "tool call arguments are not valid JSON"})
 			return "tool_use", nil
 		},
@@ -852,7 +812,7 @@ func TestTruncatedStreamDiscardsPartialAndRetries(t *testing.T) {
 	defer func() { streamRetryBackoff = old }()
 	truncated := func(on func(llm.StreamEvent)) (string, error) {
 		on(llm.StreamEvent{Kind: llm.EventTextDelta, Text: "PARTIAL-GARBAGE"})
-		on(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "x", ToolName: "read_file", Args: json.RawMessage(`{"path":"a"}`)})
+		on(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "x", ToolName: "Read", Args: json.RawMessage(`{"file_path":"a"}`)})
 		return "", &llm.APIError{Provider: "ev", Message: "truncated", Kind: llm.ErrStreamTruncated}
 	}
 
@@ -1632,9 +1592,9 @@ func TestHarnessPromptPrefixStabilityAcrossFocusChangesAndMultiStepReads(t *test
 			toolCalls: []llm.ContentPart{{
 				Type:       "tool_use",
 				ToolCallID: fmt.Sprintf("r-%d", i),
-				ToolName:   "read_file",
+				ToolName:   "Read",
 				// Distinct windows: identical no-progress re-reads would (correctly) trip the loop guardrail.
-				Input: json.RawMessage(fmt.Sprintf(`{"path":"a.go","start_line":%d}`, i+1)),
+				Input: json.RawMessage(fmt.Sprintf(`{"file_path":"a.go","offset":%d}`, i+1)),
 			}},
 		})
 	}
@@ -1783,14 +1743,14 @@ func TestHarnessBypassModeSkipsPreToolUseAskHookAndRefusesReadOnly(t *testing.T)
 	cfg.DefaultMode = "bypass"
 	cfg.Hooks = []config.AgentHookConfig{{
 		Event:     "PreToolUse",
-		MatchTool: "read_file",
+		MatchTool: "Read",
 		Command:   "/bin/sh",
 		Args:      []string{"-c", `printf '{"decision":"ask","reason":"needs review"}'`},
 	}}
 	prov := &scriptedProvider{
 		id: "mock",
 		steps: []scriptedStep{
-			{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "r1", ToolName: "read_file", Input: json.RawMessage(`{"path":"note.txt"}`)}}},
+			{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "r1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"note.txt"}`)}}},
 			{text: "Read succeeded in bypass mode."},
 		},
 	}
@@ -1817,8 +1777,8 @@ func TestHarnessConcurrentUpdateRuntimeConfigNoRace(t *testing.T) {
 		id: "mock",
 		steps: []scriptedStep{
 			{toolCalls: []llm.ContentPart{
-				{Type: "tool_use", ToolCallID: "r1", ToolName: "read_file", Input: json.RawMessage(`{"path":"a.go"}`)},
-				{Type: "tool_use", ToolCallID: "r2", ToolName: "read_file", Input: json.RawMessage(`{"path":"b.go"}`)},
+				{Type: "tool_use", ToolCallID: "r1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.go"}`)},
+				{Type: "tool_use", ToolCallID: "r2", ToolName: "Read", Input: json.RawMessage(`{"file_path":"b.go"}`)},
 			}},
 			{text: "Read both files."},
 		},
@@ -1844,7 +1804,6 @@ func TestHarnessConcurrentUpdateRuntimeConfigNoRace(t *testing.T) {
 				next.ContextWindow = 100000 + (i%4)*10000
 				on := i%2 == 0
 				next.AutoCompact = &on
-				next.AutoLSPVerify = &on
 				next.RequireCommandPermission = &on
 				sess.UpdateRuntimeConfig(next, config.LLMProviderConfig{})
 			}

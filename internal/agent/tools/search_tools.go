@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -12,206 +13,239 @@ import (
 	"dodo/internal/search"
 )
 
-// --- list_files ---
+const (
+	globMaxResults   = 200
+	grepDefaultLimit = 100
+	grepMaxBytes     = 24 * 1024
+)
 
-type ListFilesTool struct{}
+// --- Glob ---
 
-func (ListFilesTool) Name() string   { return "list_files" }
-func (ListFilesTool) Kind() string   { return "search" }
-func (ListFilesTool) ReadOnly() bool { return true }
-func (ListFilesTool) Description() string {
-	return "List workspace files (respects ignore rules) with optional subdirectory or glob pattern filter."
+type GlobTool struct{}
+
+func (GlobTool) Name() string   { return "Glob" }
+func (GlobTool) Kind() string   { return "search" }
+func (GlobTool) ReadOnly() bool { return true }
+func (GlobTool) Description() string {
+	return "Find files by glob pattern (e.g. **/*.go, src/**/*_test.ts). A pattern without \"/\" matches file names at any depth. Respects ignore rules."
 }
-func (ListFilesTool) Schema() json.RawMessage {
-	return json.RawMessage(`{
-  "type": "object",
-  "properties": {
-    "dir": {"type": "string", "description": "Optional subdirectory relative to workspace root"},
-    "glob": {"type": "string", "description": "Optional filename/path glob pattern (e.g. *.go, internal/*)"},
-    "limit": {"type": "integer", "description": "Max entries to return (default 200, max 500)"}
-  }
-}`)
+func (GlobTool) Schema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string","description":"Directory to search (default workspace root)"}},"required":["pattern"]}`)
 }
 
-func (ListFilesTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessage) ToolOutput {
+func (GlobTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessage) ToolOutput {
 	var in struct {
-		Dir   string `json:"dir"`
-		Glob  string `json:"glob"`
-		Limit int    `json:"limit"`
+		Pattern string `json:"pattern"`
+		Path    string `json:"path"`
 	}
-	_ = json.Unmarshal(raw, &in)
-	limit := in.Limit
-	if limit <= 0 {
-		limit = 200
+	if err := json.Unmarshal(raw, &in); err != nil || strings.TrimSpace(in.Pattern) == "" {
+		return ToolOutput{IsError: true, Text: `Glob requires "pattern".`}
 	}
-	if limit > 500 {
-		limit = 500
-	}
-	targetRoot := ec.Host.WorkspaceRoot()
-	if strings.TrimSpace(in.Dir) != "" {
-		resolved, err := ec.Host.PathGuard().ResolveDir(ctx, in.Dir)
-		if err != nil {
-			return ToolOutput{IsError: true, Text: fmt.Sprintf("list_files denied: %v", err)}
-		}
-		targetRoot = resolved
-	}
-	files, err := ec.Host.Backend().ListFiles(ctx, targetRoot)
+	root := displayRoot(ctx, ec)
+	dir, err := ec.Host.PathGuard().ResolveDir(ctx, in.Path)
 	if err != nil {
-		return ToolOutput{IsError: true, Text: fmt.Sprintf("list_files failed: %v", err)}
+		return ToolOutput{IsError: true, Text: fmt.Sprintf("Glob denied: %v", err)}
 	}
-	pattern := strings.TrimSpace(in.Glob)
+	files, err := ec.Host.Backend().ListFiles(ctx, dir)
+	if err != nil {
+		return ToolOutput{IsError: true, Text: fmt.Sprintf("Glob failed: %v", err)}
+	}
+	pattern := strings.TrimPrefix(strings.TrimSpace(in.Pattern), "./")
 	var matched []string
 	for _, f := range files {
-		rel := relDisplay(ec.Host.WorkspaceRoot(), f, ec.Host.IsRemote())
-		if pattern != "" {
-			ok1, _ := filepath.Match(pattern, filepath.Base(rel))
-			ok2, _ := filepath.Match(pattern, rel)
-			if !ok1 && !ok2 && !strings.Contains(strings.ToLower(rel), strings.ToLower(strings.Trim(pattern, "*"))) {
-				continue
-			}
+		if globMatch(pattern, relDisplay(dir, f, ec.Host.IsRemote())) {
+			matched = append(matched, relDisplay(root, f, ec.Host.IsRemote()))
 		}
-		matched = append(matched, rel)
 	}
 	sort.Strings(matched)
 	total := len(matched)
-	if len(matched) > limit {
-		matched = matched[:limit]
+	if total == 0 {
+		return ToolOutput{Title: "Glob " + in.Pattern, Text: "No files found."}
 	}
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "Files (%d shown / %d total):\n", len(matched), total)
-	for _, m := range matched {
-		sb.WriteString(m)
-		sb.WriteByte('\n')
+	matched = matched[:min(total, globMaxResults)]
+	text := strings.Join(matched, "\n")
+	if total > globMaxResults {
+		text += fmt.Sprintf("\n(%d more; narrow the pattern or path)", total-globMaxResults)
 	}
-	if total > limit {
-		fmt.Fprintf(&sb, "... (%d more; narrow with \"dir\" or \"glob\")\n", total-limit)
-	}
-	title := "List files"
-	if in.Dir != "" {
-		title += ": " + in.Dir
-	}
-	return ToolOutput{Title: title, Text: sb.String()}
+	return ToolOutput{Title: fmt.Sprintf("Glob %s (%d)", in.Pattern, total), Text: text}
 }
 
-// --- search_files ---
-
-type SearchFilesTool struct{}
-
-func (SearchFilesTool) Name() string   { return "search_files" }
-func (SearchFilesTool) Kind() string   { return "search" }
-func (SearchFilesTool) ReadOnly() bool { return true }
-func (SearchFilesTool) Description() string {
-	return "Search text or regex across the workspace using Dodo's ripgrep/RE2 engine. Returns file:LINE:HASH| matches ready for direct edit_file."
-}
-func (SearchFilesTool) Schema() json.RawMessage {
-	return json.RawMessage(`{
-  "type": "object",
-  "properties": {
-    "query": {"type": "string", "description": "Search query (literal by default, or regex when regex=true)"},
-    "regex": {"type": "boolean", "description": "Interpret query as RE2 regular expression"},
-    "case_sensitive": {"type": "boolean", "description": "Match case strictly"},
-    "whole_word": {"type": "boolean", "description": "Match whole words only"},
-    "include": {"type": "string", "description": "Optional comma-separated include path globs (e.g. *.go,internal/*)"},
-    "exclude": {"type": "string", "description": "Optional comma-separated exclude path globs"},
-    "limit": {"type": "integer", "description": "Max hits to return (default 80, max 200)"}
-  },
-  "required": ["query"]
-}`)
+// globMatch matches a slash-separated relative path against pattern, where
+// "**" spans zero or more path segments. Patterns without "/" match the base name.
+func globMatch(pattern, name string) bool {
+	if !strings.Contains(pattern, "/") {
+		ok, _ := path.Match(pattern, path.Base(name))
+		return ok
+	}
+	return matchSegs(strings.Split(pattern, "/"), strings.Split(name, "/"))
 }
 
-func (SearchFilesTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessage) ToolOutput {
-	var in struct {
-		Query         string `json:"query"`
-		Regex         bool   `json:"regex"`
-		CaseSensitive bool   `json:"case_sensitive"`
-		WholeWord     bool   `json:"whole_word"`
-		Include       string `json:"include"`
-		Exclude       string `json:"exclude"`
-		Limit         int    `json:"limit"`
-	}
-	if err := json.Unmarshal(raw, &in); err != nil || strings.TrimSpace(in.Query) == "" {
-		return ToolOutput{IsError: true, Text: "search_files requires non-empty \"query\"."}
-	}
-	limit := in.Limit
-	if limit <= 0 {
-		limit = 80
-	}
-	if limit > 200 {
-		limit = 200
-	}
-	opts := search.Options{
-		Case:    in.CaseSensitive,
-		Word:    in.WholeWord,
-		Regex:   in.Regex,
-		Include: in.Include,
-		Exclude: in.Exclude,
-	}
-	hits, truncated, err := ec.Host.Backend().Search(ctx, ec.Host.WorkspaceRoot(), in.Query, opts, nil)
-	if len(hits) > limit {
-		hits = hits[:limit]
-		truncated = true
-	}
-	if err != nil {
-		return ToolOutput{IsError: true, Title: "Search: " + in.Query, Text: fmt.Sprintf("search_files failed: %v", err)}
-	}
-	// Never let search leak contents of files read_file would block or gate.
-	hiddenSensitive := map[string]bool{}
-	if ec.SensitiveFilePolicy != "allow" {
-		kept := hits[:0]
-		for _, h := range hits {
-			rel := relDisplay(ec.Host.WorkspaceRoot(), h.Path, ec.Host.IsRemote())
-			if acp.IsSensitiveReadPath(rel) {
-				hiddenSensitive[rel] = true
-				continue
+func matchSegs(pat, segs []string) bool {
+	for len(pat) > 0 {
+		if pat[0] == "**" {
+			for i := 0; i <= len(segs); i++ {
+				if matchSegs(pat[1:], segs[i:]) {
+					return true
+				}
 			}
-			kept = append(kept, h)
+			return false
 		}
-		hits = kept
-	}
-	sensitiveNote := ""
-	if len(hiddenSensitive) > 0 {
-		names := make([]string, 0, len(hiddenSensitive))
-		for n := range hiddenSensitive {
-			names = append(names, n)
+		if len(segs) == 0 {
+			return false
 		}
-		sort.Strings(names)
-		sensitiveNote = fmt.Sprintf("\n(Matches in %d sensitive file(s) were withheld by policy: %s. Use read_file to request access if truly required.)\n", len(names), strings.Join(names, ", "))
+		if ok, _ := path.Match(pat[0], segs[0]); !ok {
+			return false
+		}
+		pat, segs = pat[1:], segs[1:]
 	}
-	if len(hits) == 0 {
-		return ToolOutput{Title: "Search: " + in.Query, Text: fmt.Sprintf("No matches for %q.%s", in.Query, sensitiveNote)}
+	return len(segs) == 0
+}
+
+// --- Grep ---
+
+type GrepTool struct{}
+
+func (GrepTool) Name() string   { return "Grep" }
+func (GrepTool) Kind() string   { return "search" }
+func (GrepTool) ReadOnly() bool { return true }
+func (GrepTool) Description() string {
+	return "Search file contents with a regular expression (ripgrep / RE2 syntax). output_mode: files_with_matches (default), content (path:line:text), or count."
+}
+func (GrepTool) Schema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string","description":"Regular expression"},"path":{"type":"string","description":"File or directory to search (default workspace root)"},"glob":{"type":"string","description":"Filter files, e.g. *.go or *.{ts,tsx}"},"ignore_case":{"type":"boolean"},"output_mode":{"type":"string","enum":["files_with_matches","content","count"]},"head_limit":{"type":"integer","description":"Max output entries (default 100)"}},"required":["pattern"]}`)
+}
+
+func (GrepTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessage) ToolOutput {
+	var in struct {
+		Pattern    string `json:"pattern"`
+		Path       string `json:"path"`
+		Glob       string `json:"glob"`
+		IgnoreCase bool   `json:"ignore_case"`
+		OutputMode string `json:"output_mode"`
+		HeadLimit  int    `json:"head_limit"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil || in.Pattern == "" {
+		return ToolOutput{IsError: true, Text: `Grep requires "pattern".`}
+	}
+	limit := in.HeadLimit
+	if limit <= 0 {
+		limit = grepDefaultLimit
+	}
+	root := ec.Host.WorkspaceRoot()
+	disp := displayRoot(ctx, ec)
+	isRemote := ec.Host.IsRemote()
+
+	// path may name a directory (search root) or a single file (filter hits).
+	searchRoot, onlyFile := root, ""
+	if strings.TrimSpace(in.Path) != "" {
+		target, err := ec.Host.PathGuard().ResolveRead(ctx, root, in.Path)
+		if err != nil {
+			return ToolOutput{IsError: true, Text: fmt.Sprintf("Grep denied: %v", err)}
+		}
+		if info, serr := ec.Host.Backend().Stat(ctx, target); serr == nil && !info.IsDir {
+			onlyFile = target
+			searchRoot = path.Dir(filepath.ToSlash(target))
+			if !ec.Host.IsRemote() {
+				searchRoot = filepath.Dir(target)
+			}
+		} else {
+			searchRoot = target
+		}
+	}
+	opts := search.Options{Regex: true, Case: !in.IgnoreCase, Include: expandBraces(in.Glob)}
+	hits, _, err := ec.Host.Backend().Search(ctx, searchRoot, in.Pattern, opts, nil)
+	if err != nil {
+		return ToolOutput{IsError: true, Title: "Grep " + in.Pattern, Text: fmt.Sprintf("Grep failed: %v", err)}
+	}
+
+	// Group hits per file, dropping files Read would block or gate.
+	var order []string
+	byFile := map[string][]search.Hit{}
+	withheld := 0
+	for _, h := range hits {
+		if onlyFile != "" && h.Path != onlyFile {
+			continue
+		}
+		rel := relDisplay(root, h.Path, isRemote)
+		if rel == h.Path {
+			rel = relDisplay(disp, h.Path, isRemote)
+		}
+		if ec.SensitiveFilePolicy != "allow" && acp.IsSensitiveReadPath(rel) {
+			if _, seen := byFile[rel]; !seen {
+				withheld++
+				byFile[rel] = nil
+			}
+			continue
+		}
+		if _, seen := byFile[rel]; !seen {
+			order = append(order, rel)
+		}
+		byFile[rel] = append(byFile[rel], h)
+	}
+	if len(order) == 0 {
+		return ToolOutput{Title: "Grep " + in.Pattern, Text: "No matches found." + withheldNote(withheld)}
 	}
 
 	var sb strings.Builder
-	var locs []acp.ToolCallLocation
-	seenFile := map[string]bool{}
-	fmt.Fprintf(&sb, "Matches for %q (%d hit(s)", in.Query, len(hits))
-	if truncated {
-		sb.WriteString(", truncated")
-	}
-	sb.WriteString("):\n")
-
-	lastPath := ""
-	for _, h := range hits {
-		rel := relDisplay(ec.Host.WorkspaceRoot(), h.Path, ec.Host.IsRemote())
-		if rel != lastPath {
-			fmt.Fprintf(&sb, "\n%s:\n", rel)
-			lastPath = rel
+	n := 0
+	switch in.OutputMode {
+	case "content":
+		for _, rel := range order {
+			for _, h := range byFile[rel] {
+				if n >= limit {
+					break
+				}
+				line := strings.TrimRight(h.Text, "\r\n")
+				if len(line) > maxLineChars {
+					line = validUTF8Prefix(line, maxLineChars) + "…"
+				}
+				fmt.Fprintf(&sb, "%s:%d:%s\n", rel, h.Line+1, line)
+				n++
+			}
 		}
-		lineNo := h.Line + 1 // search.Hit.Line is 0-based
-		lineText := strings.TrimRight(h.Text, "\r\n")
-		fmt.Fprintf(&sb, "  %d:%s| %s\n", lineNo, LineHash(lineText), lineText)
-		if !seenFile[h.Path] && len(locs) < 12 {
-			seenFile[h.Path] = true
-			ln := lineNo
-			locs = append(locs, acp.ToolCallLocation{Path: h.Path, Line: &ln})
+	case "count":
+		for _, rel := range order[:min(len(order), limit)] {
+			fmt.Fprintf(&sb, "%s:%d\n", rel, len(byFile[rel]))
+			n++
+		}
+	default:
+		for _, rel := range order[:min(len(order), limit)] {
+			sb.WriteString(rel)
+			sb.WriteByte('\n')
+			n++
 		}
 	}
-	sb.WriteString(sensitiveNote)
-	body, spill := ShapeOutput(sb.String(), ec.ScratchDir, "search", 24*1024)
+	if n >= limit {
+		fmt.Fprintf(&sb, "(results capped at head_limit=%d)\n", limit)
+	}
+	sb.WriteString(withheldNote(withheld))
+	body, spill := ShapeOutput(strings.TrimRight(sb.String(), "\n"), ec.ScratchDir, "grep", grepMaxBytes)
 	return ToolOutput{
-		Title:     fmt.Sprintf("Search %q (%d hits)", in.Query, len(hits)),
+		Title:     fmt.Sprintf("Grep %s (%d files)", in.Pattern, len(order)),
 		Text:      body,
 		SpillPath: spill,
-		Locations: locs,
 	}
+}
+
+func withheldNote(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n(matches in %d sensitive file(s) withheld by policy)", n)
+}
+
+// expandBraces turns "*.{ts,tsx}" into the comma-separated include list
+// ("*.ts,*.tsx") understood by search.Options.Include. One brace group only.
+func expandBraces(glob string) string {
+	glob = strings.TrimSpace(glob)
+	open := strings.IndexByte(glob, '{')
+	end := strings.IndexByte(glob, '}')
+	if open < 0 || end < open {
+		return glob
+	}
+	var out []string
+	for _, alt := range strings.Split(glob[open+1:end], ",") {
+		out = append(out, glob[:open]+alt+glob[end+1:])
+	}
+	return strings.Join(out, ",")
 }

@@ -35,7 +35,7 @@ import (
 
 const (
 	// DefaultRepoURL is the canonical GitHub repository hosting Dodo releases.
-	DefaultRepoURL = "https://github.com/Sunmedalia/Dodo"
+	DefaultRepoURL = "https://github.com/Sunmedalia/dodo"
 	// GHProxyPrefix matches the proxy prefix used by Plugin Store and Remote-SSH.
 	GHProxyPrefix = "https://gh-proxy.com/"
 

@@ -291,7 +291,7 @@ const maxFailureBodyBytes = 8 * 1024
 
 // failureDiagnostic extracts the substance of a failed tool result: the exit
 // status and the actual diagnostic output. Tool wrappers put metadata first
-// (run_command starts with "Command: …" / "Exit code: …"), so hashing only the
+// (Bash starts with "Command: …" / "Exit code: …"), so hashing only the
 // first line would make every failure of the same command look identical even
 // while the agent is fixing different tests.
 func failureDiagnostic(errText string) string {

@@ -119,20 +119,17 @@ func (c *CheckpointStore) RecordBeforeWrite(ctx context.Context, host agent.Host
 	}
 	c.mu.Unlock()
 
-	content, _, err := host.ReadWorkspaceText(ctx, absPath)
-	fb := FileBaseline{AbsPath: absPath}
-	if err == nil {
-		fb.Existed = true
-		hash, werr := c.writeBlob([]byte(content))
+	dt, err := agent.ReadDiskText(host, absPath)
+	if err != nil {
+		return err
+	}
+	fb := FileBaseline{AbsPath: absPath, Existed: dt.Exists}
+	if dt.Exists {
+		hash, werr := c.writeBlob([]byte(dt.Text))
 		if werr != nil {
 			return werr
 		}
 		fb.BlobHash = hash
-	} else if !errors.Is(err, os.ErrNotExist) {
-		// Check whether the file actually exists on backend before treating as brand new.
-		if _, serr := host.Backend().Stat(ctx, absPath); serr == nil {
-			return err
-		}
 	}
 
 	c.mu.Lock()
@@ -265,7 +262,7 @@ func (c *CheckpointStore) Rewind(ctx context.Context, host agent.HostEnv, checkp
 	// Phase 2: apply.
 	for _, op := range ops {
 		if op.existed {
-			if _, werr := host.WriteWorkspaceText(ctx, op.resolved, string(op.blob), agentName+" (rewind)"); werr != nil {
+			if _, werr := host.WriteWorkspaceText(ctx, op.resolved, string(op.blob), agentName+" (rewind)", agent.WriteCondition{}); werr != nil {
 				return "", restored, fmt.Errorf("restore %s: %w", op.origPath, werr)
 			}
 		} else {
