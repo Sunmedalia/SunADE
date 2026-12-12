@@ -2,14 +2,14 @@
 
 dodo 是终端原生的 AI Agent 工作台。本文按“先建立概念 → 再看界面 → 再看每个面板 → 最后是命令行与配置”的顺序介绍日常用法。快捷键速查也可以看 [README](../README.md#快捷键速查)。
 
-- [核心概念：Task → Tab → Pane](#核心概念task--tab--pane)
+- [核心概念：Workspace → Tab → Pane](#核心概念workspace--tab--pane)
 - [界面布局](#界面布局)
 - [面板的打开、隐藏与关闭](#面板的打开隐藏与关闭)
 - [全局快捷键](#全局快捷键)
 - [各面板操作](#各面板操作)
 - [鼠标](#鼠标)
 - [Agent](#agent)
-- [Task 与 Git Worktree](#task-与-git-worktree)
+- [Workspace 与 Git Worktree](#workspace-与-git-worktree)
 - [后台守护进程](#后台守护进程)
 - [`dodo mux` 自动化](#dodo-mux-自动化)
 - [无头运行与 ACP 服务端](#无头运行与-acp-服务端)
@@ -17,41 +17,42 @@ dodo 是终端原生的 AI Agent 工作台。本文按“先建立概念 → 再
 
 ---
 
-## 核心概念：Task → Tab → Pane
+## 核心概念：Workspace → Tab → Pane
 
 | 层级 | 含义 | 典型操作 |
 |---|---|---|
-| **Task** | 一项独立的工作，绑定一个目录：共享仓库根目录，或独立的 Git Worktree（独立分支）。每个 Task 有自己的 Diff 审阅基线。命令行与 `dodo mux` 中称为 *workspace*。 | `Alt+N` 新建，`Alt+1..9` 切换，侧栏 `x` 关闭 |
-| **Tab** | Task 内的一个布局页。每个 Tab 有独立的分屏、焦点与缩放状态，适合把“写代码”和“跑测试”分开摆放。 | `Alt+Shift+N` 新建，`Alt+,` / `Alt+.` 切换 |
+| **Workspace** | 一项独立的工作，绑定一个目录：共享仓库根目录，或独立的 Git Worktree（独立分支）。每个 Workspace 有自己的 Diff 审阅基线。与命令行、`dodo mux` 中的 *workspace* 一致。 | `Alt+N` 新建，`Alt+1..9` 切换，侧栏 `r` 重命名、`x` 关闭 |
+| **Tab** | Workspace 内的一个布局页。每个 Tab 有独立的分屏、焦点与缩放状态，适合把“写代码”和“跑测试”分开摆放。 | `Alt+Shift+N` 新建，`Alt+,` / `Alt+.` 切换 |
 | **Pane** | Tab 中的一个面板，共四种：**Agent**、**Terminal**、**Diff**、**Files**（只读）。 | `Alt+A/T/D/F` 打开或聚焦，`Alt+V/S` 自由分屏 |
 
-启动后默认有一个 Task（`main`），里面一个 Tab，Tab 里一个 Agent 面板。
+启动后默认有一个 Workspace（`main`），里面一个 Tab，Tab 里一个 Agent 面板。
 
 ## 界面布局
 
 ```
 ◧ Files Diff Term │ Cmd + Tab  ◆ dodo · main  ⎇ main        ZOOM ⠋ 1 active Δ2 ⚠ 1 perm   ← 顶栏
- 1 dodo-native ×  2 Term   + Tab                                                       ← Tab 栏（≥2 个 Tab 时才出现）
-┌ TASKS ──────┐╭─ ◆ dodo-native · claude-sonnet-4-5 [auto] ─ ◫ ⊟ × ╮╭─ ▸ Terminal ─ × ╮
+ 1 dodo ×  2 Term   + Tab                                                              ← Tab 栏（≥2 个 Tab 时才出现）
+┌ WORKSPACES ─┐╭─ ◆ dodo · claude-sonnet-4-5 [auto] ──────── ◫ ⊟ × ╮╭─ ▸ Terminal ─ × ╮
 │ 1 main    ● ││                                                    ││                 │
 │ 2 fix-auth⠋ ││                 Agent 对话流                       ││                 │
 │   ⎇ fix-auth││                                                    │╰─────────────────╯
 │             ││ › 输入框                                           │╭─ ◇ Files ─── × ╮
-│ + New Task  │╰────────────────────────────────────────────────────╯╰─────────────────╯
+│ + New Work… │╰────────────────────────────────────────────────────╯╰─────────────────╯
  Agent  Enter Send · Alt+Enter Newline · Tab Mode · / Cmd · @ File       Tab 1/2  ^K Commands   ← 底栏
 ```
 
 **顶栏**（左 → 右）
 
-- `◧`：显示 / 隐藏左侧 Task 列表（同 `Ctrl+B`）。
+- `◧`：显示 / 隐藏左侧 Workspace 列表（同 `Ctrl+B`）。
 - `Files` `Diff` `Term`：副面板开关。**高亮**表示正在显示；带 `•` 表示**已隐藏但仍在运行**；普通样式表示未打开。点击即在“显示 / 隐藏”之间切换。窄屏时缩写为 `F` `D` `T`。
 - `Cmd`：打开命令面板（同 `Ctrl+K`）。
 - `+ Tab`：只有一个 Tab 时出现在这里；有多个 Tab 时移到 Tab 栏。
+- `⎇ 分支名 ▾`：点击列出当前仓库的全部本地分支（当前分支置顶，标注 `current` / `worktree` / 上游）。可输入过滤；选中其他分支并确认后执行 `git switch`，被其他 worktree 占用的分支不可切换。切换会同步更新所有共用该目录的 Workspace，并按新 HEAD 重建它们的 Diff 审阅基线；重建完成前 Accept / Reject 暂不可用；同一目录同时只能进行一次切换。若 `git switch` 报错（例如 `post-checkout` hook 失败）但 HEAD 实际已改变或无法确认，仍会按实际 checkout 更新 Workspace 并重建（或清空）审阅基线，并单独提示该错误。基线无法安全读取的改动文件（读取失败、二进制或过大）不会进入审阅列表，以免 Reject 误删或覆盖内容，而是在 Diff 面板顶部列出，按 `g` 重试。侧栏 Worktree Workspace 下的分支行同样可点击。命令面板中为 `Git: Local Branches…`。
 - 右侧状态：`ZOOM`（当前面板已放大，点击还原）、运行中的 Agent 数、`Δn` 待审阅文件数（点击打开 Diff）、`⚠ n perm` 待审批的权限请求（点击跳转）。
 
 **Tab 栏**：只有一个 Tab 时不显示，把这一行留给内容区。Tab 名称默认取第一个面板（Agent 名称或 `Term` / `Diff` / `Files`），可在命令面板中重命名。活动 Tab 带 `×` 关闭按钮；放不下的 Tab 收进 `Tabs` 选择器。
 
-**侧栏（TASKS）**：每行是一个 Task，右侧徽标表示最重要的状态，优先级为：`⚠n` 待审批 > 转圈的运行中 > `✕` 出错 > `Δn` 待审阅 > `●` 空闲。有多个 Tab 时显示 `2▤` 之类的计数；Worktree Task 下方显示分支名。终端宽度小于 88 列时侧栏自动隐藏，`Ctrl+B` 可强制显示。
+**侧栏（WORKSPACES）**：每行是一个 Workspace，右侧徽标表示最重要的状态，优先级为：`⚠n` 待审批 > 转圈的运行中 > `✕` 出错 > `Δn` 待审阅 > `●` 空闲。有多个 Tab 时显示 `2▤` 之类的计数；Worktree Workspace 下方显示分支名。终端宽度小于 88 列时侧栏自动隐藏，`Ctrl+B` 可强制显示。
 
 **面板标题栏**：显示面板名称与状态徽标。只有**聚焦的面板**显示拆分按钮 `◫`（向右分屏）和 `⊟`（向下分屏）；`×` 关闭按钮在可关闭的面板上始终显示。
 
@@ -78,7 +79,7 @@ dodo 是终端原生的 AI Agent 工作台。本文按“先建立概念 → 再
 |---|---|---|
 | `Ctrl+K` / `F1` | `:` 或 `Space` | 命令面板（所有操作的总入口，支持输入过滤） |
 | `Ctrl+P` | `o` | Quick Open：模糊搜索文件并在 Files 面板只读打开 |
-| `Ctrl+B` | `b` | 显示 / 隐藏 Task 列表 |
+| `Ctrl+B` | `b` | 显示 / 隐藏 Workspace 列表 |
 | `Alt+A` | `a` | 聚焦 Agent 面板 |
 | `Alt+T` / `Alt+D` / `Alt+F` | `t` / `d` / `f` | Terminal / Diff / Files：打开 → 聚焦 → 隐藏 → 恢复 |
 | `Alt+V` / `Alt+S` | `v` `\` `%` / `s` `-` `"` | 向右 / 向下分屏 |
@@ -89,8 +90,8 @@ dodo 是终端原生的 AI Agent 工作台。本文按“先建立概念 → 再
 | `Alt+Shift+N` | `+` | 新建 Tab |
 | `Alt+,` / `Alt+.` | `,` / `.` | 上一个 / 下一个 Tab（循环） |
 | `Alt+Shift+W` | `&` | 关闭当前 Tab（有运行中的进程时先确认） |
-| `Alt+N` | `c` / `n` | 新建 Task |
-| `Alt+1..9` | `1..9` | 切换到第 n 个 Task |
+| `Alt+N` | `c` / `n` | 新建 Workspace |
+| `Alt+1..9` | `1..9` | 切换到第 n 个 Workspace |
 | `Alt+P` | `p` | 跳转到待审批的权限请求（会自动恢复被隐藏的 Agent 面板） |
 | `Ctrl+Q` / `Alt+Q` | `q` | 守护进程模式下 detach；前台模式下退出 |
 
@@ -102,8 +103,8 @@ dodo 是终端原生的 AI Agent 工作台。本文按“先建立概念 → 再
 
 | 键 | 功能 |
 |---|---|
-| `Enter` | 发送；Native Agent 执行中时作为引导（Steer）调整当前任务 |
-| `Ctrl+G` | Native Agent 执行中时将消息排入队列，在当前任务结束后继续执行 |
+| `Enter` | 发送；dodo 执行中时作为引导（Steer）调整当前任务 |
+| `Ctrl+G` | dodo 执行中时将消息排入队列，在当前任务结束后继续执行 |
 | `Alt+Enter` / `Shift+Enter` / `Ctrl+J` | 换行 |
 | `Tab` | 切换模式：`auto` → `plan` → `ask` → `review` |
 | `/` | 弹出 slash 命令补全；`@` 弹出文件补全（支持 `@path:L10-L30` 与带空格路径 `@"my file.go":L12`）。补全弹窗中 `↑/↓` 选择，`Tab` / `Enter` 确认，`Esc` 关闭 |
@@ -126,7 +127,7 @@ shell 以 0 退出时自动关闭该终端会话；非 0 退出时面板保留�
 
 ### Diff 审阅
 
-Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，左侧是文件列表，右侧是内容。
+Diff 面板汇总当前 Workspace 中 Agent 的改动以及 Git 工作区的改动，左侧是文件列表，右侧是内容。
 
 | 键 | 功能 |
 |---|---|
@@ -137,6 +138,22 @@ Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，
 | `A` / `R` | 接受 / 拒绝整个文件 |
 | `v` | 切换 Unified / Side-by-Side |
 | `o` | 在 Files 面板中打开当前文件 |
+| `p` | 在 `Changes` 与 `Pull Request` 视图之间切换（也可点击面板顶部的标签） |
+
+Diff 审阅基线绑定到当时的 checkout（HEAD 与分支）。如果在终端里提交或切换了分支，下次刷新或执行 Accept / Reject 时会发现 checkout 已变化：审阅按新 HEAD 重建，本次操作被拒绝，所有共用该目录的 Workspace 的分支名同步更新。Git 新增文件的基线优先取 HEAD，HEAD 中没有时取暂存区（stage 0），因此对已暂存的新文件执行 Reject 会恢复为暂存内容，而不是删除文件。Reject 写盘前会核对磁盘内容是否与审阅时一致；工作区文件变为二进制或在刷新后又被修改时会拒绝写入，并提示按 `g` 刷新。
+
+**Pull Request 视图**通过 GitHub CLI（需安装 `gh` 并 `gh auth login`）展示当前分支的 PR：编号、标题、状态（Open / Draft / Merged / Closed）、作者、`head → base`、增删行数与文件数、评论数、Review 结论、可合并状态、CI Checks 明细、各 Reviewer 最新结论和描述正文；下方列出仓库的 Open PR（每次加载最新 30 条，超出时按 `m` 再加载 30 条，或按 `#` 输入编号直接打开任意 PR），点击可查看任一 PR 的详情。每个 Diff 面板独立记住自己正在查看的 PR；切换分支后自动重新获取。命令面板中为 `Git: Pull Request`。
+
+| 键 | 功能 |
+|---|---|
+| `g` | 重新拉取 PR 信息 |
+| `j/k`、`Ctrl+D/U`、鼠标滚轮 | 滚动 |
+| `n` / `N` | 查看下一个 / 上一个 Open PR |
+| `c` | 回到当前分支的 PR |
+| `m` | 加载更多 Open PR |
+| `#` | 按编号打开 PR |
+| `w` | 在浏览器中打开 PR（`gh pr view --web`） |
+| `p` / `Esc` | 返回改动列表 |
 
 ### Files（只读）
 
@@ -159,9 +176,9 @@ Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，
 
 面板很窄时只显示文件树或代码中的一个，代码视图顶部会显示 `← Files` 按钮，用于返回文件树。
 
-### Task 列表（侧栏）
+### Workspace 列表（侧栏）
 
-`Alt+h` 从最左侧的面板进入侧栏。`j/k` 选择，`Enter` 切换，`n` 新建，`x` 关闭（会先确认），`Esc` / `l` 返回面板。
+`Alt+h` 从最左侧的面板进入侧栏。`j/k` 选择，`Enter` 切换，`n` 新建，`r` 重命名（留空恢复为分支名 / 目录名），`x` 关闭（会先确认），`Esc` / `l` 返回面板。命令面板中也有 “Rename Workspace”。
 
 ### 弹窗
 
@@ -180,20 +197,22 @@ Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，
 
 ### 切换 Agent、模型与 API Key
 
-- **Native Agent**（`dodo-native`）是内置的纯 Go Agent，支持 Anthropic、OpenAI、Gemini、DeepSeek，以及 Ollama 等 OpenAI 兼容服务。
+- **dodo**（ID `dodo`，旧 ID `dodo-native` 仍兼容）是内置的纯 Go Agent，支持 Anthropic、OpenAI、Gemini、DeepSeek，以及 Ollama 等 OpenAI 兼容服务。
 - **ACP Agent**：Claude Code、Codex、Gemini CLI 等，通过 ACP v1 接入，需要在 `PATH` 中安装对应的适配器（如 `claude-agent-acp`、`codex-acp`）。`dodo --doctor` 会检查它们是否可用。
-- `/agent` 或命令面板 **Switch Agent** 切换 Agent；`/model` 选择 Native Agent 的 Provider 与模型；`/apikey` 保存 API Key。
+- `/agent` 或命令面板 **Switch Agent** 切换 Agent；`/model` 选择 dodo 的 Provider 与模型；`/apikey` 保存 API Key。
 
 ### 模式
 
 | 模式 | 行为 |
 |---|---|
-| `auto` | 默认。读取、修改文件，执行经过审批的命令 |
+| `auto` | 默认。读取、修改文件，普通命令（构建、测试、安装依赖、一般文件操作等）直接执行；只有高危命令需要审批（见下文） |
 | `plan` | 只读调研，输出结构化的实施计划 |
 | `ask` | 严格只读的问答，不改文件也不执行命令 |
 | `review` | 代码审阅 |
 
 输入框中按 `Tab` 循环切换，也可以用 `/mode <name>` 直接设置。配置中还可以把 `nativeAgent.defaultMode` 设为 `bypass`（跳过审批），请谨慎使用。
+
+**auto 模式下需要审批的高危命令**：`sudo` / `su` 等提权；`rm -rf`、删除或覆盖工作区外（根目录、`~`、`/etc`、`/usr` 等系统目录、`..`）的路径；`git push --force`（普通 `git push` 直接执行）、`git reset --hard`、`git rebase`、`git commit --amend`、`git clean -f`、丢弃工作区改动等；`npm/cargo/twine publish`、`gh release/repo delete/pr merge`；`docker system prune/rm -f/push`、`kubectl delete/apply`、`helm`、`terraform apply/destroy`、云资源删除；`DROP TABLE` 等破坏性 SQL；关机重启、`killall`、停用系统服务；`curl … | sh` 或 `bash <(curl …)` 等远程脚本执行；重定向写入工作区外的路径（`/dev/null` 除外）。无法静态判定实际执行内容的写法也按高危处理：命令名来自变量或命令替换（`$CMD …`）、把程序文本管道或重定向给裸解释器（`base64 -d | sh`、`python3 <<EOF`）、命令行内联的解释器代码（`python3 -c`、`node -e`、`perl -pe`、`ruby -e`、`php -r` 等，包括经 `uv run` / `npx` 等转发，以及 `python3.13`、`pythonw`、`py -3.13`、`ruby3.3`、`php8.3` 等带版本号或替代实现的解释器）、会执行命令的 awk（`system()`、管道到命令）与 sed（`e` 命令 / `s///e`）；运行工作区内的脚本或模块（如 `python3 scripts/x.py`、`python3 -m pytest`）不受影响。`bash -c "…"` / `eval "…"` 会解析内层命令后再判定，多行命令会按语句逐条检查，`\` 续行按 shell 规则拼接后再判定。高危命令只能“允许一次”，不提供“总是允许”。如需恢复“普通命令也要审批”的严格策略，设置 `nativeAgent.requireCommandPermission: true`。
 
 ### Slash 命令
 
@@ -203,9 +222,9 @@ Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，
 | `/agent` | 切换 Agent |
 | `/model` | 选择 Provider 与模型 |
 | `/apikey` | 配置 API Key |
-| `/worktree` | 新建 Git Worktree Task |
+| `/worktree` | 新建 Git Worktree Workspace |
 | `/theme` | 切换主题 |
-| `/rewind` | 回滚 Native Agent 最近一次检查点的文件改动 |
+| `/rewind` | 回滚 dodo 最近一次检查点的文件改动 |
 | `/compact` | 压缩对话上下文 |
 | `/clear` | 清空对话，开始新会话 |
 | `/help` | 在对话中列出快捷键 |
@@ -216,20 +235,20 @@ Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，
 
 ### 审阅 Agent 的改动
 
-Agent 写入的文件会进入当前 Task 的 Diff 审阅列表，顶栏和侧栏显示 `Δn`。按 `Alt+D` 逐个 Hunk 接受或拒绝。
+Agent 写入的文件会进入当前 Workspace 的 Diff 审阅列表，顶栏和侧栏显示 `Δn`。按 `Alt+D` 逐个 Hunk 接受或拒绝。
 
-## Task 与 Git Worktree
+## Workspace 与 Git Worktree
 
-`Alt+N`（或 `/worktree`、侧栏底部 `+ New Task`）提供两种 Task：
+`Alt+N`（或 `/worktree`、侧栏底部 `+ New Workspace`）提供两种 Workspace：
 
-- **Git Worktree Task**（推荐）：在 `<仓库>/.worktrees/<名称>` 下创建独立工作树和 `dodo/<名称>` 分支。终端工作目录、Files 预览与 Diff 基线都限定在这个工作树内，多个 Agent 可以并行修改而互不干扰。
-- **Shared Task**：与主仓库共享同一目录，适合不需要隔离的辅助工作。
+- **Git Worktree Workspace**（推荐）：在 `<仓库>/.worktrees/<名称>` 下创建独立工作树和 `dodo/<名称>` 分支。终端工作目录、Files 预览与 Diff 基线都限定在这个工作树内，多个 Agent 可以并行修改而互不干扰。
+- **Shared Workspace**：与主仓库共享同一目录，适合不需要隔离的辅助工作。
 
-关闭 Worktree Task 时，确认框中可以选择 **Close & remove worktree** 同时删除工作树目录（分支保留）。
+关闭 Worktree Workspace 时，确认框中可以选择 **Close & remove worktree** 同时删除工作树目录（分支保留）。确认框打开后会在后台检查工作树：有未提交改动时，该选项变为 **Close & force-remove worktree**，并列出将丢弃的改动数和文件。强制删除只会丢弃确认框里列出的改动：Workspace 关闭、终端和 Agent 停止后会重新核对一次，如果改动有变化（新增、替换、内容被修改，或暂存了新的版本），工作树会保留，并弹出列出当前改动的新确认框。删除失败时 Workspace 照常关闭，底栏提示工作树被保留的原因。
 
 ## 后台守护进程
 
-在 macOS / Linux 上，`dodo .` 默认启动或复用该目录的后台守护进程，再把界面附着上去。关闭终端窗口或按 `Ctrl+Q` 只会 detach，Task、终端和 Agent 继续在后台运行；再次执行 `dodo .` 或 `dodo mux attach` 即可回到原样。Windows 上不支持守护进程，始终以前台模式运行。
+在 macOS / Linux 上，`dodo .` 默认启动或复用该目录的后台守护进程，再把界面附着上去。关闭终端窗口或按 `Ctrl+Q` 只会 detach，Workspace、终端和 Agent 继续在后台运行；再次执行 `dodo .` 或 `dodo mux attach` 即可回到原样。Windows 上不支持守护进程，始终以前台模式运行。
 
 ```sh
 dodo --no-daemon .          # 前台运行，退出即结束
@@ -246,7 +265,7 @@ dodo --kill-all-daemons     # 停止所有守护进程
 
 ```sh
 dodo mux start .                                   # 无界面启动（或复用）守护进程
-dodo mux ls --json                                 # 列出 Task 与面板
+dodo mux ls --json                                 # 列出 Workspace 与面板
 dodo mux list-panes                                # 表格列出面板；* 聚焦，Z 放大，H 已隐藏
 dodo mux split -v -k terminal                      # 向下分出终端（-k agent|terminal|code|review）
 dodo mux send -t term "go test ./..." Enter --wait-idle --capture
@@ -261,17 +280,17 @@ dodo mux new-workspace --worktree fix-auth --kind terminal
 dodo mux kill-pane %4
 ```
 
-目标（`-t`）写法：留空或 `active` 表示当前面板（在 dodo 终端内默认取 `$DODO_PANE_ID`）；`%3` 表示面板 ID；`term` / `agent` / `code` / `review` 表示当前 Task 中第一个该类型的面板；`ws:pane` 表示先按 Task（ID、标题或分支）再按面板定位。
+目标（`-t`）写法：留空或 `active` 表示当前面板（在 dodo 终端内默认取 `$DODO_PANE_ID`）；`%3` 表示面板 ID；`term` / `agent` / `code` / `review` 表示当前 Workspace 中第一个该类型的面板；`ws:pane` 表示先按 Workspace（ID、标题或分支）再按面板定位。
 
 ## 无头运行与 ACP 服务端
 
 ```sh
-dodo --doctor                                   # 检查工具链、Native Agent 与 ACP Agent
-dodo --agent-run "explain main.go"              # 无头运行一次 Native Agent
+dodo --doctor                                   # 检查工具链、内置 dodo 与 ACP Agent
+dodo --agent-run "explain main.go"              # 无头运行一次内置 dodo
 dodo --agent-run "fix the failing test" \
      --agent-mode auto --agent-auto-approve \
      --agent-max-steps 50 --agent-max-cost 2 --agent-timeout 30m --agent-json
-dodo --acp-serve                                # 以 ACP v1 stdio 服务端暴露 Native Agent
+dodo --acp-serve                                # 以 ACP v1 stdio 服务端暴露内置 dodo
 ```
 
 `--agent-run` 的退出码：`0` 完成，`1` 出错，`2` 取消、达到步数或预算上限、`max_tokens` 或模型拒绝。`--agent-provider` / `--agent-model` 可临时覆盖模型；`--agent-trust-workspace-mcp` 允许启动工作区里 `.dodo/mcp.json` / `.mcp.json` 声明的 MCP 服务器。
@@ -296,13 +315,14 @@ dodo --acp-serve                                # 以 ACP v1 stdio 服务端暴�
 | `shell` / `shellArgs` | 终端面板使用的 shell |
 | `terminalScrollback` | 终端回滚行数（默认 10000） |
 | `extraPaths` | 查找外部工具（如 ACP 适配器）时额外搜索的目录 |
-| `defaultAgent` | 新 Agent 面板默认使用的 Agent（默认 `dodo-native`） |
+| `defaultAgent` | 新 Agent 面板默认使用的 Agent（默认 `dodo`） |
 | `agents.<id>` | ACP Agent 定义：`command`、`args`、`sensitiveFilePolicy`（`confirm` / `block` / `allow`）、`permissionTimeoutSec` |
-| `nativeAgent.defaultProvider` / `defaultModel` / `defaultMode` | Native Agent 默认的 Provider、模型与模式 |
+| `nativeAgent.defaultProvider` / `defaultModel` / `defaultMode` | dodo 默认的 Provider、模型与模式 |
 | `nativeAgent.providers.<id>` | Provider 定义：`kind`（`anthropic` / `openai-chat` / `openai-responses` / `gemini`）、`baseURL`、`apiKeyEnv`、`defaultModel`、`models`、`headers` |
 | `nativeAgent.maxStepsPerTurn` / `maxCostUSDPerTurn` | 每轮步数与费用上限，`0` 表示不限 |
 | `nativeAgent.autoCompact` / `compactionThreshold` | 上下文达到阈值时自动压缩 |
 | `nativeAgent.sensitiveFilePolicy` | 访问 `.env*`、`*.pem`、`*.key` 等敏感文件时的策略 |
+| `nativeAgent.requireCommandPermission` | `false`（默认）时 auto 模式只对高危命令弹审批；`true` 时构建、测试等普通命令也需审批 |
 | `nativeAgent.mcpServers` | MCP 服务器（`stdio` 或 `http`） |
 | `nativeAgent.hooks` | 在 `PreToolUse` / `PostToolUse` / `PostEdit` / `Stop` 事件上运行的命令 |
 | `nativeAgent.skills` | Skills 开关与额外目录。默认会读取项目内的 `.dodo/skills`、`.claude/skills`、`.agents/skills`，以及 `~/.claude/skills`、`~/.agents/skills` |

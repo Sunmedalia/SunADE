@@ -7,7 +7,7 @@
   },
   "extraPaths": [],
   "tools": {},
-  "defaultAgent": "dodo-native",
+  "defaultAgent": "dodo",
   "agents": {
     "claude": {
       "name": "Claude Code (ACP)",
@@ -48,7 +48,7 @@
     "enableRepoMap": true,
     "sandboxCommands": false,
     "sensitiveFilePolicy": "confirm",
-    "requireCommandPermission": true,
+    "requireCommandPermission": false,
     "permissionTimeoutSec": 0,
     "ui": {
       "thinkingDisplay": "stream_collapse",

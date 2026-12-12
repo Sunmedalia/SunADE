@@ -206,7 +206,7 @@ func NewSession(opts Options) (*Session, error) {
 		return nil, errors.New("harness: HostEnv is required")
 	}
 	if opts.AgentName == "" {
-		opts.AgentName = "Dodo Native"
+		opts.AgentName = config.NativeAgentID
 	}
 	wsKey := opts.WorkspaceKey
 	if wsKey == "" {
@@ -912,7 +912,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	s.mu.Unlock()
 
 	if provider == nil || strings.TrimSpace(model) == "" {
-		return "error", errors.New("no LLM provider or model configured; open Configure Native Agent to set a provider and API key")
+		return "error", errors.New("no LLM provider or model configured; open Configure dodo to set a provider and API key")
 	}
 
 	// /fork (handled above) may have swapped the store; pin it for this turn.
@@ -2151,7 +2151,7 @@ func (s *Session) handleSlashCommand(ctx context.Context, raw string) (handled b
 			return true, "", acp.StopReasonEndTurn, nil
 		}
 		norm := s.Mode()
-		s.emit(Event{Kind: EventSystemNotice, Text: "Switched Native Agent mode to " + norm})
+		s.emit(Event{Kind: EventSystemNotice, Text: "Switched dodo mode to " + norm})
 		if arg != "" {
 			return false, arg, "", nil
 		}

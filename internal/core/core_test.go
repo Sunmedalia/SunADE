@@ -108,7 +108,7 @@ func TestWorkspaceTabsKeepPaneOperationsInTheirLayouts(t *testing.T) {
 		t.Fatalf("closing a tab should remove only its panes, got %v", err)
 	}
 	if err := mgr.CloseWorkspaceTab(ws.ID, second.ID); err == nil {
-		t.Fatal("expected the last tab in the task to stay open")
+		t.Fatal("expected the last tab in the workspace to stay open")
 	}
 }
 
@@ -306,7 +306,7 @@ func TestReviewControllerAcceptAndRejectHunk(t *testing.T) {
 	defer mgr.Close()
 
 	rev := mgr.ActiveWorkspace().Review
-	rev.RecordAgentWrite(path, "line1\nline2\nline3\n", true, "line1\nline2-new\nline3\n", "dodo-native")
+	rev.RecordAgentWrite(path, "line1\nline2\nline3\n", true, "line1\nline2-new\nline3\n", "dodo")
 	if sum := rev.Summary(); sum.PendingFiles != 1 || sum.Added != 1 || sum.Removed != 1 {
 		t.Fatalf("unexpected review summary: %+v", sum)
 	}
@@ -341,7 +341,7 @@ func TestNativeAgentControllerRoundTrip(t *testing.T) {
 
 	ag := mgr.ActiveWorkspace().PrimaryAgent()
 	ag.SetProviderFactory(func(_ string, _ config.LLMProviderConfig, _, _ string) (llm.Provider, error) {
-		return &stubLLMProvider{reply: "Hello from dodo-native!"}, nil
+		return &stubLLMProvider{reply: "Hello from dodo!"}, nil
 	})
 
 	if err := ag.Send("say hi", nil); err != nil {
@@ -354,7 +354,7 @@ func TestNativeAgentControllerRoundTrip(t *testing.T) {
 		if !snap.TurnActive && len(snap.Items) >= 2 {
 			found := false
 			for _, it := range snap.Items {
-				if it.Kind == ItemAssistant && strings.Contains(it.Text, "Hello from dodo-native!") {
+				if it.Kind == ItemAssistant && strings.Contains(it.Text, "Hello from dodo!") {
 					found = true
 				}
 			}

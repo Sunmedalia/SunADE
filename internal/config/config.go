@@ -251,7 +251,7 @@ func DoctorWithOptions(c Config, opts DoctorOptions) string {
 		}
 	}
 
-	out += "\nNative Agent:\n"
+	out += "\ndodo (built-in agent):\n"
 	if !c.NativeAgent.IsEnabled() {
 		out += "  Status:                disabled (nativeAgent.enabled = false)\n"
 	}

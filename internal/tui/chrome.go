@@ -25,7 +25,7 @@ func (a *App) drawTopBar(singleTab bool) {
 	rx := r.X + r.W - 1
 	statusMinX := x + 12
 
-	// Status pills are anchored on the right and yield to the task title first.
+	// Status pills are anchored on the right and yield to the workspace title first.
 	pill := func(label string, st tcell.Style, onClick func()) {
 		w := displayWidth(label)
 		if rx-w < statusMinX {
@@ -84,14 +84,22 @@ func (a *App) drawTopBar(singleTab bool) {
 		x += 2
 
 		title := ws.DisplayTitle()
-		if ws.Branch != "" {
+		avail := max(0, rx-x)
+		tw := a.put(x, r.Y, avail, fitLabel(title, avail), a.styles.Chrome.Bold(true))
+		if branch := a.mgr.WorkspaceBranch(ws); branch != "" && avail-tw > 4 {
 			brMark := "⎇ "
 			if a.ascii {
 				brMark = "git:"
 			}
-			title += "  " + brMark + ws.Branch
+			bx := x + tw + 2
+			caret := " ▾"
+			if a.ascii {
+				caret = " v"
+			}
+			label := fitLabel(brMark+branch+caret, rx-bx)
+			bw := a.put(bx, r.Y, rx-bx, label, a.styles.Chrome.Foreground(a.palette.Info).Bold(true))
+			a.registerClick(core.Rect{X: bx, Y: r.Y, W: bw, H: 1}, a.openBranchModal)
 		}
-		a.put(x, r.Y, max(0, rx-x), fitLabel(title, max(0, rx-x)), a.styles.Chrome.Bold(true))
 	}
 }
 
@@ -173,7 +181,7 @@ func (a *App) switchWorkspaceTab(workspaceID, tabID int) {
 
 const tabLabelMax = 16
 
-// drawWorkspaceTabs renders the tab strip; it is only shown when a task has 2+ tabs.
+// drawWorkspaceTabs renders the tab strip; it is only shown when a workspace has 2+ tabs.
 func (a *App) drawWorkspaceTabs(r core.Rect) {
 	a.fill(r, a.styles.Chrome)
 	workspaceID, tabs := a.mgr.WorkspaceTabs()
@@ -264,7 +272,7 @@ func (a *App) drawWorkspaceTab(x, y, workspaceID int, tab core.WorkspaceTabStatu
 	return w
 }
 
-// drawSidebar renders the left task list.
+// drawSidebar renders the left workspace list.
 func (a *App) drawSidebar() {
 	r := a.sidebarRect
 	a.fill(r, a.styles.Surface)
@@ -277,7 +285,7 @@ func (a *App) drawSidebar() {
 	if focused {
 		hdrSt = a.styles.Surface.Foreground(a.palette.Accent).Bold(true)
 	}
-	a.put(r.X+1, r.Y, r.W-2, "TASKS", hdrSt)
+	a.put(r.X+1, r.Y, r.W-2, "WORKSPACES", hdrSt)
 
 	statuses := a.mgr.WorkspaceStatuses()
 	if a.sidebarIdx >= len(statuses) {
@@ -306,7 +314,7 @@ func (a *App) drawSidebar() {
 			a.fill(rowR, rowSt)
 		}
 
-		badge, badgeSt := a.taskBadge(st, rowSt)
+		badge, badgeSt := a.workspaceBadge(st, rowSt)
 		if st.TabCount > 1 {
 			tabMark := "▤"
 			if a.ascii {
@@ -340,6 +348,12 @@ func (a *App) drawSidebar() {
 				sub = "wt:" + strings.TrimPrefix(st.Branch, "dodo/")
 			}
 			a.put(r.X+4, y, max(0, r.W-5), fitLabel(sub, max(0, r.W-5)), a.styles.Surface.Foreground(a.palette.Disabled))
+			a.registerClick(core.Rect{X: r.X, Y: y, W: r.W, H: 1}, func() {
+				a.mgr.SwitchWorkspaceByID(wsID)
+				a.sidebarIdx = slot - 1
+				a.SyncFocusWithActivePane()
+				a.openBranchModal()
+			})
 			y++
 		}
 	}
@@ -347,16 +361,16 @@ func (a *App) drawSidebar() {
 	btnY := r.Y + r.H - 1
 	btnR := core.Rect{X: r.X + 1, Y: btnY, W: max(0, r.W-2), H: 1}
 	a.fill(btnR, a.styles.Raised)
-	lbl := "+ New Task  Alt+N"
+	lbl := "+ New Workspace  Alt+N"
 	if btnR.W-2 < displayWidth(lbl) {
-		lbl = "+ New Task"
+		lbl = "+ New Workspace"
 	}
 	a.put(btnR.X+1, btnY, max(0, btnR.W-2), fitLabel(lbl, max(0, btnR.W-2)), a.styles.Raised.Foreground(a.palette.Accent))
 	a.registerClick(btnR, a.openNewWorkspaceModal)
 }
 
-// taskBadge picks the single most important live status glyph for a task row.
-func (a *App) taskBadge(st core.WorkspaceStatus, rowSt tcell.Style) (string, tcell.Style) {
+// workspaceBadge picks the single most important live status glyph for a workspace row.
+func (a *App) workspaceBadge(st core.WorkspaceStatus, rowSt tcell.Style) (string, tcell.Style) {
 	pick := func(uni, ascii string) string {
 		if a.ascii {
 			return ascii
@@ -396,7 +410,7 @@ func (a *App) focusHints() string {
 	case FocusFiles:
 		return "l/Enter Open · h/Esc Back · / Filter · v Select · @ Agent"
 	case FocusSidebar:
-		return "j/k Select · Enter Switch · n New · x Close · Esc Back"
+		return "j/k Select · Enter Switch · n New · r Rename · x Close · Esc Back"
 	}
 	return ""
 }
@@ -437,7 +451,7 @@ func (a *App) drawBottomBar() {
 	avail := max(0, rx-x-1)
 
 	if a.prefix == "ctrl+space" {
-		msg := "Prefix: a Agent · t Term · d Diff · f Files · z Zoom · , . Tab · + New Tab · & Close Tab · c New Task · x Close · hjkl Nav · 1-9 Task"
+		msg := "Prefix: a Agent · t Term · d Diff · f Files · z Zoom · , . Tab · + New Tab · & Close Tab · c New Workspace · x Close · hjkl Nav · 1-9 Workspace"
 		a.put(x, r.Y, avail, fitLabel(msg, avail), a.styles.Chrome.Foreground(a.palette.Warning).Bold(true))
 		return
 	}

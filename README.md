@@ -23,11 +23,11 @@ make build
 
 | 能力 | 说明 |
 |---|---|
-| **聚焦工作台布局** | 三层模型 **Task → Tab → Pane**：左侧 Task 列表（`Ctrl+B` 折叠）、每个 Task 内多个 Tab（各自独立分屏，单 Tab 时不占标签栏）、Tab 内 Agent 主区 + 副面板（`Alt+T` 终端 / `Alt+D` Diff 审阅 / `Alt+F` 只读代码），底层保留完整 BSP 分屏 |
+| **聚焦工作台布局** | 三层模型 **Workspace → Tab → Pane**：左侧 Workspace 列表（`Ctrl+B` 折叠）、每个 Workspace 内多个 Tab（各自独立分屏，单 Tab 时不占标签栏）、Tab 内 Agent 主区 + 副面板（`Alt+T` 终端 / `Alt+D` Diff 审阅 / `Alt+F` 只读代码），底层保留完整 BSP 分屏 |
 | **隐藏保活** | 再按一次 `Alt+T/D/F`（或点顶栏按钮）只是**隐藏**面板：终端进程、滚动与选中状态都保留，再按一次原位恢复；顶栏按钮以 `•` 标记“已隐藏仍在运行”。只有 `Alt+W` / 面板 `×` 才真正关闭 |
 | **统一三层快捷键** | Modal → 全局 `Alt+...`（附 `Ctrl+Space` 等价 tmux 前缀，macOS Option 兜底）→ 面板局部键，所有面板零冲突 |
-| **内置 Native Agent** | 纯 Go Agent Harness，支持 Anthropic / OpenAI / Gemini / DeepSeek / Ollama，内联权限审批、`@file` 与 `/cmd` 补全、检查点回滚 |
-| **外部 ACP Agent 编排** | 通过 ACP v1 统一接入 Claude Code、Codex、Gemini CLI，与 Native Agent 共享同一套对话与审阅体验 |
+| **内置 Agent：dodo** | 纯 Go Agent Harness，支持 Anthropic / OpenAI / Gemini / DeepSeek / Ollama，内联权限审批、`@file` 与 `/cmd` 补全、检查点回滚 |
+| **外部 ACP Agent 编排** | 通过 ACP v1 统一接入 Claude Code、Codex、Gemini CLI，与内置 dodo 共享同一套对话与审阅体验 |
 | **多文件 Diff 审阅** | 逐 Hunk (`a`/`r`) 或逐文件 (`A`/`R`) 接受/拒绝 Agent 与 Git 改动，支持 Unified 与 Side-by-Side (`v`) |
 | **只读代码预览联动** | 零依赖轻量语法高亮只读查看，支持 `v` 选行 + `Enter` / `@` 直接插入 `@path:L1-L2` 到 Agent 输入框 |
 | **Git Worktree 隔离** | `Alt+N` 一键创建共享目录或独立 Git Worktree Workspace，分支、终端目录与 Diff 基线完全隔离 |
@@ -41,9 +41,9 @@ make build
 
 | 快捷键 | `Ctrl+Space` 前缀 | 功能 |
 |---|---|---|
-| `Alt+1..9` | `Ctrl+Space 1..9` | 切换 Task 1..9 |
-| `Alt+N` | `Ctrl+Space c` | 新建 Task（共享目录或 Git Worktree） |
-| `Alt+Shift+N` | `Ctrl+Space +` | 在当前 Task 新建 Tab |
+| `Alt+1..9` | `Ctrl+Space 1..9` | 切换 Workspace 1..9 |
+| `Alt+N` | `Ctrl+Space c` | 新建 Workspace（共享目录或 Git Worktree） |
+| `Alt+Shift+N` | `Ctrl+Space +` | 在当前 Workspace 新建 Tab |
 | `Alt+,` / `Alt+.` | `Ctrl+Space ,` / `.` | 上一个 / 下一个 Tab |
 | `Alt+Shift+W` | `Ctrl+Space &` | 关闭当前 Tab（有运行中进程时确认） |
 | `Alt+A` | `Ctrl+Space a` | 聚焦 Agent 主面板 |
@@ -57,7 +57,7 @@ make build
 | `Alt+P` | `Ctrl+Space p` | 跳转到待审批的 Permission 请求 |
 | `Ctrl+K` / `F1` | `Ctrl+Space :` | 打开统一 Command Palette |
 | `Ctrl+P` | `Ctrl+Space o` | Quick Open 文件（只读预览） |
-| `Ctrl+B` | `Ctrl+Space b` | 折叠 / 展开左侧 Task 列表 |
+| `Ctrl+B` | `Ctrl+Space b` | 折叠 / 展开左侧 Workspace 列表 |
 | `Ctrl+Q` | `Ctrl+Space q` | Detach 守护进程（前台模式下退出） |
 
 ## 原生 Agent 对话
@@ -77,8 +77,8 @@ dodo .                                 # 启动工作台（macOS/Linux 默认由
 dodo --no-daemon .                     # 前台运行，不启用守护进程
 dodo --list-daemons                    # 查看运行中的守护进程
 dodo --kill-daemon .                   # 停止当前目录的守护进程
-dodo --doctor                          # 检查工具链、Native Agent 与 ACP Agent
-dodo --agent-run "explain main.go"     # 无头运行 Native Agent
+dodo --doctor                          # 检查工具链、内置 dodo 与 ACP Agent
+dodo --agent-run "explain main.go"     # 无头运行内置 dodo
 dodo --acp-serve                       # 作为标准 ACP v1 stdio 服务端
 ```
 

@@ -42,7 +42,7 @@ func (f FocusTarget) Label() string {
 	case FocusFiles:
 		return "Files (RO)"
 	case FocusSidebar:
-		return "Tasks"
+		return "Workspaces"
 	default:
 		return "Agent"
 	}
@@ -89,6 +89,8 @@ type App struct {
 	agentViews map[int]*agentPaneView
 	diffViews  map[int]*diffPaneView
 	filesViews map[int]*filesPaneView
+	prStates   map[string]*prState // gh pull request cache keyed by workspace root
+	prSeq      uint64              // monotonic gh request id; rejects stale results
 
 	// Modal overlay (Tier 1 input)
 	modal *Modal
@@ -715,7 +717,7 @@ func (a *App) Draw() {
 		return
 	}
 
-	// The tab strip only takes a row when the task has more than one tab.
+	// The tab strip only takes a row when the workspace has more than one tab.
 	_, tabs := a.mgr.WorkspaceTabs()
 	singleTab := len(tabs) <= 1
 	bodyY := 2
@@ -794,7 +796,7 @@ func (a *App) pruneClosedPaneViews() {
 	}
 }
 
-// syncSidebarIndex keeps the sidebar cursor on the active task unless the user is browsing it.
+// syncSidebarIndex keeps the sidebar cursor on the active workspace unless the user is browsing it.
 func (a *App) syncSidebarIndex() {
 	if a.focus == FocusSidebar {
 		return

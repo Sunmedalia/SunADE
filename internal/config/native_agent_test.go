@@ -381,3 +381,100 @@ func TestNativeAgentModesContextWindowAndAutoCompactConfig(t *testing.T) {
 		t.Fatalf("expected contextWindow validation error, got %v", err)
 	}
 }
+
+func TestNativeAgentIDLegacyAliasesNormalizeToDodo(t *testing.T) {
+	if NativeAgentID != "dodo" {
+		t.Fatalf("NativeAgentID = %q, want dodo", NativeAgentID)
+	}
+	for _, id := range []string{"dodo", "DODO", " dodo-native ", "native"} {
+		if !IsNativeAgentID(id) {
+			t.Fatalf("IsNativeAgentID(%q) = false, want true", id)
+		}
+	}
+	for _, id := range []string{"", "claude", "dodo-x"} {
+		if IsNativeAgentID(id) {
+			t.Fatalf("IsNativeAgentID(%q) = true, want false", id)
+		}
+	}
+	for _, legacy := range []string{"dodo-native", "native"} {
+		c := Default()
+		c.DefaultAgent = legacy
+		if err := c.normalizeAgents(); err != nil {
+			t.Fatal(err)
+		}
+		if c.DefaultAgent != NativeAgentID {
+			t.Fatalf("legacy defaultAgent %q normalized to %q, want %q", legacy, c.DefaultAgent, NativeAgentID)
+		}
+	}
+}
+
+// Old configs could define an ACP agent under a key that is now a legacy alias
+// of the built-in agent (e.g. "Native"); it must keep loading and keep winning.
+func TestLegacyAliasACPAgentStillSelectedAfterUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	raw := `{"defaultAgent":"Native","agents":{"Native":{"command":"my-acp-agent"},"native":{"command":"other-acp"}}}`
+	if err := os.WriteFile(cfgPath, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("legacy config must still load: %v", err)
+	}
+	if c.DefaultAgent != "Native" {
+		t.Fatalf("defaultAgent = %q, want the configured ACP agent \"Native\"", c.DefaultAgent)
+	}
+	for _, id := range []string{"Native", "native"} {
+		if SelectsNativeAgent(c.Agents, id) {
+			t.Fatalf("%q is a configured ACP agent and must not resolve to the built-in agent", id)
+		}
+	}
+	if !SelectsNativeAgent(c.Agents, "dodo") || !SelectsNativeAgent(c.Agents, "dodo-native") {
+		t.Fatal("dodo / dodo-native must still select the built-in agent")
+	}
+	if !SelectsNativeAgent(map[string]AgentConfig{}, "native") || SelectsNativeAgent(map[string]AgentConfig{}, "Native") {
+		t.Fatal("without an ACP key, legacy alias matching must follow the historic rules (\"native\" exact)")
+	}
+}
+
+func TestReservedDodoACPKeyIsSkippedWithWarning(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	raw := `{"defaultAgent":"dodo","agents":{"Dodo":{"command":"x"},"claude":{"command":"claude-code-acp"}}}`
+	if err := os.WriteFile(cfgPath, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("a reserved ACP key must not abort config load (--doctor must keep working): %v", err)
+	}
+	if _, ok := c.Agents["Dodo"]; ok {
+		t.Fatal("reserved ACP key must be dropped from the runtime agent map")
+	}
+	if c.DefaultAgent != NativeAgentID {
+		t.Fatalf("defaultAgent = %q, want %q", c.DefaultAgent, NativeAgentID)
+	}
+	found := false
+	for _, w := range c.LoadWarnings {
+		found = found || strings.Contains(w, "reserved")
+	}
+	if !found {
+		t.Fatalf("expected a load warning about the reserved key, got %v", c.LoadWarnings)
+	}
+}
+
+func TestRequireCommandPermissionDefaultsOffForAutoMode(t *testing.T) {
+	na := DefaultNativeAgentConfig()
+	if na.EffectiveRequireCommandPermission() {
+		t.Fatal("auto mode must not gate medium-risk commands by default")
+	}
+	on, off := true, false
+	na.RequireCommandPermission = &on
+	if !na.EffectiveRequireCommandPermission() {
+		t.Fatal("explicit requireCommandPermission=true must be honored")
+	}
+	na.RequireCommandPermission = &off
+	if na.EffectiveRequireCommandPermission() {
+		t.Fatal("explicit requireCommandPermission=false must be honored")
+	}
+}

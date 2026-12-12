@@ -27,13 +27,13 @@ var builtinSlashCmds = []slashCmd{
 	{"/effort", "Set reasoning effort (off / low / medium / high / max)"},
 	{"/thinking", "Set thinking display (stream_collapse / expanded / collapsed / hidden)"},
 	{"/config", "Open Native Agent Settings hub"},
-	{"/agent", "Switch agent (dodo-native / Claude Code / Codex / Gemini)"},
+	{"/agent", "Switch agent (dodo / Claude Code / Codex / Gemini)"},
 	{"/model", "Select LLM provider & model"},
 	{"/apikey", "Configure LLM provider API key (0600 secrets)"},
 	{"/sessions", "Browse and resume saved Native Agent sessions"},
-	{"/worktree", "Create an isolated Git Worktree task"},
+	{"/worktree", "Create an isolated Git Worktree workspace"},
 	{"/theme", "Switch color theme (dodo / dodo-paper / community)"},
-	{"/rewind", "Roll back last (or specified) Native Agent checkpoint"},
+	{"/rewind", "Roll back last (or specified) dodo checkpoint"},
 	{"/compact", "Compact conversation context (/compact [focus])"},
 	{"/clear", "Clear conversation and start fresh session"},
 	{"/help", "Show unified keyboard shortcuts"},
@@ -267,7 +267,7 @@ func (a *App) drawAgentWelcome(r core.Rect, snap core.AgentSnapshot) {
 	}
 	a.put(x, y, r.X+r.W-x, mark+"  dodo", a.styles.Accent.Bold(true))
 	if y+1 < r.Y+r.H {
-		a.put(x, y+1, r.X+r.W-x, "Start a conversation in this task", a.styles.Base.Bold(true))
+		a.put(x, y+1, r.X+r.W-x, "Start a conversation in this workspace", a.styles.Base.Bold(true))
 	}
 	for i, row := range [][2]string{{"@file", "Attach a file or line range"}, {"/model", "Choose a provider and model"}, {"Tab", "Change mode · " + snap.Mode}, {"Ctrl+K", "Browse commands"}} {
 		yy := y + 3 + i
@@ -923,7 +923,7 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 			}()
 			return
 		case "/help":
-			p.Agent.AppendSystem("Shortcuts: Alt+T Terminal | Alt+D Diff | Alt+F Files (again = hide, kept alive) | Alt+A Agent | Alt+W Close Pane | Alt+N New Task | Alt+1..9 Switch Task | Alt+Shift+N New Tab | Alt+,/Alt+. Switch Tab | Alt+Shift+W Close Tab | Alt+Z Zoom | Alt+P Permissions | Ctrl+K Command Palette | Ctrl+P Quick Open | Ctrl+Space tmux prefix")
+			p.Agent.AppendSystem("Shortcuts: Alt+T Terminal | Alt+D Diff | Alt+F Files (again = hide, kept alive) | Alt+A Agent | Alt+W Close Pane | Alt+N New Workspace | Alt+1..9 Switch Workspace | Alt+Shift+N New Tab | Alt+,/Alt+. Switch Tab | Alt+Shift+W Close Tab | Alt+Z Zoom | Alt+P Permissions | Ctrl+K Command Palette | Ctrl+P Quick Open | Ctrl+Space tmux prefix")
 			return
 		}
 	}

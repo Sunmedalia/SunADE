@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -65,7 +66,7 @@ func (p *Pane) ActiveTerminal() *TerminalTab {
 	return p.Terms[p.ActiveTab]
 }
 
-// Workspace represents one isolated development task (either sharing the main
+// Workspace represents one isolated development workspace (either sharing the main
 // repository root or running in its own Git Worktree & branch).
 type Workspace struct {
 	ID         int
@@ -186,6 +187,7 @@ type WorkspaceManager struct {
 	skipTermPTY bool
 
 	workspaces []*Workspace
+	switching  map[string]bool // checkout roots with a branch switch running
 	activeWSID int
 	nextWSID   int
 	nextPaneID int
@@ -274,6 +276,8 @@ func (m *WorkspaceManager) newWorkspaceLocked(title, root string, isWT bool, bra
 		Review:     NewReviewController(root, m.backend, m.emitChange),
 		Files:      NewFilesController(root, m.backend),
 	}
+	checkoutRoot := ws.Root
+	ws.Review.onCheckout = func(branch string) { m.syncCheckoutBranch(checkoutRoot, branch) }
 	return ws, m.newWorkspaceTabLocked(ws, kind)
 }
 
@@ -409,6 +413,160 @@ func (m *WorkspaceManager) activeWorkspaceLocked() *Workspace {
 	return nil
 }
 
+// SetWorkspaceBranch records the branch a workspace now has checked out.
+func (m *WorkspaceManager) SetWorkspaceBranch(wsID int, branch string) {
+	m.mu.Lock()
+	for _, ws := range m.workspaces {
+		if ws.ID == wsID {
+			ws.Branch = branch
+		}
+	}
+	m.mu.Unlock()
+	m.emitChange()
+}
+
+// ErrSwitchInProgress is returned when a checkout already has a branch switch running.
+var ErrSwitchInProgress = errors.New("a branch switch is already running for this checkout")
+
+// ErrReviewRebuild wraps a failure that happened after the checkout itself
+// succeeded: the branch changed, but the Diff review could not be rebuilt.
+var ErrReviewRebuild = errors.New("switched branch, but the Diff review could not be rebuilt")
+
+// ErrSwitchIncomplete wraps a `git switch` error reported after the checkout
+// had already changed (e.g. a failing post-checkout hook) or when the
+// resulting HEAD could not be confirmed. The tasks were updated and their
+// review baselines rebuilt for the new HEAD anyway.
+var ErrSwitchIncomplete = errors.New("git switch reported an error, but the checkout changed")
+
+// ErrCheckoutUnconfirmed accompanies ErrSwitchIncomplete when the branch
+// after the failed switch could not be read; task branch labels are left as
+// they were.
+var ErrCheckoutUnconfirmed = errors.New("the resulting branch could not be confirmed")
+
+// BeginBranchSwitch freezes the Diff review of every task whose checkout is
+// root, so no Accept/Reject can write an old baseline while HEAD moves. Call
+// it on the UI loop; the returned function runs `git switch` (blocking), then
+// updates the branch of all those tasks and rebuilds their review baselines
+// from the new HEAD. On failure the reviews are unfrozen unchanged.
+//
+// Switches are serialized per checkout: while one is running, another call
+// for the same root returns ErrSwitchInProgress. The returned function must be
+// called exactly once.
+func (m *WorkspaceManager) BeginBranchSwitch(root string) (func(ctx context.Context, name string) error, error) {
+	root = filepath.Clean(root)
+	m.mu.Lock()
+	if m.switching[root] {
+		m.mu.Unlock()
+		return nil, ErrSwitchInProgress
+	}
+	if m.switching == nil {
+		m.switching = map[string]bool{}
+	}
+	m.switching[root] = true
+	var targets []*Workspace
+	for _, ws := range m.workspaces {
+		if filepath.Clean(ws.Root) == root {
+			targets = append(targets, ws)
+		}
+	}
+	m.mu.Unlock()
+	for _, ws := range targets {
+		ws.Review.BeginRebase()
+	}
+	return func(ctx context.Context, name string) error {
+		defer func() {
+			m.mu.Lock()
+			delete(m.switching, root)
+			m.mu.Unlock()
+			m.emitChange()
+		}()
+		before, beforeErr := m.backend.GitReadStatus(ctx, root)
+		switchErr := m.backend.GitSwitchBranch(ctx, root, name)
+		after, afterErr := m.backend.GitReadStatus(ctx, root)
+		if switchErr != nil {
+			// git exits non-zero for failures after the worktree was updated
+			// too (post-checkout hooks), so only an unchanged, confirmed HEAD
+			// proves the old baselines are still valid.
+			unchanged := beforeErr == nil && afterErr == nil && sameCheckout(before, after)
+			if unchanged {
+				for _, ws := range targets {
+					_ = ws.Review.EndRebase(ctx, false)
+				}
+				return switchErr
+			}
+		}
+		if afterErr == nil && after.Branch != "" {
+			m.mu.Lock()
+			for _, ws := range targets {
+				ws.Branch = after.Branch
+			}
+			m.mu.Unlock()
+		} else if switchErr == nil {
+			m.mu.Lock()
+			for _, ws := range targets {
+				ws.Branch = name
+			}
+			m.mu.Unlock()
+		}
+		// Rebuild (or, if git cannot be read, clear) every baseline.
+		var rebuildErr error
+		for _, ws := range targets {
+			if err := ws.Review.EndRebase(ctx, true); err != nil && rebuildErr == nil {
+				rebuildErr = err
+			}
+		}
+		var errs []error
+		if switchErr != nil {
+			errs = append(errs, fmt.Errorf("%w: %v", ErrSwitchIncomplete, switchErr))
+			if afterErr != nil {
+				errs = append(errs, fmt.Errorf("%w: %v", ErrCheckoutUnconfirmed, afterErr))
+			}
+		}
+		if rebuildErr != nil {
+			errs = append(errs, fmt.Errorf("%w: %v", ErrReviewRebuild, rebuildErr))
+		}
+		return errors.Join(errs...)
+	}, nil
+}
+
+// syncCheckoutBranch records the branch a status read found for root on every
+// task using that checkout, e.g. after a terminal `git switch` or once git can
+// be read again after an unconfirmed switch. Branch-keyed PR details follow
+// the label automatically. Must not be called with m.mu held.
+func (m *WorkspaceManager) syncCheckoutBranch(root, branch string) {
+	if branch == "" {
+		return
+	}
+	root = filepath.Clean(root)
+	changed := false
+	m.mu.Lock()
+	for _, ws := range m.workspaces {
+		if filepath.Clean(ws.Root) == root && ws.Branch != branch {
+			ws.Branch = branch
+			changed = true
+		}
+	}
+	m.mu.Unlock()
+	if changed {
+		m.emitChange()
+	}
+}
+
+// sameCheckout reports whether two status reads show the same HEAD commit and branch.
+func sameCheckout(a, b gitservice.Status) bool {
+	return a.Head == b.Head && a.Branch == b.Branch && a.Detached == b.Detached && a.HasCommits == b.HasCommits
+}
+
+// WorkspaceBranch returns the branch recorded for a workspace under the manager lock.
+func (m *WorkspaceManager) WorkspaceBranch(ws *Workspace) string {
+	if ws == nil {
+		return ""
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return ws.Branch
+}
+
 func (m *WorkspaceManager) Workspaces() []*Workspace {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -510,13 +668,15 @@ func (m *WorkspaceManager) CreateSharedWorkspace(title string, initialKind PaneK
 	if initialKind == "" {
 		initialKind = PaneAgent
 	}
-	m.mu.Lock()
+	// Read git status before taking the lock: it spawns a subprocess and
+	// every render path needs m.mu.
 	branch := ""
 	if st, err := m.backend.GitReadStatus(context.Background(), m.root); err == nil {
 		branch = st.Branch
 	}
+	m.mu.Lock()
 	if strings.TrimSpace(title) == "" {
-		title = fmt.Sprintf("task-%d", m.nextWSID)
+		title = fmt.Sprintf("workspace-%d", m.nextWSID)
 	}
 	ws, p := m.newWorkspaceLocked(title, m.root, false, branch, "", initialKind)
 	m.workspaces = append(m.workspaces, ws)
@@ -550,8 +710,13 @@ func (m *WorkspaceManager) CreateWorktreeWorkspace(ctx context.Context, name, ba
 	return ws, p, nil
 }
 
-// CloseWorkspace closes a workspace (refuses closing the last remaining workspace).
-func (m *WorkspaceManager) CloseWorkspace(wsID int, removeWorktree bool) error {
+// CloseWorkspace closes a workspace and stops its shells and agents (refuses
+// closing the last remaining workspace). It never touches the disk; use
+// RemoveWorktree afterwards to delete a worktree workspace's directory.
+//
+// The closed *Workspace is left untouched: renderers may still hold it while it
+// is being detached, so it must not be mutated here.
+func (m *WorkspaceManager) CloseWorkspace(wsID int) error {
 	m.mu.Lock()
 	if len(m.workspaces) <= 1 {
 		m.mu.Unlock()
@@ -569,8 +734,10 @@ func (m *WorkspaceManager) CloseWorkspace(wsID int, removeWorktree bool) error {
 		return fmt.Errorf("workspace %d not found", wsID)
 	}
 	ws := m.workspaces[idx]
-	panes := ws.Panes
-	ws.Panes = nil
+	panes := make([]*Pane, 0, len(ws.Panes))
+	for _, p := range ws.Panes {
+		panes = append(panes, p)
+	}
 	m.workspaces = append(m.workspaces[:idx], m.workspaces[idx+1:]...)
 	if m.activeWSID == ws.ID {
 		nextIdx := idx
@@ -584,10 +751,55 @@ func (m *WorkspaceManager) CloseWorkspace(wsID int, removeWorktree bool) error {
 	for _, p := range panes {
 		closePaneResources(p)
 	}
-	if removeWorktree && ws.IsWorktree {
-		_ = gitservice.RemoveWorktree(context.Background(), m.root, ws.Root, false, false)
-	}
 	m.emitChange()
+	return nil
+}
+
+// ErrWorktreeKept reports that a workspace was closed but its worktree could not be removed.
+var ErrWorktreeKept = errors.New("workspace closed, but worktree kept")
+
+// WorktreeChangedError reports that a worktree's uncommitted changes differ from
+// the ones the user confirmed discarding, so the forced removal was not run.
+type WorktreeChangedError struct {
+	Current gitservice.WorktreeSnapshot
+}
+
+func (e *WorktreeChangedError) Error() string {
+	return fmt.Sprintf("uncommitted changes differ from the confirmed ones (now %d change(s))", e.Current.Len())
+}
+
+// RemoveWorktree deletes the directory of an already closed worktree workspace;
+// its branch is always kept. With confirmed == nil the removal is safe and git
+// refuses a dirty worktree. Otherwise the removal is forced, but only if the
+// worktree's changes still equal confirmed, i.e. exactly what the user agreed to
+// discard; if not, the returned error wraps a *WorktreeChangedError carrying the
+// current changes. Every failure wraps ErrWorktreeKept.
+func (m *WorkspaceManager) RemoveWorktree(ctx context.Context, root string, confirmed *gitservice.WorktreeSnapshot) error {
+	kept := func(err error) error { return fmt.Errorf("%w: %w", ErrWorktreeKept, err) }
+	m.mu.RLock()
+	for _, ws := range m.workspaces {
+		if filepath.Clean(ws.Root) == filepath.Clean(root) {
+			m.mu.RUnlock()
+			return kept(fmt.Errorf("workspace %q still uses %s", ws.DisplayTitle(), root))
+		}
+	}
+	m.mu.RUnlock()
+
+	force := confirmed != nil
+	if force {
+		// Re-read right before removing: shells, agents or the user may have
+		// written files since the confirmation was shown.
+		current, err := gitservice.SnapshotWorktreeChanges(ctx, root)
+		if err != nil {
+			return kept(err)
+		}
+		if !current.Equal(*confirmed) {
+			return kept(&WorktreeChangedError{Current: current})
+		}
+	}
+	if err := gitservice.RemoveWorktree(ctx, m.root, root, force, false); err != nil {
+		return kept(err)
+	}
 	return nil
 }
 

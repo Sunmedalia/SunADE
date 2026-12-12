@@ -179,7 +179,7 @@ func (a *App) openNativeSettingsModal() {
 		},
 		{
 			Label:  "Session History",
-			Detail: "Browse and resume saved Native Agent conversations in this task",
+			Detail: "Browse and resume saved Native Agent conversations in this workspace",
 			Badge:  "/sessions",
 			Action: a.openSessionsModal,
 		},
@@ -641,7 +641,7 @@ func (a *App) openSessionsModal() {
 		return
 	}
 	if len(sessions) == 0 {
-		a.Toast("No saved Native Agent sessions in this task")
+		a.Toast("No saved Native Agent sessions in this workspace")
 		return
 	}
 	items := make([]ModalItem, 0, len(sessions))
