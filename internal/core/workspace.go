@@ -49,6 +49,9 @@ type Pane struct {
 	ActiveTab int
 	NextTabID int
 
+	// Live external CLI agent telemetry reported via `dodo hook` / `dodo mux hook`.
+	ExternalAgent *ExternalAgentStatus
+
 	// Cached last layout rect for mouse hits and mux capture/resize.
 	Rect Rect
 }
@@ -471,6 +474,10 @@ func (m *WorkspaceManager) spawnTerminalTabWithOptsLocked(ws *Workspace, p *Pane
 				})
 			},
 			OnCommandFinished: func(exitCode int, hasCode bool) {
+				m.mu.Lock()
+				clearedExt := p.ExternalAgent != nil
+				p.ExternalAgent = nil
+				m.mu.Unlock()
 				ev := daemon.MuxEvent{
 					Type:        "pane.cmd_done",
 					WorkspaceID: wsID,
@@ -482,12 +489,16 @@ func (m *WorkspaceManager) spawnTerminalTabWithOptsLocked(ws *Workspace, p *Pane
 					ev.ExitCode = &ec
 				}
 				m.publishEvent(ev)
+				if clearedExt {
+					m.emitChange()
+				}
 			},
 			OnExited: func(info terminal.ExitInfo) {
 				m.mu.Lock()
 				tab.Exited = true
 				tab.ExitCode = info.Code
 				tab.ExitErr = info.Err
+				p.ExternalAgent = nil
 				if info.Code == 0 {
 					m.closeTerminalTabLocked(ws, p, tab)
 				}
@@ -729,19 +740,34 @@ func (m *WorkspaceManager) WorkspaceStatuses() []WorkspaceStatus {
 			}
 			for _, pid := range tab.allPaneIDs() {
 				p := ws.Panes[pid]
-				if p == nil || p.Agent == nil {
+				if p == nil {
 					continue
 				}
-				as := p.Agent.summary()
-				if as.TurnActive {
-					ts.RunningCount++
-					st.RunningCount++
+				if p.Agent != nil {
+					as := p.Agent.summary()
+					if as.TurnActive {
+						ts.RunningCount++
+						st.RunningCount++
+					}
+					ts.PermCount += len(as.Permissions)
+					st.PermCount += len(as.Permissions)
+					if as.State == "error" {
+						ts.HasError = true
+						st.HasError = true
+					}
 				}
-				ts.PermCount += len(as.Permissions)
-				st.PermCount += len(as.Permissions)
-				if as.State == "error" {
-					ts.HasError = true
-					st.HasError = true
+				if ext := p.ExternalAgent; ext != nil {
+					switch ext.State {
+					case "running":
+						ts.RunningCount++
+						st.RunningCount++
+					case "permission":
+						ts.PermCount++
+						st.PermCount++
+					case "error":
+						ts.HasError = true
+						st.HasError = true
+					}
 				}
 			}
 			st.Tabs = append(st.Tabs, ts)
@@ -769,6 +795,15 @@ func (m *WorkspaceManager) GlobalStats() GlobalStats {
 					g.RunningAgents++
 				}
 				g.PendingPermissions += len(as.Permissions)
+			}
+			if ext := p.ExternalAgent; ext != nil {
+				g.ActiveAgents++
+				switch ext.State {
+				case "running":
+					g.RunningAgents++
+				case "permission":
+					g.PendingPermissions++
+				}
 			}
 			if p.Kind == PaneTerminal {
 				g.Terminals += len(p.Terms)
@@ -1270,14 +1305,18 @@ func (m *WorkspaceManager) AddTerminalTab() *TerminalTab {
 	return tab
 }
 
-// JumpToPendingPermission focuses the first workspace & agent pane that has a pending permission request.
+// JumpToPendingPermission focuses the first workspace & pane (Agent or Terminal
+// with an external agent hook) that has a pending permission request.
 func (m *WorkspaceManager) JumpToPendingPermission() (*Workspace, *Pane, *PendingPermission) {
 	m.mu.Lock()
 	for _, ws := range m.workspaces {
 		for _, tab := range ws.tabs {
 			for _, id := range tab.allPaneIDs() {
 				p := ws.Panes[id]
-				if p != nil && p.Agent != nil {
+				if p == nil {
+					continue
+				}
+				if p.Agent != nil {
 					snap := p.Agent.summary()
 					if len(snap.Permissions) > 0 {
 						m.focusPaneLocked(ws, p)
@@ -1286,6 +1325,24 @@ func (m *WorkspaceManager) JumpToPendingPermission() (*Workspace, *Pane, *Pendin
 						m.emitChange()
 						return ws, p, snap.Permissions[0]
 					}
+				}
+				if ext := p.ExternalAgent; ext != nil && ext.State == "permission" {
+					title := ext.Message
+					if title == "" {
+						title = ext.Agent + " waiting for approval"
+					}
+					perm := &PendingPermission{
+						ID:        fmt.Sprintf("ext-perm-%d", p.ID),
+						AgentName: ext.Agent,
+						ToolName:  ext.Tool,
+						Title:     title,
+						CreatedAt: ext.UpdatedAt,
+					}
+					m.focusPaneLocked(ws, p)
+					tab.ZoomedPaneID = 0
+					m.mu.Unlock()
+					m.emitChange()
+					return ws, p, perm
 				}
 			}
 		}

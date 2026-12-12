@@ -337,6 +337,17 @@ func (m *WorkspaceManager) HandleControlRPC(ctx context.Context, action string, 
 		}
 		return marshalControl(res)
 
+	case daemon.ActionMuxHook:
+		var req daemon.MuxHookRequest
+		if err := decodeOptionalJSON(payload, &req); err != nil {
+			return nil, invalidControl(err.Error())
+		}
+		res, err := m.muxHook(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return marshalControl(res)
+
 	case daemon.ActionMuxDumpLayout:
 		var req daemon.MuxTargetRequest
 		if err := decodeOptionalJSON(payload, &req); err != nil {
@@ -511,6 +522,18 @@ func (m *WorkspaceManager) paneInfoLocked(ws *Workspace, p *Pane) (daemon.MuxPan
 			}
 		} else {
 			info.Title = "terminal"
+		}
+		if ext := p.ExternalAgent; ext != nil {
+			info.ExternalAgent = ext.Agent
+			info.ExternalAgentState = ext.State
+			info.ExternalAgentMsg = ext.Message
+			if ext.State == "permission" {
+				info.PendingPermissions = 1
+			}
+			if ext.State == "running" {
+				busy := false
+				info.Idle = &busy
+			}
 		}
 	case PaneDiff:
 		sum := ws.Review.Summary()

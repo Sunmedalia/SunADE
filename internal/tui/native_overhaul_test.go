@@ -537,3 +537,185 @@ func TestConfigPaneHierarchicalNavigationEscBackAndBypassMode(t *testing.T) {
 		t.Fatalf("expected 4th Esc at root to close Config pane and focus Agent, active=%+v focus=%v", ws.ActivePane(), app.focus)
 	}
 }
+
+func TestModelDropdownSearchBoxWhenExceedingVisibleRows(t *testing.T) {
+	app, scr, _, _ := newTestApp(t, 120, 36)
+	app.Draw()
+	ws := app.mgr.ActiveWorkspace()
+	p := ws.ActivePane()
+	v := app.agentView(p.ID)
+
+	// 1. Default provider catalog has >12 models, so opening the Model dropdown shows a Search box immediately.
+	app.openModelDropdown(v.modelRect)
+	if app.modal == nil || !app.modal.Dropdown || !app.modal.Filterable {
+		t.Fatalf("expected filterable Model dropdown, got %+v", app.modal)
+	}
+	if len(app.modal.Items) <= 12 {
+		t.Fatalf("expected >12 default model items, got %d", len(app.modal.Items))
+	}
+	app.Draw()
+	txt := screenText(scr)
+	if !strings.Contains(txt, "⌕ Search models…") {
+		t.Fatalf("expected visible search box when models exceed displayed rows:\n%s", txt)
+	}
+	if app.modal.itemRect.Y != app.modal.rect.Y+2 {
+		t.Fatalf("expected item list to start below search box row: rect=%+v itemRect=%+v", app.modal.rect, app.modal.itemRect)
+	}
+
+	// Typing filters models and resets selection to the top match.
+	for _, ch := range "gpt-5.4" {
+		app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, string(ch), tcell.ModNone))
+	}
+	app.Draw()
+	if app.modal.Selected != 0 || len(app.modal.Visible) != 1 || !strings.Contains(app.modal.Visible[0].Label, "gpt-5.4") {
+		t.Fatalf("expected typing in search box to filter to gpt-5.4 at index 0, got sel=%d visible=%+v", app.modal.Selected, app.modal.Visible)
+	}
+	if !strings.Contains(screenText(scr), "⌕ gpt-5.4") {
+		t.Fatalf("expected typed search query rendered in search box:\n%s", screenText(scr))
+	}
+	// First Esc clears the search query while keeping the dropdown open.
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
+	if app.modal == nil || app.modal.Input != "" {
+		t.Fatalf("expected first Esc to clear search input, got %+v", app.modal)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
+
+	// 2. When models fit within visible rows (<= 12), no search box is rendered until typing.
+	app.cfg.NativeAgent.Providers = map[string]config.LLMProviderConfig{
+		"custom": {
+			Name:         "Custom",
+			Kind:         "openai-chat",
+			DefaultModel: "mini-1",
+			Models:       []config.ModelConfig{{ID: "mini-1"}, {ID: "mini-2"}},
+		},
+	}
+	app.openModelDropdown(v.modelRect)
+	app.Draw()
+	if len(app.modal.Items) > 12 {
+		t.Fatalf("expected compact item list (<=12), got %d", len(app.modal.Items))
+	}
+	if app.modal.itemRect.Y != app.modal.rect.Y+1 {
+		t.Fatalf("expected no search box row when models fit within visible rows: rect=%+v itemRect=%+v", app.modal.rect, app.modal.itemRect)
+	}
+	if strings.Contains(screenText(scr), "⌕ Search models…") {
+		t.Fatalf("did not expect search box when models fit within visible rows")
+	}
+}
+
+func TestConfigPaneModelSearchBoxOnOverflow(t *testing.T) {
+	app, scr, _, _ := newTestApp(t, 120, 16)
+	app.openConfigPane()
+	ws := app.mgr.ActiveWorkspace()
+	cfgPane := ws.ActivePane()
+	cv := app.configView(cfgPane.ID)
+	cv.push(configPageFrame{kind: configPageModel})
+	app.Draw()
+
+	txt := screenText(scr)
+	if !strings.Contains(txt, "Search models…") {
+		t.Fatalf("expected Config pane Model & Provider page to show search box on overflow:\n%s", txt)
+	}
+	// Clicking the search box activates filtering mode.
+	lines := strings.Split(strings.TrimSuffix(txt, "\n"), "\n")
+	searchRow, searchX := -1, -1
+	for y, line := range lines {
+		if pos := strings.Index(line, "Search models…"); pos >= 0 {
+			searchRow = y
+			searchX = displayWidth(line[:pos])
+			break
+		}
+	}
+	if searchRow < 0 {
+		t.Fatalf("missing search box row in Config pane:\n%s", txt)
+	}
+	app.HandleEvent(tcell.NewEventMouse(searchX, searchRow, tcell.Button1, tcell.ModNone))
+	app.HandleEvent(tcell.NewEventMouse(searchX, searchRow, tcell.ButtonNone, tcell.ModNone))
+	if !cv.current().filtering {
+		t.Fatal("expected clicking Config pane search box to activate filtering mode")
+	}
+}
+
+func TestConfigPaneHooksPageDetectsInstallsAndUninstallsHarnesses(t *testing.T) {
+	app, scr, _, dir := newTestApp(t, 140, 36)
+	fakeHome := t.TempDir()
+
+	// Inject deterministic harness detection backed by temp home & workspace dirs.
+	app.harnessDetectFn = func(opts config.HarnessDetectOptions) []config.ExternalHarnessStatus {
+		opts.HomeDir = fakeHome
+		opts.LookPath = func(name string) (string, error) {
+			switch name {
+			case "claude":
+				return "/usr/local/bin/claude", nil
+			case "codex":
+				return "/usr/local/bin/codex", nil
+			case "opencode":
+				return "/usr/local/bin/opencode", nil
+			default:
+				return "", os.ErrNotExist
+			}
+		}
+		return config.DetectExternalHarnesses(opts)
+	}
+
+	// 1. Open Config via /hooks slash command directly onto Agent Hooks page.
+	ws := app.mgr.ActiveWorkspace()
+	ap := ws.ActivePane()
+	av := app.agentView(ap.ID)
+	av.input = []rune("/hooks")
+	av.cursor = len(av.input)
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	app.Draw()
+
+	cfgPane := ws.ActivePane()
+	if cfgPane == nil || cfgPane.Kind != core.PaneConfig || app.focus != FocusConfig {
+		t.Fatalf("expected /hooks to open Config pane, got pane=%+v focus=%v", cfgPane, app.focus)
+	}
+	cv := app.configView(cfgPane.ID)
+	if cv.current().kind != configPageHooks {
+		t.Fatalf("expected configPageHooks active, got %v", cv.current().kind)
+	}
+	txt := screenText(scr)
+	if !strings.Contains(txt, "Claude Code") || !strings.Contains(txt, "Codex CLI") || !strings.Contains(txt, "OpenCode (CLI)") {
+		t.Fatalf("expected detected harnesses listed on Agent Hooks page:\n%s", txt)
+	}
+
+	// 2. Toggle Hook Scope (index 0) from user -> project.
+	cv.current().selected = 0
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	app.Draw()
+	if !cv.hookProjectScope {
+		t.Fatal("expected Hook Scope toggled to project")
+	}
+
+	// 3. Install Claude Code hook in project scope (index 1).
+	cv.current().selected = 1
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	app.Draw()
+	claudeProjFile := filepath.Join(dir, ".claude", "settings.local.json")
+	if !config.IsExternalHookInstalled("claude", claudeProjFile) {
+		t.Fatalf("expected Claude hook installed at %s (toast=%q)", claudeProjFile, app.toast)
+	}
+	if !strings.Contains(screenText(scr), "hooked · uninstall") {
+		t.Fatalf("expected hooked badge after install:\n%s", screenText(scr))
+	}
+
+	// 4. Press Enter on Claude Code again -> uninstalls the hook cleanly.
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	app.Draw()
+	if config.IsExternalHookInstalled("claude", claudeProjFile) {
+		t.Fatalf("expected Claude hook uninstalled from %s", claudeProjFile)
+	}
+	if !strings.Contains(app.toast, "Uninstalled Claude Code hook") {
+		t.Fatalf("expected uninstall toast, got %q", app.toast)
+	}
+
+	// 5. Esc steps back to Settings root showing detected harness count.
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
+	app.Draw()
+	if cv.current().kind != configPageRoot {
+		t.Fatalf("expected Esc to return to Settings root, got %v", cv.current().kind)
+	}
+	if !strings.Contains(screenText(scr), "Agent Hooks (Harnesses)") {
+		t.Fatalf("expected Agent Hooks entry on Settings root:\n%s", screenText(scr))
+	}
+}

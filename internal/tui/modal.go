@@ -200,18 +200,27 @@ func (a *App) drawDropdown(screenW, screenH int, m *Modal) {
 			maxRowW = rw
 		}
 	}
+	if m.Filterable && m.Placeholder != "" {
+		if pw := displayWidth(m.Placeholder) + 4; pw > maxRowW {
+			maxRowW = pw
+		}
+	}
 	w := max(16, min(56, screenW-2, maxRowW+4))
 
+	const maxDropdownRows = 12
+	spaceBelow := max(0, screenH-1-(anchor.Y+anchor.H))
+	spaceAbove := max(0, anchor.Y-1)
+	maxSideH := min(screenH-2, max(spaceBelow, spaceAbove))
+	maxRowsNoFilter := min(maxDropdownRows, max(1, maxSideH-2))
+
 	filterRows := 0
-	if m.Filterable && m.Input != "" {
+	if m.Filterable && (m.Input != "" || len(m.Items) > maxRowsNoFilter) {
 		filterRows = 1
 	}
 	visibleCount := len(m.Visible)
-	wantRows := max(1, min(12, visibleCount))
+	wantRows := max(1, min(maxDropdownRows, visibleCount))
 	wantH := wantRows + 2 + filterRows
 
-	spaceBelow := max(0, screenH-1-(anchor.Y+anchor.H))
-	spaceAbove := max(0, anchor.Y-1)
 	openBelow := spaceBelow >= wantH || (spaceAbove < wantH && spaceBelow >= spaceAbove)
 
 	var availH int
@@ -223,6 +232,9 @@ func (a *App) drawDropdown(screenW, screenH int, m *Modal) {
 	h := min(wantH, availH)
 	if h > screenH-2 {
 		h = max(3, screenH-2)
+	}
+	if h < 4 {
+		filterRows = 0
 	}
 	listH := max(1, h-2-filterRows)
 
@@ -257,7 +269,7 @@ func (a *App) drawDropdown(screenW, screenH int, m *Modal) {
 	badge := ""
 	if visibleCount > listH {
 		badge = fmt.Sprintf("%d/%d", m.Selected+1, visibleCount)
-	} else if m.Filterable && m.Input == "" {
+	} else if m.Filterable && m.Input == "" && filterRows == 0 {
 		badge = "type to filter"
 	}
 	inner := a.drawPaneFrame(m.rect, m.Title, badge, a.styles.Muted, true, 0)
@@ -269,10 +281,24 @@ func (a *App) drawDropdown(screenW, screenH int, m *Modal) {
 	if filterRows == 1 {
 		inR := core.Rect{X: inner.X, Y: inner.Y, W: inner.W, H: 1}
 		a.fill(inR, a.styles.Surface)
-		qText := "/ " + m.Input
-		a.put(inR.X+1, inR.Y, max(0, inR.W-2), fitLabel(qText, max(0, inR.W-2)), a.styles.Surface.Foreground(a.palette.FG))
+		prefix := "⌕ "
+		if a.ascii {
+			prefix = "/ "
+		}
+		prefixW := a.put(inR.X+1, inR.Y, max(0, inR.W-2), prefix, a.styles.Surface.Foreground(a.palette.Accent))
+		textX := inR.X + 1 + prefixW
+		textAvail := max(0, inR.X+inR.W-1-textX)
+		if m.Input == "" {
+			ph := m.Placeholder
+			if ph == "" {
+				ph = "Search…"
+			}
+			a.put(textX, inR.Y, textAvail, fitLabel(ph, textAvail), a.styles.Surface.Foreground(a.palette.Muted))
+		} else {
+			a.put(textX, inR.Y, textAvail, fitLabel(m.Input, textAvail), a.styles.Surface.Foreground(a.palette.FG))
+		}
 		if a.screen != nil {
-			cx := min(inR.X+inR.W-1, inR.X+1+displayWidth(qText))
+			cx := min(inR.X+inR.W-1, textX+displayWidth(m.Input))
 			a.screen.ShowCursor(cx, inR.Y)
 		}
 		listY++
@@ -287,7 +313,12 @@ func (a *App) drawDropdown(screenW, screenH int, m *Modal) {
 		start = m.Selected - listH + 1
 	}
 	rows := min(listH, visibleCount-start)
-	m.itemRect = core.Rect{X: inner.X, Y: listY, W: inner.W, H: rows}
+	hasSB := visibleCount > listH && inner.W > 12
+	contentW := inner.W
+	if hasSB {
+		contentW--
+	}
+	m.itemRect = core.Rect{X: inner.X, Y: listY, W: contentW, H: rows}
 	m.firstItem = start
 	sep := "  ·  "
 	if a.ascii {
@@ -326,6 +357,9 @@ func (a *App) drawDropdown(screenW, screenH int, m *Modal) {
 		} else {
 			a.put(rowR.X+1, rowR.Y, avail, fitLabel(lbl, avail), st)
 		}
+	}
+	if hasSB {
+		a.drawScrollbar(inner.X+inner.W-1, listY, listH, visibleCount, start, listH)
 	}
 }
 
@@ -366,6 +400,7 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 	case "escape":
 		if m.Dropdown && m.Filterable && m.Input != "" {
 			m.Input = ""
+			m.Selected = 0
 			m.refilter()
 			return
 		}
@@ -404,11 +439,13 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 		if len(m.Input) > 0 {
 			r := []rune(m.Input)
 			m.Input = string(r[:len(r)-1])
+			m.Selected = 0
 			m.refilter()
 		}
 	case "ctrl+u":
 		if len(m.Input) > 0 {
 			m.Input = ""
+			m.Selected = 0
 			m.refilter()
 		}
 	default:
@@ -429,6 +466,9 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 		if s := e.Str(); s != "" && !m.Confirm && e.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) == 0 {
 			if m.Filterable || m.OnSubmit != nil {
 				m.Input += s
+				if m.Filterable {
+					m.Selected = 0
+				}
 				m.refilter()
 			}
 		}
@@ -480,6 +520,7 @@ func (a *App) openCommandPalette() {
 			a.SyncFocusWithActivePane()
 		}},
 		{Label: "Native Agent Settings…", Detail: "Open Settings pane (model, mode, effort, endpoints, safety & budgets)", Badge: "/config", Action: a.openConfigPane},
+		{Label: "Manage Agent Hooks (Harnesses)…", Detail: "Detect installed harnesses (Claude/Gemini/Codex/Cursor) & install/uninstall hooks", Badge: "Hooks", Action: a.openHooksConfigPane},
 		{Label: "Switch Agent", Detail: "Choose built-in dodo or an external ACP Agent (Claude/Codex/Gemini)", Action: func() {
 			a.openAgentPickerModal()
 		}},
@@ -983,7 +1024,7 @@ func (a *App) openModelPickerWithRemote(remotePID string, remote []llm.RemoteMod
 	}
 	a.openModal(&Modal{
 		Title:       title,
-		Placeholder: "Filter models…",
+		Placeholder: "Search models…",
 		Hint:        "* Current model · Enter selects & saves to config.json",
 		Filterable:  true,
 		Dropdown:    anchorCopy != nil,

@@ -19,16 +19,29 @@ func (a *App) toggleSidebar() {
 	}
 }
 
-func (a *App) drawTopBar(singleTab bool) {
+// drawTopBar renders the single-row top tab bar: sidebar toggle on the left,
+// workspace tabs and compact "+" button as the primary content, and global
+// status pills anchored on the right.
+func (a *App) drawTopBar() {
 	r := a.topBarRect
 	a.fill(r, a.styles.Chrome)
 	ws := a.mgr.ActiveWorkspace()
 	stats := a.mgr.GlobalStats()
-	x := a.drawTopActions(r, ws, stats.PendingReviews, singleTab)
-	rx := r.X + r.W - 1
-	statusMinX := x + 12
 
-	// Status pills are anchored on the right and yield to the workspace title first.
+	x := r.X + 1
+	muted := a.styles.Chrome.Foreground(a.palette.Muted)
+	sidebarLabel := " ◧ "
+	if a.ascii {
+		sidebarLabel = " [|] "
+	}
+	sw := a.drawPill(x, r.Y, sidebarLabel, muted)
+	a.registerClick(core.Rect{X: x, Y: r.Y, W: sw, H: 1}, a.toggleSidebar)
+	x += sw + 1
+
+	rx := r.X + r.W - 1
+	statusMinX := x + min(24, max(12, (r.W-x)/2))
+
+	// Status pills are anchored on the right and yield to the tab strip first.
 	pill := func(label string, st tcell.Style, onClick func()) {
 		w := displayWidth(label)
 		if rx-w < statusMinX {
@@ -66,78 +79,9 @@ func (a *App) drawTopBar(singleTab bool) {
 		pill(" ZOOM ", a.styles.AccentPill, a.toggleZoom)
 	}
 
-	brand := "◆ dodo"
-	if a.ascii {
-		brand = "* dodo"
+	if tabsW := rx - x + 1; tabsW > 0 {
+		a.drawWorkspaceTabs(core.Rect{X: x, Y: r.Y, W: tabsW, H: 1})
 	}
-	if rx-x < displayWidth(brand) {
-		brand = "dodo"
-	}
-	if rx-x >= displayWidth(brand) {
-		bw := a.put(x, r.Y, rx-x, brand, a.styles.Chrome.Foreground(a.palette.Accent).Bold(true))
-		x += bw + 1
-	}
-
-	if ws != nil && x+6 < rx {
-		sep := "·"
-		if a.ascii {
-			sep = "|"
-		}
-		a.put(x, r.Y, 1, sep, a.styles.Chrome.Foreground(a.palette.Disabled))
-		x += 2
-
-		title := ws.DisplayTitle()
-		avail := max(0, rx-x)
-		tw := a.put(x, r.Y, avail, fitLabel(title, avail), a.styles.Chrome.Bold(true))
-		if branch := a.mgr.WorkspaceBranch(ws); branch != "" && avail-tw > 4 {
-			brMark := "⎇ "
-			if a.ascii {
-				brMark = "git:"
-			}
-			bx := x + tw + 2
-			caret := " ▾"
-			if a.ascii {
-				caret = " v"
-			}
-			label := fitLabel(brMark+branch+caret, rx-bx)
-			bw := a.put(bx, r.Y, rx-bx, label, a.styles.Chrome.Foreground(a.palette.Info).Bold(true))
-			branchRect := core.Rect{X: bx, Y: r.Y, W: bw, H: 1}
-			a.registerClick(branchRect, func() { a.openBranchDropdown(branchRect) })
-		}
-	}
-}
-
-// drawTopActions keeps the sidebar toggle and unified actions menu button at the left edge.
-func (a *App) drawTopActions(r core.Rect, ws *core.Workspace, pendingReviews int, _ bool) int {
-	x := r.X + 1
-	compact := r.W < 42
-	muted := a.styles.Chrome.Foreground(a.palette.Muted)
-	button := func(label string, style tcell.Style, action func(core.Rect)) {
-		w := a.drawPill(x, r.Y, label, style)
-		btnR := core.Rect{X: x, Y: r.Y, W: w, H: 1}
-		a.registerClick(btnR, func() { action(btnR) })
-		x += w
-	}
-	sidebarLabel := " ◧ "
-	if a.ascii {
-		sidebarLabel = " [|] "
-	}
-	button(sidebarLabel, muted, func(core.Rect) { a.toggleSidebar() })
-
-	menuLabel := " Menu ▾ "
-	if a.ascii {
-		menuLabel = " Menu v "
-	}
-	if compact {
-		menuLabel = " ☰ "
-		if a.ascii {
-			menuLabel = " = "
-		}
-	}
-	button(menuLabel, muted, func(rect core.Rect) {
-		a.openTopActionsDropdown(rect, ws, pendingReviews)
-	})
-	return x + 1
 }
 
 // openTopActionsDropdown opens the unified top-bar actions dropdown containing
@@ -212,18 +156,30 @@ func (a *App) switchWorkspaceTab(workspaceID, tabID int) {
 
 const tabLabelMax = 16
 
-// drawWorkspaceTabs renders the tab strip; it is only shown when a workspace has 2+ tabs.
+// drawWorkspaceTabs renders the workspace tab strip and compact "+" button inside r.
 func (a *App) drawWorkspaceTabs(r core.Rect) {
-	a.fill(r, a.styles.Chrome)
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
 	workspaceID, tabs := a.mgr.WorkspaceTabs()
 	if len(tabs) == 0 {
 		return
 	}
-	newLabel := " + Tab "
+	newLabel := " + "
 	moreLabel := " Tabs "
-	end := r.X + r.W - 1 - displayWidth(newLabel) - 1
-	x := r.X + 1
+	newW := displayWidth(newLabel)
+	moreW := displayWidth(moreLabel)
+	x := r.X
+	end := r.X + r.W - newW
+	if end <= x {
+		if r.W >= newW {
+			w := a.drawPill(x, r.Y, newLabel, a.styles.AccentPill)
+			a.registerClick(core.Rect{X: x, Y: r.Y, W: w, H: 1}, a.newWorkspaceTab)
+		}
+		return
+	}
 
+	closable := len(tabs) > 1
 	labelMax := make([]int, len(tabs))
 	widths := make([]int, len(tabs))
 	active := 0
@@ -232,7 +188,9 @@ func (a *App) drawWorkspaceTabs(r core.Rect) {
 		widths[i] = displayWidth(fitLabel(tab.Label(), tabLabelMax)) + 2 + 1 // pill + gap
 		if tab.Active {
 			active = i
-			widths[i] += 2 // close button
+			if closable {
+				widths[i] += 2 // close button
+			}
 		}
 	}
 	fits := func(lo, hi int) bool {
@@ -242,7 +200,7 @@ func (a *App) drawWorkspaceTabs(r core.Rect) {
 		}
 		limit := end - x
 		if lo > 0 || hi < len(tabs)-1 {
-			limit -= displayWidth(moreLabel) + 1
+			limit -= moreW + 1
 		}
 		return sum <= limit
 	}
@@ -250,9 +208,17 @@ func (a *App) drawWorkspaceTabs(r core.Rect) {
 	lo, hi := active, active
 	if !fits(lo, hi) {
 		// Squeeze the active tab's label so it and its close button stay reachable.
-		room := end - x - displayWidth(moreLabel) - 1 - 2 - 2 - 1
-		labelMax[active] = max(3, room)
-		widths[active] = displayWidth(fitLabel(tabs[active].Label(), labelMax[active])) + 2 + 1 + 2
+		overflowW := 0
+		if lo > 0 || hi < len(tabs)-1 {
+			overflowW = moreW + 1
+		}
+		closeW := 0
+		if closable {
+			closeW = 2
+		}
+		room := end - x - overflowW - 2 - closeW - 1
+		labelMax[active] = max(2, room)
+		widths[active] = displayWidth(fitLabel(tabs[active].Label(), labelMax[active])) + 2 + closeW + 1
 	}
 	for grew := true; grew; {
 		grew = false
@@ -267,15 +233,17 @@ func (a *App) drawWorkspaceTabs(r core.Rect) {
 	}
 
 	for i := lo; i <= hi; i++ {
-		x += a.drawWorkspaceTab(x, r.Y, workspaceID, tabs[i], labelMax[i], len(tabs) > 1) + 1
+		x += a.drawWorkspaceTab(x, r.Y, workspaceID, tabs[i], labelMax[i], closable) + 1
 	}
-	if lo > 0 || hi < len(tabs)-1 {
+	if (lo > 0 || hi < len(tabs)-1) && x+moreW <= r.X+r.W {
 		w := a.drawPill(x, r.Y, moreLabel, a.styles.Raised)
 		a.registerClick(core.Rect{X: x, Y: r.Y, W: w, H: 1}, a.openWorkspaceTabsModal)
 		x += w + 1
 	}
-	w := a.drawPill(x, r.Y, newLabel, a.styles.AccentPill)
-	a.registerClick(core.Rect{X: x, Y: r.Y, W: w, H: 1}, a.newWorkspaceTab)
+	if x+newW <= r.X+r.W {
+		w := a.drawPill(x, r.Y, newLabel, a.styles.AccentPill)
+		a.registerClick(core.Rect{X: x, Y: r.Y, W: w, H: 1}, a.newWorkspaceTab)
+	}
 }
 
 func (a *App) drawWorkspaceTab(x, y, workspaceID int, tab core.WorkspaceTabStatus, labelMax int, closable bool) int {
@@ -610,7 +578,8 @@ func (a *App) focusHints() string {
 	return ""
 }
 
-// drawBottomBar renders focus, local hints (or toast / prefix prompt) and a fixed right block.
+// drawBottomBar renders Menu, focus, local hints (or toast / prefix prompt),
+// and the right-anchored workspace identity (brand, title, branch) & palette controls.
 func (a *App) drawBottomBar() {
 	r := a.bottomBarRect
 	a.fill(r, a.styles.Chrome)
@@ -618,15 +587,41 @@ func (a *App) drawBottomBar() {
 		return
 	}
 
-	fw := a.drawPill(0, r.Y, " "+a.focus.Label()+" ", a.styles.AccentPill)
-	x := fw + 1
-
-	// Right block: tab position (when relevant) and the palette entry point.
-	rx := r.X + r.W
+	ws := a.mgr.ActiveWorkspace()
+	stats := a.mgr.GlobalStats()
 	muted := a.styles.Chrome.Foreground(a.palette.Muted)
+
+	// Left block: unified Menu button and active focus pill.
+	menuLabel := " Menu ▾ "
+	if a.ascii {
+		menuLabel = " Menu v "
+	}
+	if r.W < 42 {
+		menuLabel = " ☰ "
+		if a.ascii {
+			menuLabel = " = "
+		}
+	}
+	x := r.X
+	mw := a.drawPill(x, r.Y, menuLabel, muted)
+	menuRect := core.Rect{X: x, Y: r.Y, W: mw, H: 1}
+	a.registerClick(menuRect, func() {
+		a.openTopActionsDropdown(menuRect, ws, stats.PendingReviews)
+	})
+	x += mw
+
+	fw := a.drawPill(x, r.Y, " "+a.focus.Label()+" ", a.styles.AccentPill)
+	x += fw + 1
+
+	// Right block: commands, tab position, branch switcher, workspace title, and brand.
+	rx := r.X + r.W
+	minMiddle := 16
+	if a.prefix == "ctrl+space" || a.toast != "" {
+		minMiddle = 24
+	}
 	rightPill := func(label string, st tcell.Style, onClick func()) {
 		w := displayWidth(label)
-		if rx-w < x+24 {
+		if w <= 0 || rx-w < x+minMiddle {
 			return
 		}
 		rx -= w
@@ -643,6 +638,60 @@ func (a *App) drawBottomBar() {
 			}
 		}
 	}
+	if ws != nil {
+		if branch := a.mgr.WorkspaceBranch(ws); branch != "" {
+			brMark := "⎇ "
+			caret := " ▾"
+			if a.ascii {
+				brMark = "git:"
+				caret = " v"
+			}
+			maxBrW := min(28, rx-x-minMiddle-2)
+			brFixedW := displayWidth(brMark) + displayWidth(caret)
+			if maxBrW >= brFixedW+2 {
+				brLabel := " " + brMark + fitLabel(branch, maxBrW-brFixedW) + caret + " "
+				bw := displayWidth(brLabel)
+				if rx-bw >= x+minMiddle {
+					rx -= bw
+					a.drawPill(rx, r.Y, brLabel, a.styles.Chrome.Foreground(a.palette.Info).Bold(true))
+					branchRect := core.Rect{X: rx, Y: r.Y, W: bw, H: 1}
+					a.registerClick(branchRect, func() { a.openBranchDropdown(branchRect) })
+				}
+			}
+		}
+		if title := ws.DisplayTitle(); title != "" {
+			maxTitleW := min(24, rx-x-minMiddle-2)
+			if maxTitleW >= 4 {
+				tLabel := " " + fitLabel(title, maxTitleW) + " "
+				tw := displayWidth(tLabel)
+				if rx-tw >= x+minMiddle {
+					rx -= tw
+					a.drawPill(rx, r.Y, tLabel, a.styles.Chrome.Bold(true))
+				}
+			}
+		}
+	}
+	brand := "◆ dodo"
+	sep := "·"
+	if a.ascii {
+		brand = "* dodo"
+		sep = "|"
+	}
+	brandWithSep := " " + brand + " " + sep
+	if ws == nil {
+		brandWithSep = " " + brand + " "
+	}
+	if bw := displayWidth(brandWithSep); rx-bw >= x+minMiddle {
+		rx -= bw
+		bpw := a.put(rx, r.Y, bw, " "+brand+" ", a.styles.Chrome.Foreground(a.palette.Accent).Bold(true))
+		if ws != nil {
+			a.put(rx+bpw, r.Y, 1, sep, a.styles.Chrome.Foreground(a.palette.Disabled))
+		}
+	} else if sbw := displayWidth(" dodo "); rx-sbw >= x+minMiddle {
+		rx -= sbw
+		a.put(rx, r.Y, sbw, " dodo ", a.styles.Chrome.Foreground(a.palette.Accent).Bold(true))
+	}
+
 	avail := max(0, rx-x-1)
 
 	if a.prefix == "ctrl+space" {

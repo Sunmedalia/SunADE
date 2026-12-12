@@ -43,6 +43,7 @@ const (
 	ActionMuxDumpLayout      = "mux.dump_layout"
 	ActionMuxApplyLayout     = "mux.apply_layout"
 	ActionMuxBatch           = "mux.batch"
+	ActionMuxHook            = "mux.hook"
 )
 
 // ControlError is returned by Control handlers and clients to carry a machine
@@ -106,6 +107,9 @@ type MuxPaneInfo struct {
 	AgentState         string         `json:"agentState,omitempty"`
 	AgentTurnActive    bool           `json:"agentTurnActive,omitempty"`
 	PendingPermissions int            `json:"pendingPermissions,omitempty"`
+	ExternalAgent      string         `json:"externalAgent,omitempty"`
+	ExternalAgentState string         `json:"externalAgentState,omitempty"`
+	ExternalAgentMsg   string         `json:"externalAgentMessage,omitempty"`
 }
 
 type MuxTabInfo struct {
@@ -578,6 +582,33 @@ type MuxOKResponse struct {
 	WorkspaceID int    `json:"workspaceId,omitempty"`
 	PaneID      int    `json:"paneId,omitempty"`
 	TabID       int    `json:"tabId,omitempty"`
+}
+
+// MuxHookRequest carries an external CLI agent lifecycle event (e.g. Claude Code,
+// Codex, Gemini CLI, OpenCode) forwarded via `dodo hook` / `dodo mux hook`.
+type MuxHookRequest struct {
+	Target    string         `json:"target,omitempty"`
+	Agent     string         `json:"agent,omitempty"`
+	Event     string         `json:"event"`
+	Tool      string         `json:"tool,omitempty"`
+	Message   string         `json:"message,omitempty"`
+	FilePath  string         `json:"filePath,omitempty"`
+	SessionID string         `json:"sessionId,omitempty"`
+	CWD       string         `json:"cwd,omitempty"`
+	Payload   map[string]any `json:"payload,omitempty"`
+}
+
+// MuxHookResponse acknowledges an external agent hook event and optionally
+// returns a policy decision when configured dodo hooks evaluated the event.
+type MuxHookResponse struct {
+	OK          bool   `json:"ok"`
+	WorkspaceID int    `json:"workspaceId,omitempty"`
+	PaneID      int    `json:"paneId,omitempty"`
+	Agent       string `json:"agent,omitempty"`
+	State       string `json:"state,omitempty"`
+	Decision    string `json:"decision,omitempty"` // "allow" | "deny" | "ask"
+	Reason      string `json:"reason,omitempty"`
+	Feedback    string `json:"feedback,omitempty"`
 }
 
 // Control sends a single ModeControl RPC to a running Dodo daemon socket and

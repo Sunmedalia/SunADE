@@ -49,6 +49,9 @@ func run() (int, error) {
 	if len(os.Args) >= 2 && (os.Args[1] == "mux" || os.Args[1] == "mx") {
 		return runMuxCLI(os.Args[2:])
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "hook" {
+		return runHookCLI(os.Args[2:])
+	}
 
 	cfgFlag := flag.String("config", config.Path(), "configuration file")
 	doctor := flag.Bool("doctor", false, "check toolchain, built-in dodo agent, and ACP Agents")
@@ -83,6 +86,7 @@ func run() (int, error) {
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: dodo [options] [directory]")
 		fmt.Fprintln(os.Stderr, "       dodo mux <command> [args...]")
+		fmt.Fprintln(os.Stderr, "       dodo hook <emit|config|install|uninstall|status> [args...]")
 		fmt.Fprintln(os.Stderr, "")
 		flag.VisitAll(func(f *flag.Flag) {
 			if strings.HasPrefix(f.Name, "daemon-") {

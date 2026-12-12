@@ -76,6 +76,9 @@ func TestAgentConfigValidationErrors(t *testing.T) {
 		{"badEnv", `{"agents":{"claude":{"env":{"BAD=KEY":"1"}}}}`},
 		{"badPermTimeout", `{"agents":{"claude":{"permissionTimeoutSec":99999}}}`},
 		{"badSensitivePolicy", `{"agents":{"claude":{"sensitiveFilePolicy":"bogus"}}}`},
+		{"badAgentHookEvent", `{"agents":{"claude":{"hooks":[{"event":"Bogus","command":"true"}]}}}`},
+		{"badAgentHookMissingCmd", `{"agents":{"claude":{"hooks":[{"event":"PreToolUse"}]}}}`},
+		{"badAgentHookTimeout", `{"agents":{"claude":{"hooks":[{"event":"Stop","command":"true","timeoutSec":999}]}}}`},
 		{"badReviewMode", `{"agentReview":{"defaultViewMode":"invalid"}}`},
 	}
 	for _, tc := range cases {

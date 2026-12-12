@@ -321,12 +321,16 @@ func (a *App) handlePrefixChord(name string) bool {
 }
 
 func (a *App) jumpToPermission() {
-	ws, _, perm := a.mgr.JumpToPendingPermission()
+	ws, p, perm := a.mgr.JumpToPendingPermission()
 	if perm == nil {
 		a.Toast("No pending permissions")
 		return
 	}
-	a.focus = FocusAgentInput
+	a.SyncFocusWithActivePane()
+	if p != nil && p.Kind == core.PaneTerminal {
+		a.Toast(fmt.Sprintf("Permission needed in %s (%s): %s", ws.DisplayTitle(), perm.AgentName, perm.Title))
+		return
+	}
 	a.Toast(fmt.Sprintf("Permission needed in %s: %s (press a/A/r)", ws.DisplayTitle(), perm.Title))
 }
 

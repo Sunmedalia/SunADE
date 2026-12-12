@@ -107,12 +107,13 @@ type App struct {
 	prefix        string // "ctrl+space" when tmux-style fallback prefix is armed
 
 	// Per-pane / per-workspace lightweight view state
-	agentViews  map[int]*agentPaneView
-	diffViews   map[int]*diffPaneView
-	filesViews  map[int]*filesPaneView
-	configViews map[int]*configPaneView
-	prStates    map[string]*prState // gh pull request cache keyed by workspace root
-	prSeq       uint64              // monotonic gh request id; rejects stale results
+	agentViews      map[int]*agentPaneView
+	diffViews       map[int]*diffPaneView
+	filesViews      map[int]*filesPaneView
+	configViews     map[int]*configPaneView
+	prStates        map[string]*prState // gh pull request cache keyed by workspace root
+	prSeq           uint64              // monotonic gh request id; rejects stale results
+	harnessDetectFn func(config.HarnessDetectOptions) []config.ExternalHarnessStatus
 
 	// Modal overlay (Tier 1 input) with hierarchical back stack
 	modal         *Modal
@@ -747,13 +748,7 @@ func (a *App) Draw() {
 		return
 	}
 
-	// The tab strip only takes a row when the workspace has more than one tab.
-	_, tabs := a.mgr.WorkspaceTabs()
-	singleTab := len(tabs) <= 1
-	bodyY := 2
-	if singleTab {
-		bodyY = 1
-	}
+	bodyY := 1
 	a.syncSidebarIndex()
 	a.topBarRect = core.Rect{X: 0, Y: 0, W: w, H: 1}
 	a.bottomBarRect = core.Rect{X: 0, Y: h - 1, W: w, H: 1}
@@ -782,10 +777,7 @@ func (a *App) Draw() {
 		}
 	}
 
-	a.drawTopBar(singleTab)
-	if !singleTab {
-		a.drawWorkspaceTabs(core.Rect{X: 0, Y: 1, W: w, H: 1})
-	}
+	a.drawTopBar()
 	if sideW > 0 {
 		a.drawSidebar()
 		// Crisp draggable vertical divider between sidebar and canvas

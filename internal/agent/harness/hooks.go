@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -92,6 +93,7 @@ func (r *HookRunner) execOne(ctx context.Context, h config.AgentHookConfig, even
 	cmd := exec.CommandContext(runCtx, h.Command, h.Args...)
 	agent.ConfigureBackgroundCmd(cmd)
 	cmd.Dir = r.root
+	cmd.Env = append(os.Environ(), "DODO_HOOK_ACTIVE=1")
 	cmd.WaitDelay = 500 * time.Millisecond
 	cmd.Stdin = bytes.NewReader(rawIn)
 	var stdout, stderr bytes.Buffer

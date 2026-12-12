@@ -28,6 +28,7 @@ var builtinSlashCmds = []slashCmd{
 	{"/effort", "Set reasoning effort (off / low / medium / high / max)"},
 	{"/thinking", "Set thinking display (stream_collapse / expanded / collapsed / hidden)"},
 	{"/config", "Open Settings pane (Esc steps back one level)"},
+	{"/hooks", "Detect installed harnesses & install/uninstall Agent hooks"},
 	{"/agent", "Switch agent (dodo / Claude Code / Codex / Gemini)"},
 	{"/model", "Select LLM provider & model"},
 	{"/apikey", "Configure LLM provider API key (0600 secrets)"},
@@ -1222,6 +1223,9 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 			return
 		case "/config", "/settings":
 			a.openConfigPane()
+			return
+		case "/hooks", "/hook":
+			a.openHooksConfigPane()
 			return
 		case "/sessions", "/resume":
 			if arg != "" {
