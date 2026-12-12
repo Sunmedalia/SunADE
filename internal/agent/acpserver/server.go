@@ -371,6 +371,7 @@ func (s *Server) createSession(ctx context.Context, conn *jsonrpc2.Conn, cwd, se
 	}
 
 	sess, err := harness.NewSession(harness.Options{
+		StreamOutput:     harness.StreamAppendTextAndThinking,
 		AgentName:        config.NativeAgentID,
 		WorkspaceKey:     cwd,
 		SessionID:        sessionID,

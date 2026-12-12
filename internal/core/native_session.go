@@ -221,9 +221,6 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 				if it.StepID == ev.MessageID {
 					continue
 				}
-				if it.ToolStatus == "running" {
-					continue
-				}
 				kept = append(kept, it)
 			}
 			a.items = kept
@@ -289,16 +286,10 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 		}
 
 	case harness.EventTextDelta:
-		a.appendDeltaLocked(ItemAssistant, ev.Text)
-		if n := len(a.items); n > 0 && a.items[n-1].Kind == ItemAssistant && a.items[n-1].StepID == "" {
-			a.items[n-1].StepID = ev.MessageID
-		}
+		a.appendDeltaLocked(ItemAssistant, ev.Text, ev.MessageID)
 	case harness.EventThinkingDelta:
-		a.appendDeltaLocked(ItemThinking, ev.Text)
+		a.appendDeltaLocked(ItemThinking, ev.Text, ev.MessageID)
 		if n := len(a.items); n > 0 && a.items[n-1].Kind == ItemThinking {
-			if a.items[n-1].StepID == "" {
-				a.items[n-1].StepID = ev.MessageID
-			}
 			if !a.items[n-1].Manual {
 				a.items[n-1].Collapsed = ui.EffectiveThinkingDisplay() == config.ThinkingDisplayCollapsed
 			}
@@ -310,7 +301,7 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 		if title == "" {
 			title = ev.ToolName
 		}
-		a.upsertToolCallLocked(id, ev.ToolName, title, "running", "", 0)
+		a.upsertToolCallLocked(id, ev.ToolName, title, "running", "", 0).StepID = ev.MessageID
 	case harness.EventToolUpdate:
 		it := a.upsertToolCallLocked(id, ev.ToolName, ev.Title, "running", boundedDetail(ev.TermTail), ev.DurationMs)
 		if ui.EffectiveShowToolArgs() {

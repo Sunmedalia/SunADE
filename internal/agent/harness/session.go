@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -197,25 +198,8 @@ func (s *SessionStore) SetLeaf(nodeID string) error {
 			LeafID:    nodeID,
 			Timestamp: time.Now().UTC(),
 		}
-		raw, err := json.Marshal(meta)
-		if err != nil {
-			return fmt.Errorf("encode branch pointer: %w", err)
-		}
-		f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-		if err != nil {
-			return fmt.Errorf("open session file for branch pointer: %w", err)
-		}
-		_, werr := f.Write(append(raw, '\n'))
-		serr := f.Sync()
-		cerr := f.Close()
-		if werr != nil {
-			return fmt.Errorf("write branch pointer: %w", werr)
-		}
-		if serr != nil {
-			return fmt.Errorf("sync branch pointer: %w", serr)
-		}
-		if cerr != nil {
-			return fmt.Errorf("close session file: %w", cerr)
+		if err := appendSessionRecord(s.path, meta, true); err != nil {
+			return fmt.Errorf("persist branch pointer: %w", err)
 		}
 	}
 	s.leafID = nodeID
@@ -234,26 +218,50 @@ func (s *SessionStore) Append(node SessionNode) (SessionNode, error) {
 	if node.Timestamp.IsZero() {
 		node.Timestamp = time.Now().UTC()
 	}
-	raw, err := json.Marshal(node)
-	if err != nil {
+	if err := appendSessionRecord(s.path, node, false); err != nil {
 		return node, err
-	}
-	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return node, err
-	}
-	_, werr := f.Write(append(raw, '\n'))
-	cerr := f.Close()
-	if werr != nil {
-		return node, werr
-	}
-	if cerr != nil {
-		return node, cerr
 	}
 	s.byID[node.ID] = len(s.nodes)
 	s.nodes = append(s.nodes, node)
 	s.leafID = node.ID
 	return node, nil
+}
+
+func appendSessionRecord(path string, node SessionNode, durable bool) (err error) {
+	raw, err := json.Marshal(node)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, f.Close())
+	}()
+
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if size := info.Size(); size > 0 {
+		var last [1]byte
+		if _, err := f.ReadAt(last[:], size-1); err != nil {
+			return err
+		}
+		// Isolate an interrupted record from the next append. A complete
+		// record without a newline also stays readable.
+		if last[0] != '\n' {
+			raw = append([]byte{'\n'}, raw...)
+		}
+	}
+	if _, err := f.Write(append(raw, '\n')); err != nil {
+		return err
+	}
+	if durable {
+		return f.Sync()
+	}
+	return nil
 }
 
 func (s *SessionStore) Nodes() []SessionNode {
@@ -328,16 +336,84 @@ func (s *SessionStore) ActiveMessages() []llm.Message {
 					}},
 				})
 			}
-			for _, tm := range n.PreservedTail {
-				out = append(out, cloneMessage(tm))
-			}
+			out = append(out, n.PreservedTail...)
 		case NodeMessage:
 			if n.Message != nil {
-				out = append(out, cloneMessage(*n.Message))
+				out = append(out, *n.Message)
 			}
 		}
 	}
+	return recoverToolResults(out)
+}
+
+// recoverToolResults repairs the model projection without changing the journal
+// or guessing whether an interrupted tool already changed the workspace.
+func recoverToolResults(messages []llm.Message) []llm.Message {
+	out := make([]llm.Message, 0, len(messages))
+	for i := 0; i < len(messages); i++ {
+		msg := messages[i]
+		if msg.Role == llm.RoleTool {
+			continue
+		}
+		out = append(out, msg)
+		if msg.Role != llm.RoleAssistant {
+			continue
+		}
+
+		// The common case is one result message, in the original call order.
+		if i+1 < len(messages) && messages[i+1].Role == llm.RoleTool &&
+			pairedToolResults(msg.Parts, messages[i+1].Parts) {
+			i++
+			out = append(out, messages[i])
+			continue
+		}
+
+		var results map[string]llm.ContentPart
+		for i+1 < len(messages) && messages[i+1].Role == llm.RoleTool {
+			i++
+			if results == nil {
+				results = make(map[string]llm.ContentPart)
+			}
+			for _, part := range messages[i].Parts {
+				if _, seen := results[part.ToolCallID]; part.Type == "tool_result" && !seen {
+					results[part.ToolCallID] = part
+				}
+			}
+		}
+		var paired []llm.ContentPart
+		for _, call := range msg.Parts {
+			if call.Type != "tool_use" {
+				continue
+			}
+			result, ok := results[call.ToolCallID]
+			if !ok {
+				result = llm.ContentPart{
+					Type: "tool_result", ToolCallID: call.ToolCallID, ToolName: call.ToolName,
+					Text:    "Execution outcome unknown after an interrupted step. Inspect the workspace before attempting this action again.",
+					IsError: true,
+				}
+			}
+			paired = append(paired, result)
+		}
+		if len(paired) > 0 {
+			out = append(out, llm.Message{Role: llm.RoleTool, Parts: paired})
+		}
+	}
 	return out
+}
+
+func pairedToolResults(assistant, results []llm.ContentPart) bool {
+	n := 0
+	for _, call := range assistant {
+		if call.Type != "tool_use" {
+			continue
+		}
+		if n >= len(results) || results[n].Type != "tool_result" || results[n].ToolCallID != call.ToolCallID {
+			return false
+		}
+		n++
+	}
+	return n > 0 && n == len(results)
 }
 
 // Fork creates a new session file seeded with the active lineage up to fromNodeID
@@ -669,30 +745,28 @@ func (s *SessionStore) load() error {
 		return err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
+	reader := bufio.NewReader(f)
+	for {
+		line, err := reader.ReadBytes('\n')
 		var n SessionNode
-		if json.Unmarshal([]byte(line), &n) != nil || n.ID == "" {
-			continue
-		}
-		if n.Kind == NodeMeta && n.MetaKind == "leaf" {
-			if n.LeafID == "" {
-				s.leafID = ""
-			} else if _, ok := s.byID[n.LeafID]; ok {
-				s.leafID = n.LeafID
+		if json.Unmarshal(line, &n) == nil && n.ID != "" {
+			if n.Kind == NodeMeta && n.MetaKind == "leaf" {
+				if _, ok := s.byID[n.LeafID]; ok || n.LeafID == "" {
+					s.leafID = n.LeafID
+				}
+			} else {
+				s.byID[n.ID] = len(s.nodes)
+				s.nodes = append(s.nodes, n)
+				s.leafID = n.ID
 			}
-			continue
 		}
-		s.byID[n.ID] = len(s.nodes)
-		s.nodes = append(s.nodes, n)
-		s.leafID = n.ID
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return sc.Err()
 }
 
 func cloneMessage(m llm.Message) llm.Message {

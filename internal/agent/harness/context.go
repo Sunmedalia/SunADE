@@ -352,7 +352,10 @@ func BuildCompactionTranscript(msgs []llm.Message, maxBytes int) string {
 		}
 		transcript.WriteByte('\n')
 	}
-	raw := transcript.String()
+	return limitCompactionTranscript(transcript.String(), maxBytes)
+}
+
+func limitCompactionTranscript(raw string, maxBytes int) string {
 	if len(raw) <= maxBytes {
 		return raw
 	}

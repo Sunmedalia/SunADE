@@ -143,11 +143,11 @@ func (r *acpRunner) OnSessionUpdate(_ string, up acp.ParsedUpdate) {
 	case acp.UpdateAgentMessageChunk:
 		if up.Content != nil && up.Content.Text != "" {
 			a.finishOpenThinkingLocked(ui)
-			a.appendDeltaLocked(ItemAssistant, up.Content.Text)
+			a.appendDeltaLocked(ItemAssistant, up.Content.Text, "")
 		}
 	case acp.UpdateAgentThoughtChunk:
 		if up.Content != nil && up.Content.Text != "" {
-			a.appendDeltaLocked(ItemThinking, up.Content.Text)
+			a.appendDeltaLocked(ItemThinking, up.Content.Text, "")
 			if n := len(a.items); n > 0 && a.items[n-1].Kind == ItemThinking && !a.items[n-1].Manual {
 				a.items[n-1].Collapsed = ui.EffectiveThinkingDisplay() == config.ThinkingDisplayCollapsed
 			}

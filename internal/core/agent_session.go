@@ -516,23 +516,23 @@ func (a *AgentController) Snapshot() AgentSnapshot {
 		CacheWriteTokens: a.cacheWriteTokens,
 		CostUSD:          a.costUSD,
 		HasPricing:       hasPricing,
-		Verification:    a.verification,
-		AgentID:         a.agentID,
-		AgentName:       a.agentName,
-		IsNative:        a.isNative,
-		ProviderID:      a.providerID,
-		Model:           a.model,
-		Mode:            a.mode,
-		ReasoningEffort: a.reasoningEffort,
-		ThinkingDisplay: a.cfg.NativeAgent.UI.EffectiveThinkingDisplay(),
-		State:           a.state,
-		TurnActive:      a.turnActive,
-		Items:           items,
-		Plan:            plan,
-		Permissions:     perms,
-		InputTokens:     a.inputTokens,
-		OutputTokens:    a.outputTokens,
-		LastError:       a.lastError,
+		Verification:     a.verification,
+		AgentID:          a.agentID,
+		AgentName:        a.agentName,
+		IsNative:         a.isNative,
+		ProviderID:       a.providerID,
+		Model:            a.model,
+		Mode:             a.mode,
+		ReasoningEffort:  a.reasoningEffort,
+		ThinkingDisplay:  a.cfg.NativeAgent.UI.EffectiveThinkingDisplay(),
+		State:            a.state,
+		TurnActive:       a.turnActive,
+		Items:            items,
+		Plan:             plan,
+		Permissions:      perms,
+		InputTokens:      a.inputTokens,
+		OutputTokens:     a.outputTokens,
+		LastError:        a.lastError,
 	}
 }
 
@@ -1434,16 +1434,17 @@ func (a *AgentController) appendItemLocked(it TranscriptItem) {
 	a.items = append(a.items, it)
 }
 
-func (a *AgentController) appendDeltaLocked(kind ItemKind, text string) {
+func (a *AgentController) appendDeltaLocked(kind ItemKind, text, stepID string) {
 	if text == "" {
 		return
 	}
-	if n := len(a.items); n > 0 && a.items[n-1].Kind == kind && !a.items[n-1].Finished {
+	if n := len(a.items); n > 0 && a.items[n-1].Kind == kind && a.items[n-1].StepID == stepID && !a.items[n-1].Finished {
 		a.items[n-1].Text += text
 		return
 	}
 	a.appendItemLocked(TranscriptItem{
 		Kind:      kind,
+		StepID:    stepID,
 		Text:      text,
 		Collapsed: kind == ItemThinking,
 		CreatedAt: time.Now(),

@@ -413,6 +413,13 @@ func TestReviewSteerDuringAutoCompactDeliveredInNextMainRequest(t *testing.T) {
 	if !sawCompact || afterCompactReq == nil {
 		t.Fatalf("expected Stage-2 compaction followed by a main model request (sawCompact=%v, after=%v)", sawCompact, afterCompactReq != nil)
 	}
+	metrics := sess.RequestMetrics()
+	if got, want := metrics.LastEstimatedInputTokens, llm.EstimateMessagesTokens(*afterCompactReq); got != want {
+		t.Fatalf("post-steering estimate = %d, want %d", got, want)
+	}
+	if metrics.SummaryRequests != 1 || metrics.CompactionTokensAfter >= metrics.CompactionTokensBefore {
+		t.Fatalf("unexpected compaction metrics: %+v", metrics)
+	}
 	joined := strings.Join(userTexts(afterCompactReq.Messages), "\n")
 	if !strings.Contains(joined, "Compacted Session Context Handoff") {
 		t.Fatalf("post-compaction request missing handoff summary: %q", joined)

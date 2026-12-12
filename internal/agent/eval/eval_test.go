@@ -12,6 +12,7 @@ import (
 
 	"dodo/internal/agent/harness"
 	"dodo/internal/agent/llm"
+	"dodo/internal/config"
 )
 
 type replayStep struct {
@@ -198,10 +199,47 @@ func TestDeterministicHarnessEvalSuite(t *testing.T) {
 		},
 	}
 
+	scenarios = append(scenarios, Scenario{
+		Name:         "small-window-large-read",
+		InitialFiles: map[string]string{"large.txt": strings.Repeat("large line with repeated words and numbers 1234567890\n", 350)},
+		Prompt:       "Read large.txt and report its contents",
+		ConfigOverride: func(c *config.NativeAgentConfig) {
+			c.ContextWindow = 10000
+			c.MaxOutputTokens = 2048
+			c.CompactionThreshold = 0.5
+		},
+		Provider: &replayProvider{id: "eval-small", steps: []replayStep{
+			{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolName: "Read", ToolCallID: "large", Input: json.RawMessage(`{"file_path":"large.txt"}`)}}},
+			{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolName: "Read", ToolCallID: "last", Input: json.RawMessage(`{"file_path":"large.txt","offset":349,"limit":1}`)}}},
+			{text: "Read large.txt and confirmed the final line."},
+			{text: "The file contains repeated lines.", usage: llm.Usage{InputTokens: 120, CacheReadTokens: 500, CacheWriteTokens: 40}},
+		}},
+		Verify: func(_ string, sess *harness.Session, _ []harness.Event) error {
+			metrics := sess.RequestMetrics()
+			if metrics.ModelRequests != 3 || metrics.SummaryRequests != 1 || metrics.CompactionTokensBefore <= metrics.CompactionTokensAfter {
+				return fmt.Errorf("expected one summary to reduce history: %+v", metrics)
+			}
+			return nil
+		},
+	})
+
 	report := RunSuite(context.Background(), scenarios)
 	if report.Passed != report.Total {
 		t.Fatalf("eval suite failed (%d/%d):\n%s", report.Passed, report.Total, report.JSON())
 	}
+	for _, result := range report.Results {
+		m := result.RequestMetrics
+		if m.ModelRequests == 0 || m.LastEstimatedInputTokens == 0 || m.EstimatedInputTokens < m.LastEstimatedInputTokens {
+			t.Fatalf("missing model request telemetry for %s: %+v", result.Name, m)
+		}
+		if result.Name == "context-overflow-auto-compaction" && (m.OverflowRetries != 1 || m.ModelRequests != 3 || m.SummaryRequests != 1) {
+			t.Fatalf("unexpected overflow metrics: %+v", m)
+		}
+		if result.Name == "small-window-large-read" && (result.CacheWriteTokens != 40 || result.ToolErrors != 0) {
+			t.Fatalf("unexpected read or usage result: %+v", result)
+		}
+	}
+	t.Log(report.JSON())
 	if report.MeanCacheHitRatio <= 0.5 {
 		t.Fatalf("expected mean cache hit ratio > 0.5, got %.2f", report.MeanCacheHitRatio)
 	}

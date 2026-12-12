@@ -90,8 +90,18 @@ type Event struct {
 	Labels                []string // context chip labels for EventUserMessageInjected
 }
 
+// StreamOutput describes which live response events a client can retract.
+type StreamOutput uint8
+
+const (
+	StreamResettable            StreamOutput = iota // workbench and JSON event consumers
+	StreamAppendText                                // CLI stdout
+	StreamAppendTextAndThinking                     // ACP v1
+)
+
 // Options configures a Harness Session.
 type Options struct {
+	StreamOutput  StreamOutput
 	Interactive   bool // Native workbench references and post-edit verification
 	AgentName     string
 	WorkspaceKey  string
@@ -126,6 +136,7 @@ var ErrSessionBusy = errors.New("harness: a prompt turn is already running for t
 // Session owns the full stateful Agent Harness runtime for one workspace conversation.
 type Session struct {
 	interactive         bool
+	streamOutput        StreamOutput
 	mu                  sync.Mutex
 	emitMu              sync.Mutex // serializes onEvent callbacks (tools may run in parallel)
 	busy                atomic.Bool
@@ -164,13 +175,13 @@ type Session struct {
 	skillsCatalog       *skills.Catalog
 	onEvent             func(Event)
 
-	projectMem            ProjectMemory
-	projectMemLoaded      bool
-	repoMapCache          string
-	repoMapAt             time.Time
-	microCompactCutoff    int
-	lastPromptMsgCount    int
-	lastCompactedMsgCount int
+	projectMem         ProjectMemory
+	projectMemLoaded   bool
+	repoMapCache       string
+	repoMapAt          time.Time
+	microCompactCutoff int
+	requestMetrics     RequestMetrics
+	calibration        promptCalibration
 
 	totalUsage            llm.Usage
 	lastPromptTokens      int
@@ -239,6 +250,7 @@ func NewSession(opts Options) (*Session, error) {
 	sessCtx, sessCancel := context.WithCancel(context.Background())
 	s := &Session{
 		interactive:         opts.Interactive,
+		streamOutput:        opts.StreamOutput,
 		agentName:           opts.AgentName,
 		workspaceKey:        wsKey,
 		sessionDir:          opts.SessionDir,
@@ -663,6 +675,7 @@ func (s *Session) SetMode(mode string) error {
 
 func (s *Session) SetProviderModel(providerID string, cfg config.LLMProviderConfig, provider llm.Provider, model string) {
 	s.mu.Lock()
+	s.calibration = promptCalibration{}
 	s.providerID = providerID
 	s.providerCfg = cfg
 	s.provider = provider
@@ -891,7 +904,7 @@ func AvailableCommands() []acp.AvailableCommand {
 
 // Prompt executes one user turn (including slash commands, multi-step tool loop,
 // automatic LSP verification, compaction, checkpoints, guardrails, and hooks).
-func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext []string, focusPaths []string) (string, error) {
+func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext []string, focusPaths []string) (stopReason string, turnErr error) {
 	if !s.busy.CompareAndSwap(false, true) {
 		return "error", ErrSessionBusy
 	}
@@ -938,12 +951,36 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	turnID := fmt.Sprintf("turn-%d", s.turnSeq.Add(1))
 	beforeNodeID := store.LeafID()
 	checkpoints.BeginTurn(turnID, summarizeLabel(userPrompt), beforeNodeID)
+	var checks verification
+	var editedAnyFile bool
+	defer func() {
+		checks.finish(s, turnID)
+		if cp, err := checkpoints.CommitTurn(); err != nil {
+			s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, IsError: true, Text: "Failed to save checkpoint: " + err.Error()})
+		} else if cp != nil {
+			if _, err := store.Append(SessionNode{Kind: NodeCheckpoint, CheckpointID: cp.ID, Label: cp.Label}); err != nil {
+				s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, IsError: true, Text: "Failed to record checkpoint in session: " + err.Error()})
+			}
+			s.emit(Event{Kind: EventCheckpointCreated, TurnID: turnID, CheckpointID: cp.ID,
+				Text: fmt.Sprintf("Checkpoint %s saved (%d file(s))", cp.ID, len(cp.Files))})
+		}
+		if turnErr == nil && ctx.Err() == nil {
+			if dec := s.currentHooks().RunEvent(ctx, "Stop", "", map[string]any{"turnId": turnID, "stopReason": stopReason, "edited": editedAnyFile}); dec.Feedback != "" {
+				s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, Text: dec.Feedback})
+			}
+		}
+		done := Event{Kind: EventTurnDone, TurnID: turnID, StopReason: stopReason}
+		if turnErr != nil {
+			done.IsError = true
+			done.Text = turnErr.Error()
+		}
+		s.emit(done)
+	}()
 	s.emit(Event{Kind: EventTurnStart, TurnID: turnID, Mode: mode})
 
 	if s.interactive {
 		extraContext = append(extraContext, s.referenceContext(ctx, focusPaths)...)
 		if ctx.Err() != nil {
-			s.emit(Event{Kind: EventTurnDone, TurnID: turnID, StopReason: acp.StopReasonCancelled})
 			return acp.StopReasonCancelled, nil
 		}
 	}
@@ -956,17 +993,6 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	}
 	userParts = append(userParts, llm.ContentPart{Type: "text", Text: userPrompt})
 	userMsg := llm.Message{Role: llm.RoleUser, Parts: userParts}
-	// failTurn aborts the turn with an error event, still committing any file
-	// baselines so the user can /rewind partial edits.
-	failTurn := func(err error) (string, error) {
-		if cp, cerr := checkpoints.CommitTurn(); cerr == nil && cp != nil {
-			s.emit(Event{Kind: EventCheckpointCreated, TurnID: turnID, CheckpointID: cp.ID,
-				Text: fmt.Sprintf("Checkpoint %s saved (%d file(s))", cp.ID, len(cp.Files))})
-		}
-		s.emit(Event{Kind: EventTurnDone, TurnID: turnID, StopReason: "error", IsError: true, Text: err.Error()})
-		return "error", err
-	}
-
 	if _, err := store.Append(SessionNode{
 		Kind:     NodeMessage,
 		Mode:     mode,
@@ -974,7 +1000,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 		Model:    model,
 		Message:  &userMsg,
 	}); err != nil {
-		return failTurn(fmt.Errorf("persist user message: %w", err))
+		return "error", fmt.Errorf("persist user message: %w", err)
 	}
 
 	// Lazily load project memory and session-pinned Tree-sitter Repo Map.
@@ -987,17 +1013,17 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	}
 
 	doom := &DoomLoopDetector{}
-	var checks verification
 	var (
-		editedAnyFile     bool
-		stopReason        = acp.StopReasonEndTurn
 		overflowRetries   int
 		streamRetries     int
 		emptyRetries      int
 		stage2Compactions int
 		compactionNudged  bool
 		llmCalls          int
+		nextAttempt       modelRetry
+		lastCompactedLeaf string
 	)
+	stopReason = acp.StopReasonEndTurn
 
 	// injectQueued persists queued steering / follow-up input as a user message
 	// and resets loop guardrails so the agent starts fresh in the new direction.
@@ -1054,9 +1080,7 @@ turnLoop:
 		modelInfo = s.modelInfo
 		cfgSnap = config.CloneNativeAgentConfig(s.cfg)
 		pinnedCutoff := s.microCompactCutoff
-		lastPromptTok := s.lastPromptTokens
-		lastPromptMsgs := s.lastPromptMsgCount
-		lastCompactedMsgs := s.lastCompactedMsgCount
+		calibration := s.calibration
 		s.mu.Unlock()
 
 		autoCompactOn := cfgSnap.EffectiveAutoCompact()
@@ -1088,7 +1112,7 @@ turnLoop:
 					stopReason = acp.StopReasonCancelled
 					break turnLoop
 				}
-				return failTurn(err)
+				return "error", err
 			}
 		}
 
@@ -1102,134 +1126,109 @@ turnLoop:
 			toolSpecs = s.registry.SpecsForMode(mode, true)
 		}
 		history := store.ActiveMessages()
-		compactedHistory, _ := MicroCompactUpTo(history, pinnedCutoff)
 		effBudget, effMaxOut := effectiveBudgets(modelInfo)
-
 		req := llm.StreamRequest{
 			Model:           model,
 			SystemSections:  sysSections,
-			Messages:        compactedHistory,
 			Tools:           toolSpecs,
 			MaxOutputTokens: effMaxOut,
 			ReasoningEffort: effort,
 			SessionAffinity: store.SessionID(),
 		}
+		req.Messages, _ = MicroCompactUpTo(history, pinnedCutoff)
 
-		// Two-stage proactive AutoCompact calibrated against effective input budget
-		// (reserving the exact output headroom sent in req.MaxOutputTokens) and
-		// actual provider-reported prompt tokens.
-		estTokens := llm.EstimateMessagesTokens(req)
-		effectiveTokens := estTokens
-		if lastPromptTok > 0 && len(compactedHistory) >= lastPromptMsgs {
-			delta := 0
-			for i := lastPromptMsgs; i < len(compactedHistory); i++ {
-				delta += estimateSingleMessageTokens(compactedHistory[i])
-			}
-			if calibrated := lastPromptTok + delta; calibrated > effectiveTokens {
-				effectiveTokens = calibrated
-			}
-		}
 		threshold := int(float64(effBudget) * compactRatio)
-		if autoCompactOn && threshold > 0 && effectiveTokens > threshold && len(history) >= 4 {
-			// Stage 1: Zero-cost pinned pruning of older large tool outputs if it buys meaningful headroom.
-			stage1Resolved := false
-			candidateCutoff := len(history) - microCompactKeepTail
-			if candidateCutoff > pinnedCutoff && candidateCutoff > 0 {
-				pruned, prunedCount := MicroCompactUpTo(history, candidateCutoff)
-				if prunedCount > 0 {
-					prunedReq := req
-					prunedReq.Messages = pruned
-					prunedEst := llm.EstimateMessagesTokens(prunedReq)
-					if prunedEst <= int(float64(threshold)*0.85) {
-						s.mu.Lock()
-						s.microCompactCutoff = candidateCutoff
-						s.mu.Unlock()
-						req.Messages = pruned
-						stage1Resolved = true
+		var estimated int
+		summaryTried := false
+		for {
+			estimated = llm.EstimateMessagesTokens(req)
+			if autoCompactOn && threshold > 0 && calibration.estimate(req, estimated) > threshold && len(history) >= 4 {
+				candidateCutoff := len(history) - microCompactKeepTail
+				prunedEnough := false
+				if candidateCutoff > pinnedCutoff {
+					estimated, prunedEnough = s.pruneRequest(turnID, &req, candidateCutoff, estimated, threshold)
+					if prunedEnough {
+						pinnedCutoff = candidateCutoff
+						calibration = promptCalibration{}
 						doom.NoteContextChanged()
-						saved := max(0, estTokens-prunedEst)
-						s.emit(Event{
-							Kind:       EventCompacted,
-							TurnID:     turnID,
-							SystemKind: "compaction",
-							Text:       fmt.Sprintf("Pruned %d tool outputs (%s → %s tokens, ~%s saved)", prunedCount, formatTokenCount(estTokens), formatTokenCount(prunedEst), formatTokenCount(saved)),
-						})
+					}
+				}
+
+				// Keep at most one proactive summary call per model step, even
+				// if the user adds more input while that summary is streaming.
+				if !prunedEnough && !summaryTried && store.LeafID() != lastCompactedLeaf {
+					summaryTried = true
+					_, err := s.compactInternal(ctx, "", true, false)
+					if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+						stopReason = acp.StopReasonCancelled
+						break turnLoop
+					}
+					if err == nil {
+						stage2Compactions++
+						lastCompactedLeaf = store.LeafID()
+						calibration = promptCalibration{}
+						doom.NoteContextChanged()
+						pinnedCutoff = 0
+						if cfgSnap.EffectiveEnableRepoMap() {
+							repoMap = s.ensureRepoMap(ctx)
+							req.SystemSections = BuildSystemSections(mode, s.host, pm, repoMap)
+						}
+						history = store.ActiveMessages()
+						req.Messages = history
+						estimated = llm.EstimateMessagesTokens(req)
 					}
 				}
 			}
-			// Stage 2: Tail-preserving LLM structured handoff (with anti-thrash guard).
-			if !stage1Resolved && len(history) != lastCompactedMsgs {
-				_, cerr := s.compactInternal(ctx, "", true, false)
-				if errors.Is(cerr, context.Canceled) || ctx.Err() != nil {
-					stopReason = acp.StopReasonCancelled
-					break
+
+			// A summary call can consume the remaining budget. Check before
+			// accepting more steering into the model-facing history.
+			if maxCost := s.effectiveMaxCostUSD(); s.costBudgetExceeded(maxCost) {
+				s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, Text: fmt.Sprintf("Turn paused: reached maxCostUSDPerTurn budget ($%.2f).", maxCost)})
+				stopReason = acp.StopReasonMaxTurnRequests
+				break turnLoop
+			}
+			if stage2Compactions >= compactThrashHaltAt {
+				s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, SystemKind: "compaction", IsError: true, Text: fmt.Sprintf(
+					"Turn paused: context was fully compacted %d times in this turn without converging. Review progress and send a follow-up prompt to continue.", stage2Compactions)})
+				stopReason = acp.StopReasonMaxTurnRequests
+				break turnLoop
+			}
+
+			historyChanged := false
+			if stage2Compactions >= compactThrashNudgeAt && !compactionNudged {
+				compactionNudged = true
+				nudge := llm.Message{Role: llm.RoleUser, Parts: []llm.ContentPart{{Type: "text", Text: fmt.Sprintf(
+					"Harness notice: the conversation context has been compacted %d times during this request. Converge now: summarize what is done, finish the remaining essential work with minimal additional reading, or ask the user to narrow the scope.", stage2Compactions)}}}
+				if _, err := store.Append(SessionNode{Kind: NodeMessage, Mode: mode, Message: &nudge}); err != nil {
+					return "error", fmt.Errorf("persist compaction notice: %w", err)
 				}
-				if cerr == nil {
-					stage2Compactions++
-					doom.NoteContextChanged()
-					if cfgSnap.EffectiveEnableRepoMap() {
-						repoMap = s.ensureRepoMap(ctx)
-						req.SystemSections = BuildSystemSections(mode, s.host, pm, repoMap)
+				historyChanged = true
+				s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, SystemKind: "compaction", Text: "Context compacted repeatedly this turn; asked the agent to converge."})
+			}
+
+			for steer := s.drainSteering(); len(steer) > 0; steer = s.drainSteering() {
+				if err := injectQueued(queueKindSteering, steer); err != nil {
+					if ctx.Err() != nil {
+						stopReason = acp.StopReasonCancelled
+						break turnLoop
 					}
-					history = store.ActiveMessages()
-					req.Messages = history
-					s.mu.Lock()
-					s.lastCompactedMsgCount = len(history)
-					s.mu.Unlock()
+					return "error", err
 				}
+				historyChanged = true
 			}
-		}
-
-		// Stage-2 compaction itself calls the LLM; re-check the cost budget
-		// before issuing the next main model request.
-		if maxCost := s.effectiveMaxCostUSD(); s.costBudgetExceeded(maxCost) {
-			s.emit(Event{Kind: EventSystemNotice, Text: fmt.Sprintf("Turn paused: reached maxCostUSDPerTurn budget ($%.2f).", maxCost)})
-			stopReason = acp.StopReasonMaxTurnRequests
-			break
-		}
-
-		// Compaction thrash guard: with no step ceiling, repeated full compactions
-		// inside one turn mean the agent keeps refilling its context without
-		// converging. Nudge once, then pause for the user.
-		if stage2Compactions >= compactThrashHaltAt {
-			s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, SystemKind: "compaction", IsError: true, Text: fmt.Sprintf(
-				"Turn paused: context was fully compacted %d times in this turn without converging. Review progress and send a follow-up prompt to continue.", stage2Compactions)})
-			stopReason = acp.StopReasonMaxTurnRequests
-			break
-		}
-		if stage2Compactions >= compactThrashNudgeAt && !compactionNudged {
-			compactionNudged = true
-			nudge := llm.Message{Role: llm.RoleUser, Parts: []llm.ContentPart{{Type: "text", Text: fmt.Sprintf(
-				"Harness notice: the conversation context has been compacted %d times during this request. Converge now: summarize what is done, finish the remaining essential work with minimal additional reading, or ask the user to narrow the scope.", stage2Compactions)}}}
-			if _, err := store.Append(SessionNode{Kind: NodeMessage, Mode: mode, Message: &nudge}); err != nil {
-				return failTurn(fmt.Errorf("persist compaction notice: %w", err))
+			if !historyChanged {
+				break
 			}
-			req.Messages = append(req.Messages, nudge)
-			s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, SystemKind: "compaction", Text: "Context compacted repeatedly this turn; asked the agent to converge."})
-		}
-
-		// Drain any steering that arrived while preparing the request (notably
-		// during Stage-2 AutoCompact, which makes its own LLM call) and rebuild
-		// req.Messages from the latest store state so it reaches this model call.
-		lateSteered := false
-		for steer := s.drainSteering(); len(steer) > 0; steer = s.drainSteering() {
-			if err := injectQueued(queueKindSteering, steer); err != nil {
-				if ctx.Err() != nil {
-					stopReason = acp.StopReasonCancelled
-					break turnLoop
-				}
-				return failTurn(err)
-			}
-			lateSteered = true
-		}
-		if lateSteered {
-			s.mu.Lock()
-			pinnedCutoff = s.microCompactCutoff
-			s.mu.Unlock()
 			history = store.ActiveMessages()
-			compactedHistory, _ = MicroCompactUpTo(history, pinnedCutoff)
-			req.Messages = compactedHistory
+			req.Messages, _ = MicroCompactUpTo(history, pinnedCutoff)
 		}
+
+		if ctx.Err() != nil {
+			stopReason = acp.StopReasonCancelled
+			break
+		}
+		// Estimates guide proactive compaction. The provider decides whether
+		// its encoded request fits and can trigger bounded overflow recovery.
 
 		llmCalls++
 		msgID := fmt.Sprintf("%s-step-%d", turnID, llmCalls)
@@ -1269,6 +1268,9 @@ turnLoop:
 			})
 		}
 
+		outputPublished := false
+		s.recordModelRequest(estimated, nextAttempt)
+		nextAttempt = modelInitial
 		usage, stepStop, err := provider.Stream(ctx, req, func(ev llm.StreamEvent) {
 			switch ev.Kind {
 			case llm.EventThinkingStart:
@@ -1278,12 +1280,18 @@ turnLoop:
 					s.emit(Event{Kind: EventThinkingStart, TurnID: turnID, MessageID: msgID})
 				}
 			case llm.EventTextDelta:
+				if ev.Text != "" && s.streamOutput != StreamResettable {
+					outputPublished = true
+				}
 				closeThinking(false)
 				textBuf.WriteString(ev.Text)
 				s.emit(Event{Kind: EventTextDelta, TurnID: turnID, MessageID: msgID, Text: ev.Text})
 			case llm.EventThinkingDelta:
 				// Deltas are for live display only; persistence uses EventThinkingBlockDone.
 				if ev.Text != "" {
+					if s.streamOutput == StreamAppendTextAndThinking {
+						outputPublished = true
+					}
 					if !thinkingOpen {
 						thinkingOpen = true
 						thinkingStarted = time.Now()
@@ -1299,24 +1307,9 @@ turnLoop:
 				}
 			case llm.EventToolCallStart:
 				closeThinking(false)
-				tKind := "other"
-				mcpSrv := ""
-				if t, ok := s.registry.Get(ev.ToolName); ok {
-					tKind = t.Kind()
-					if ma, ok := t.(tools.MCPToolAdapter); ok {
-						mcpSrv = ma.Desc.ServerID
-					}
+				if s.streamOutput != StreamAppendTextAndThinking {
+					s.emitToolStart(turnID, msgID, ev.ToolCallID, ev.ToolName)
 				}
-				s.emit(Event{
-					Kind:       EventToolStart,
-					TurnID:     turnID,
-					ToolCallID: ev.ToolCallID,
-					ToolName:   ev.ToolName,
-					ToolKind:   tKind,
-					MCPServer:  mcpSrv,
-					Title:      ev.ToolName,
-					Status:     "pending",
-				})
 			case llm.EventToolCallDone:
 				flushTextPart()
 				tu := toolUsePart(ev)
@@ -1326,26 +1319,52 @@ turnLoop:
 			}
 		})
 
-		if err != nil {
-			if errors.Is(err, llm.ErrContextOverflow) && overflowRetries < 2 {
-				overflowRetries++
-				forceFull := overflowRetries >= 2
-				s.emit(Event{Kind: EventStepReset, TurnID: turnID, MessageID: msgID})
-				s.emit(Event{Kind: EventSystemNotice, SystemKind: "compaction", Text: "Context window exceeded; running emergency structured compaction and retrying…"})
-				if _, cerr := s.compactInternal(ctx, "", true, forceFull); cerr == nil {
-					stage2Compactions++
-					doom.NoteContextChanged()
-					repoMap = ""
-					step--
-					continue
+		s.turnCostNano.Add(usage.EstimatedCostNano)
+		if usage != (llm.Usage{}) {
+			promptTokens := 0
+			if err == nil {
+				promptTokens = usage.TotalPromptTokens()
+				if promptTokens > 0 {
+					s.mu.Lock()
+					s.calibration = newPromptCalibration(req, estimated, promptTokens)
+					s.mu.Unlock()
 				}
 			}
+			s.recordUsage(usage, promptTokens)
+		}
+		if err != nil {
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				closeThinking(false)
 				stopReason = acp.StopReasonCancelled
 				break
 			}
-			if isRetryableStreamError(err) && streamRetries < maxStreamRetries {
+			if !outputPublished && errors.Is(err, llm.ErrContextOverflow) && overflowRetries < 2 && len(req.Messages) >= 2 {
+				if s.costBudgetExceeded(s.effectiveMaxCostUSD()) {
+					s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, Text: "Turn paused: reached maxCostUSDPerTurn before overflow recovery."})
+					stopReason = acp.StopReasonMaxTurnRequests
+					break
+				}
+				overflowRetries++
+				forceFull := overflowRetries >= 2
+				s.emit(Event{Kind: EventStepReset, TurnID: turnID, MessageID: msgID})
+				s.emit(Event{Kind: EventSystemNotice, SystemKind: "compaction", Text: "Context window exceeded; running emergency structured compaction and retrying…"})
+				leaf := store.LeafID()
+				if _, cerr := s.compactInternal(ctx, "", true, forceFull); cerr == nil && leaf != store.LeafID() {
+					stage2Compactions++
+					lastCompactedLeaf = store.LeafID()
+					doom.NoteContextChanged()
+					repoMap = ""
+					nextAttempt = modelOverflowRetry
+					step--
+					continue
+				}
+			}
+			if ctx.Err() != nil {
+				closeThinking(false)
+				stopReason = acp.StopReasonCancelled
+				break
+			}
+			if !outputPublished && isRetryableStreamError(err) && streamRetries < maxStreamRetries {
 				// Discard this step's partial text / thinking / tool calls (nothing was
 				// persisted yet) and retry the same step.
 				streamRetries++
@@ -1356,27 +1375,27 @@ turnLoop:
 					stopReason = acp.StopReasonCancelled
 					break
 				}
+				nextAttempt = modelStreamRetry
 				step--
 				continue
 			}
 			closeThinking(false)
-			return failTurn(err)
+			return "error", err
 		}
 		closeThinking(false)
 		flushTextPart()
 		if len(orderedParts) == 0 && len(pendingCalls) == 0 {
-			if emptyRetries < 1 {
+			if !outputPublished && emptyRetries < 1 {
 				emptyRetries++
+				nextAttempt = modelEmptyRetry
+				s.emit(Event{Kind: EventStepReset, TurnID: turnID, MessageID: msgID})
 				step--
 				continue
 			}
-			return failTurn(llm.ErrEmptyResponse)
+			return "error", llm.ErrEmptyResponse
 		}
 		streamRetries = 0
 		emptyRetries = 0
-
-		s.turnCostNano.Add(usage.EstimatedCostNano)
-		s.recordUsageWithCount(usage, usage.TotalPromptTokens(), len(req.Messages))
 
 		// Persist assistant message node preserving exact stream block order.
 		aParts := orderedParts
@@ -1392,7 +1411,7 @@ turnLoop:
 				Usage:    &uCopy,
 			}); err != nil {
 				// Never execute tool calls whose tool_use was not persisted: history would be corrupt.
-				return failTurn(fmt.Errorf("persist assistant message: %w", err))
+				return "error", fmt.Errorf("persist assistant message: %w", err)
 			}
 		}
 
@@ -1407,7 +1426,7 @@ turnLoop:
 				checks.reminded = true
 				reminder := llm.Message{Role: llm.RoleUser, Parts: []llm.ContentPart{{Type: "text", Text: "[Dodo verification] Unless the user declined checks, run a relevant targeted test, build or lint check for your latest edits using Bash. Respect approval decisions. If unavailable or inappropriate, explain why. Report failures accurately."}}}
 				if _, err := store.Append(SessionNode{Kind: NodeMessage, Mode: mode, Message: &reminder}); err != nil {
-					return failTurn(err)
+					return "error", err
 				}
 				s.emit(Event{Kind: EventVerification, TurnID: turnID, Status: "running", Text: "Checking latest edits"})
 				continue
@@ -1419,15 +1438,16 @@ turnLoop:
 				continue // delivered at the loop top after the budget gate
 			case queueKindFollowUp:
 				checks.finish(s, turnID)
+				checks = verification{}
 				if err := injectQueued(kind, msgs); err != nil {
 					if ctx.Err() != nil {
 						stopReason = acp.StopReasonCancelled
 						break turnLoop
 					}
-					return failTurn(err)
+					return "error", err
 				}
 				// A follow-up is a new user request: per-request budgets restart.
-				checks = verification{}
+				overflowRetries = 0
 				step = 0
 				s.turnCostNano.Store(0)
 				stage2Compactions = 0
@@ -1438,6 +1458,12 @@ turnLoop:
 			break
 		}
 
+		// ACP cannot retract speculative cards. Announce only committed calls.
+		if s.streamOutput == StreamAppendTextAndThinking {
+			for _, call := range pendingCalls {
+				s.emitToolStart(turnID, msgID, call.ToolCallID, call.ToolName)
+			}
+		}
 		// Execute tool calls: parallel for pure read-only batches, strictly serial for mutations.
 		results, doomHalt, doomNotice, stepEdited := s.executeToolBatch(ctx, turnID, mode, cfgSnap, pendingCalls, argErrs, doom, &checks)
 		if stepEdited {
@@ -1446,7 +1472,7 @@ turnLoop:
 
 		toolMsg := llm.Message{Role: llm.RoleTool, Parts: results}
 		if _, err := store.Append(SessionNode{Kind: NodeMessage, Mode: mode, Message: &toolMsg}); err != nil {
-			return failTurn(fmt.Errorf("persist tool results: %w", err))
+			return "error", fmt.Errorf("persist tool results: %w", err)
 		}
 
 		// Budgets are enforced by the gate at the top of the loop, before the next
@@ -1462,32 +1488,30 @@ turnLoop:
 		}
 	}
 
-	checks.finish(s, turnID)
-	if cp, err := checkpoints.CommitTurn(); err != nil {
-		s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, IsError: true, Text: "Failed to save checkpoint: " + err.Error()})
-	} else if cp != nil {
-		if _, aerr := store.Append(SessionNode{
-			Kind:         NodeCheckpoint,
-			CheckpointID: cp.ID,
-			Label:        cp.Label,
-		}); aerr != nil {
-			s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, IsError: true, Text: "Failed to record checkpoint in session: " + aerr.Error()})
-		}
-		s.emit(Event{
-			Kind:         EventCheckpointCreated,
-			TurnID:       turnID,
-			CheckpointID: cp.ID,
-			Text:         fmt.Sprintf("Checkpoint %s saved (%d file(s))", cp.ID, len(cp.Files)),
-		})
-	}
-
-	// Trigger Stop lifecycle hook (non-blocking advisory).
-	if dec := s.currentHooks().RunEvent(ctx, "Stop", "", map[string]any{"turnId": turnID, "stopReason": stopReason, "edited": editedAnyFile}); dec.Feedback != "" {
-		s.emit(Event{Kind: EventSystemNotice, Text: dec.Feedback})
-	}
-
-	s.emit(Event{Kind: EventTurnDone, TurnID: turnID, StopReason: stopReason})
 	return stopReason, nil
+}
+
+func (s *Session) emitToolStart(turnID, msgID, id, name string) {
+	tKind := "other"
+	mcpSrv := ""
+	if t, ok := s.registry.Get(name); ok {
+		tKind = t.Kind()
+		if ma, ok := t.(tools.MCPToolAdapter); ok {
+			mcpSrv = ma.Desc.ServerID
+		}
+	}
+	start := Event{
+		Kind:       EventToolStart,
+		TurnID:     turnID,
+		MessageID:  msgID,
+		ToolCallID: id,
+		ToolName:   name,
+		ToolKind:   tKind,
+		MCPServer:  mcpSrv,
+		Title:      name,
+		Status:     "pending",
+	}
+	s.emit(start)
 }
 
 func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfgSnap config.NativeAgentConfig, calls []llm.ContentPart, argErrs []string, doom *DoomLoopDetector, checks *verification) (parts []llm.ContentPart, doomHalt bool, doomNotice string, edited bool) {
@@ -1946,38 +1970,6 @@ func (s *Session) CompactWithFocus(ctx context.Context, focus string) (string, e
 	return s.compactInternal(ctx, focus, false, false)
 }
 
-// effectiveBudgets derives the effective usable input budget and the matching
-// per-request MaxOutputTokens from the same clamped output cap so AutoCompact
-// headroom and actual provider requests never diverge (even when MaxOutputTokens
-// exceeds a quarter of the context window).
-func effectiveBudgets(mi llm.ModelInfo) (inputBudget int, maxOutput int) {
-	win := mi.ContextWindow
-	if win <= 0 {
-		win = 200000
-	}
-	if mi.MaxOutputTokens > 0 {
-		maxOutput = mi.MaxOutputTokens
-		if capOut := max(256, win/2); maxOutput > capOut {
-			maxOutput = capOut
-		}
-	} else {
-		maxOutput = 16384
-		if capOut := max(256, win/4); maxOutput > capOut {
-			maxOutput = capOut
-		}
-	}
-	if maxOutput >= win {
-		maxOutput = max(1, win/2)
-	}
-	inputBudget = max(1, win-maxOutput)
-	return inputBudget, maxOutput
-}
-
-func effectiveInputBudget(mi llm.ModelInfo) int {
-	inBudget, _ := effectiveBudgets(mi)
-	return inBudget
-}
-
 func formatTokenCount(n int) string {
 	if n >= 1_000_000 {
 		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
@@ -2017,25 +2009,43 @@ func (s *Session) compactInternal(ctx context.Context, focus string, allowFallba
 	prefix := msgs[:splitIdx]
 	tail := msgs[splitIdx:]
 
-	rawTranscript := BuildCompactionTranscript(prefix, 64*1024)
 	sysPrompt := compactionSystemPrompt
 	if focus = strings.TrimSpace(focus); focus != "" {
 		sysPrompt += "\n\nAdditional user focus to preserve carefully:\n" + focus
 	}
 
-	var summary strings.Builder
-	u, _, err := provider.Stream(ctx, llm.StreamRequest{
+	summaryReq := llm.StreamRequest{
 		Model:           model,
 		SystemSections:  []llm.SystemSection{{Text: sysPrompt}},
-		Messages:        []llm.Message{{Role: llm.RoleUser, Parts: []llm.ContentPart{{Type: "text", Text: rawTranscript}}}},
 		MaxOutputTokens: min(4096, effMaxOut),
-	}, func(ev llm.StreamEvent) {
-		if ev.Kind == llm.EventTextDelta {
-			summary.WriteString(ev.Text)
+	}
+	inputBudget := effBudget + effMaxOut - summaryReq.MaxOutputTokens
+	part := llm.ContentPart{Type: "text"}
+	summaryReq.Messages = []llm.Message{{Role: llm.RoleUser, Parts: []llm.ContentPart{part}}}
+	var summary strings.Builder
+	var err error
+	if available := inputBudget - llm.EstimateMessagesTokens(summaryReq); available > 0 {
+		transcript := BuildCompactionTranscript(prefix, 64*1024)
+		if llm.EstimateTokens(transcript) > available {
+			// The estimator's densest encoding is one token per two bytes.
+			transcript = limitCompactionTranscript(transcript, 2*available-1)
 		}
-	})
-	s.recordUsage(u, 0)
-	s.turnCostNano.Add(u.EstimatedCostNano)
+		summaryReq.Messages[0].Parts[0].Text = transcript
+		s.mu.Lock()
+		s.requestMetrics.SummaryRequests++
+		s.mu.Unlock()
+
+		var usage llm.Usage
+		usage, _, err = provider.Stream(ctx, summaryReq, func(ev llm.StreamEvent) {
+			if ev.Kind == llm.EventTextDelta {
+				summary.WriteString(ev.Text)
+			}
+		})
+		s.recordUsage(usage, 0)
+		s.turnCostNano.Add(usage.EstimatedCostNano)
+	} else {
+		err = fmt.Errorf("compaction instructions exceed the available input budget: %w", llm.ErrContextOverflow)
+	}
 
 	// Never fall back extractively or mutate the session tree if the turn/context was cancelled.
 	if ctxErr := ctx.Err(); ctxErr != nil {
@@ -2083,10 +2093,12 @@ func (s *Session) compactInternal(ctx context.Context, focus string, allowFallba
 	// Reset micro-compaction cutoff & cached repo map (prefix is freshly anchored at compaction).
 	s.mu.Lock()
 	s.microCompactCutoff = 0
+	s.calibration = promptCalibration{}
+	s.requestMetrics.CompactionTokensBefore += beforeEst
+	s.requestMetrics.CompactionTokensAfter += afterEst
 	s.repoMapCache = ""
 	s.lastPromptTokens = afterEst
 	s.lastCacheReadTokens = 0
-	s.lastPromptMsgCount = len(afterMsgs)
 	tot := s.totalUsage
 	win := s.modelInfo.ContextWindow
 	explicitWin := s.hasKnownContextWindowLocked()
@@ -2141,6 +2153,10 @@ func (s *Session) rewindInternal(ctx context.Context, checkpointID string) ([]st
 		}
 		return restored, fmt.Errorf("rewound %d file(s) to checkpoint %s, but failed to persist conversation branch pointer (conversation left unchanged): %w", len(restored), label, err)
 	}
+	s.mu.Lock()
+	s.microCompactCutoff = 0
+	s.calibration = promptCalibration{}
+	s.mu.Unlock()
 	label := checkpointID
 	if label == "" {
 		label = "latest"
@@ -2503,18 +2519,11 @@ func (s *Session) ensureRepoMap(ctx context.Context) string {
 }
 
 func (s *Session) recordUsage(delta llm.Usage, promptTokens int) {
-	s.recordUsageWithCount(delta, promptTokens, -1)
-}
-
-func (s *Session) recordUsageWithCount(delta llm.Usage, promptTokens int, msgCount int) {
 	s.mu.Lock()
 	s.totalUsage.Add(delta)
 	if promptTokens > 0 {
 		s.lastPromptTokens = promptTokens
 		s.lastCacheReadTokens = delta.CacheReadTokens
-		if msgCount >= 0 {
-			s.lastPromptMsgCount = msgCount
-		}
 	}
 	tot := s.totalUsage
 	lastP := s.lastPromptTokens

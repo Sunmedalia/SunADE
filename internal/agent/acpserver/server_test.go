@@ -383,3 +383,75 @@ func TestACPServerRejectsConcurrentPromptAndBadSessions(t *testing.T) {
 		t.Fatalf("session/load did not replay history (user=%v agent=%v)", sawUser, sawAgent)
 	}
 }
+
+func TestACPStreamRetryOnlyBeforeVisibleResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind llm.StreamEventKind
+		show bool
+	}{
+		{name: "before output"},
+		{name: "after text", kind: llm.EventTextDelta, show: true},
+		{name: "after thought", kind: llm.EventThinkingDelta, show: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prov := &funcProvider{stream: func(_ context.Context, turn int, emit func(llm.StreamEvent)) (llm.Usage, string, error) {
+				if turn == 0 {
+					emit(llm.StreamEvent{Kind: llm.EventToolCallStart, ToolCallID: "speculative-card", ToolName: "Read"})
+					if tc.show {
+						emit(llm.StreamEvent{Kind: tc.kind, Text: "partial response"})
+					}
+					return llm.Usage{}, "", llm.ErrStreamTruncated
+				}
+				emit(llm.StreamEvent{Kind: llm.EventTextDelta, Text: "complete response"})
+				return llm.Usage{}, "end_turn", nil
+			}}
+			conn, client, _, ctx := startRawServer(t, prov, false)
+			var session acp.SessionNewResult
+			if err := conn.Call(ctx, acp.MethodSessionNew, acp.SessionNewParams{CWD: t.TempDir()}, &session); err != nil {
+				t.Fatal(err)
+			}
+			var result acp.SessionPromptResult
+			err := conn.Call(ctx, acp.MethodSessionPrompt, acp.SessionPromptParams{
+				SessionID: session.SessionID, Prompt: []acp.ContentBlock{{Type: "text", Text: "work"}},
+			}, &result)
+			want, unwanted, calls := "complete response", "partial response", 2
+			if tc.show {
+				want, unwanted, calls = unwanted, want, 1
+				if got := rpcCode(err); got != jsonrpc2.CodeInternalError {
+					t.Fatalf("expected internal error after visible output, got %v", err)
+				}
+			} else if err != nil || result.StopReason != acp.StopReasonEndTurn {
+				t.Fatalf("expected successful retry, got %+v, %v", result, err)
+			}
+			prov.mu.Lock()
+			gotCalls := prov.turn
+			prov.mu.Unlock()
+			if gotCalls != calls {
+				t.Fatalf("requests = %d, want %d", gotCalls, calls)
+			}
+
+			// The raw client handles notifications asynchronously.
+			deadline := time.Now().Add(time.Second)
+			for {
+				client.mu.Lock()
+				raw, err := json.Marshal(client.updates)
+				updates := string(raw)
+				client.mu.Unlock()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(updates, want) {
+					if strings.Count(updates, want) != 1 || strings.Contains(updates, unwanted) || strings.Contains(updates, "speculative-card") {
+						t.Fatalf("unexpected ACP updates: %s", updates)
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("missing %q in ACP updates: %s", want, updates)
+				}
+				time.Sleep(time.Millisecond)
+			}
+		})
+	}
+}

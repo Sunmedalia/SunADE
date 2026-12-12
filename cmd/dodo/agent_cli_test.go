@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"dodo/internal/agent/harness"
 	"dodo/internal/agent/llm"
 	"dodo/internal/config"
 )
@@ -146,5 +149,107 @@ func TestRunNativeAgentCLIWorkspaceMCPRequiresTrustOrOptIn(t *testing.T) {
 	}
 	if _, statErr := os.Stat(marker); statErr != nil {
 		t.Fatalf("expected workspace MCP launched for saved trusted folder, stat err=%v", statErr)
+	}
+}
+
+type interruptedCLIProvider struct {
+	stubCLIProvider
+	visible bool
+	calls   int
+}
+
+func (p *interruptedCLIProvider) Stream(_ context.Context, _ llm.StreamRequest, emit func(llm.StreamEvent)) (llm.Usage, string, error) {
+	p.calls++
+	if p.calls == 1 {
+		if p.visible {
+			emit(llm.StreamEvent{Kind: llm.EventTextDelta, Text: "partial output"})
+		}
+		return llm.Usage{}, "", llm.ErrStreamTruncated
+	}
+	emit(llm.StreamEvent{Kind: llm.EventTextDelta, Text: "complete output"})
+	return llm.Usage{}, "end_turn", nil
+}
+
+func TestNativeCLIStreamRetryRespectsOutputMode(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "AppData", "LocalAppData"} {
+		t.Setenv(key, home)
+	}
+	cfg := config.Default()
+	cfg.FilePath = filepath.Join(home, "config.json")
+	cfg.AgentSecrets = map[string]string{"anthropic": "sk-test-cli"}
+
+	for _, tc := range []struct {
+		name    string
+		json    bool
+		visible bool
+	}{
+		{name: "plain after output", visible: true},
+		{name: "plain before output"},
+		{name: "json after output", json: true, visible: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prov := &interruptedCLIProvider{visible: tc.visible}
+			oldFactory := newAgentCLIProvider
+			newAgentCLIProvider = func(_ string, _ config.LLMProviderConfig, _, _ string) (llm.Provider, error) {
+				return prov, nil
+			}
+			t.Cleanup(func() { newAgentCLIProvider = oldFactory })
+
+			out, err := os.CreateTemp(t.TempDir(), "stdout")
+			if err != nil {
+				t.Fatal(err)
+			}
+			oldStdout := os.Stdout
+			os.Stdout = out
+			t.Cleanup(func() {
+				os.Stdout = oldStdout
+				_ = out.Close()
+			})
+			code, runErr := runNativeAgentCLI(cfg, agentCLIOptions{
+				Prompt: "work", Workspace: t.TempDir(), JSONOutput: tc.json,
+			})
+			body, err := os.ReadFile(out.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.json {
+				var resets, done int
+				var discardedID, resetID, completedID string
+				for line := range strings.SplitSeq(strings.TrimSpace(string(body)), "\n") {
+					var event harness.Event
+					if err := json.Unmarshal([]byte(line), &event); err != nil {
+						t.Fatal(err)
+					}
+					switch event.Kind {
+					case harness.EventTextDelta:
+						if event.Text == "partial output" {
+							discardedID = event.MessageID
+						} else if event.Text == "complete output" {
+							completedID = event.MessageID
+						}
+					case harness.EventStepReset:
+						resets++
+						resetID = event.MessageID
+					case harness.EventTurnDone:
+						done++
+					}
+				}
+				if resets != 1 || done != 1 || discardedID == "" || resetID != discardedID || completedID == "" || completedID == discardedID {
+					t.Fatalf("expected one reset and one successful terminal event: %s", body)
+				}
+			}
+			switch {
+			case !tc.json && tc.visible:
+				if code != agentExitError || !errors.Is(runErr, llm.ErrStreamTruncated) || prov.calls != 1 || string(body) != "partial output\n" {
+					t.Fatalf("append-only CLI = (%d, %v), requests=%d, stdout=%q", code, runErr, prov.calls, body)
+				}
+			default:
+				if code != agentExitOK || runErr != nil || prov.calls != 2 || !strings.Contains(string(body), "complete output") ||
+					(!tc.json && string(body) != "complete output\n") {
+					t.Fatalf("retrying CLI = (%d, %v), requests=%d, stdout=%q", code, runErr, prov.calls, body)
+				}
+			}
+		})
 	}
 }

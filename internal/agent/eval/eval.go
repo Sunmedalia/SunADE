@@ -35,23 +35,25 @@ type Scenario struct {
 
 // ScenarioResult records quantitative telemetry for one evaluated scenario.
 type ScenarioResult struct {
-	Name             string  `json:"name"`
-	Passed           bool    `json:"passed"`
-	Error            string  `json:"error,omitempty"`
-	StopReason       string  `json:"stopReason"`
-	ToolCalls        int     `json:"toolCalls"`
-	ToolErrors       int     `json:"toolErrors"`
-	EditCalls        int     `json:"editCalls"`
-	EditSuccesses    int     `json:"editSuccesses"`
-	Compactions      int     `json:"compactions"`
-	Checkpoints      int     `json:"checkpoints"`
-	Subagents        int     `json:"subagents"`
-	InputTokens      int     `json:"inputTokens"`
-	CacheReadTokens  int     `json:"cacheReadTokens"`
-	OutputTokens     int     `json:"outputTokens"`
-	CacheHitRatio    float64 `json:"cacheHitRatio"`
-	EstimatedCostUSD float64 `json:"estimatedCostUSD"`
-	DurationMs       int64   `json:"durationMs"`
+	Name             string                 `json:"name"`
+	Passed           bool                   `json:"passed"`
+	Error            string                 `json:"error,omitempty"`
+	StopReason       string                 `json:"stopReason"`
+	ToolCalls        int                    `json:"toolCalls"`
+	ToolErrors       int                    `json:"toolErrors"`
+	EditCalls        int                    `json:"editCalls"`
+	EditSuccesses    int                    `json:"editSuccesses"`
+	Compactions      int                    `json:"compactions"`
+	Checkpoints      int                    `json:"checkpoints"`
+	Subagents        int                    `json:"subagents"`
+	InputTokens      int                    `json:"inputTokens"`
+	CacheReadTokens  int                    `json:"cacheReadTokens"`
+	CacheWriteTokens int                    `json:"cacheWriteTokens"`
+	OutputTokens     int                    `json:"outputTokens"`
+	CacheHitRatio    float64                `json:"cacheHitRatio"`
+	EstimatedCostUSD float64                `json:"estimatedCostUSD"`
+	DurationMs       int64                  `json:"durationMs"`
+	RequestMetrics   harness.RequestMetrics `json:"requestMetrics"`
 }
 
 // SuiteReport aggregates metrics across all scenarios in an evaluation run.
@@ -89,7 +91,7 @@ func RunSuite(ctx context.Context, scenarios []Scenario) SuiteReport {
 		}
 		totalEdits += res.EditCalls
 		editSuccesses += res.EditSuccesses
-		if res.InputTokens+res.CacheReadTokens > 0 {
+		if res.InputTokens+res.CacheReadTokens+res.CacheWriteTokens > 0 {
 			sumCacheRatio += res.CacheHitRatio
 			cacheCount++
 		}
@@ -210,6 +212,8 @@ func runScenario(ctx context.Context, sc Scenario) ScenarioResult {
 	tot, _, _ := sess.Telemetry()
 	res.InputTokens = tot.InputTokens
 	res.CacheReadTokens = tot.CacheReadTokens
+	res.CacheWriteTokens = tot.CacheWriteTokens
+	res.RequestMetrics = sess.RequestMetrics()
 	res.OutputTokens = tot.OutputTokens
 	res.CacheHitRatio = tot.CacheHitRatio()
 	res.EstimatedCostUSD = tot.EstimatedCostUSD()
