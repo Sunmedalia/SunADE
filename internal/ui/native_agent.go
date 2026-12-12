@@ -956,11 +956,11 @@ func (a *App) replayNativeSessionTranscript(sess *harness.Session) {
 
 func inferToolKindFromName(name string) string {
 	switch name {
-	case "Read", "load_skill", "mcp_read_resource":
+	case "Read", "Outline", "load_skill", "mcp_read_resource":
 		return "read"
-	case "Glob", "Grep":
+	case "Glob", "Grep", "ListDir":
 		return "search"
-	case "Edit", "Write":
+	case "Edit", "MultiEdit", "Write":
 		return "edit"
 	case "Bash":
 		return "execute"

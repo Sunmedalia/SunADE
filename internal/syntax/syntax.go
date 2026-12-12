@@ -1020,3 +1020,39 @@ func captureToken(name string) (chroma.TokenType, bool) {
 		return chroma.Text, false
 	}
 }
+
+// Outline returns named scopes in source order, including single-line
+// declarations. Lines are zero-based and inclusive. The bool reports truncation.
+func (d *Document) Outline(limit int) ([]StickyScope, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.tree == nil {
+		return nil, false
+	}
+	var out []StickyScope
+	visited := 0
+	var walk func(*gotreesitter.Node, int) bool
+	walk = func(n *gotreesitter.Node, depth int) bool {
+		if n == nil {
+			return true
+		}
+		visited++
+		if visited > maxCompletionWalkNodes || depth > 512 {
+			return false
+		}
+		if sym, ok := symbolCrumbForNode(n, d.lang, d.source); ok {
+			if len(out) >= limit {
+				return false
+			}
+			out = append(out, StickyScope{StartLine: int(n.StartPoint().Row), EndLine: nodeInclusiveEndRow(n), Name: sym.Name, Kind: sym.Kind})
+		}
+		for i, count := 0, n.NamedChildCount(); i < count; i++ {
+			if !walk(n.NamedChild(i), depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	complete := walk(d.tree.RootNode(), 0)
+	return out, !complete
+}

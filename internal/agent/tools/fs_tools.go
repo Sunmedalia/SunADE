@@ -90,20 +90,9 @@ func (ReadTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 		body, _ := formatLines(strings.ToValidUTF8(string(data), "�"), in.Offset, in.Limit)
 		return ToolOutput{Title: "Read " + filepath.Base(spill), Text: body}
 	}
-	resolved, err := ec.Host.PathGuard().ResolveRead(ctx, ec.Host.WorkspaceRoot(), in.FilePath)
-	if err != nil {
-		return ToolOutput{IsError: true, Text: fmt.Sprintf("Read denied: %v", err)}
-	}
-	rel := relDisplay(displayRoot(ctx, ec), resolved, ec.Host.IsRemote())
-	if denied := checkSensitiveRead(ctx, ec, resolved, rel); denied != nil {
-		return *denied
-	}
-	dt, err := agent.ReadDiskText(ec.Host, resolved)
-	if err == nil && !dt.Exists {
-		err = os.ErrNotExist
-	}
-	if err != nil {
-		return ToolOutput{IsError: true, Title: "Read " + rel, Text: fmt.Sprintf("Read %s failed: %v", rel, err)}
+	resolved, rel, dt, errOut := openForRead(ctx, ec, in.FilePath, "Read")
+	if errOut != nil {
+		return *errOut
 	}
 	ec.Reads.set(resolved, dt.Hash)
 	body, start := formatLines(dt.Text, in.Offset, in.Limit)
@@ -112,6 +101,27 @@ func (ReadTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 		Text:      body,
 		Locations: []acp.ToolCallLocation{{Path: resolved, Line: &start}},
 	}
+}
+
+// openForRead checks workspace access without granting read-before-write
+// credit. Only Read should mark the returned disk hash as seen.
+func openForRead(ctx context.Context, ec *ExecContext, path, verb string) (string, string, agent.DiskText, *ToolOutput) {
+	resolved, err := ec.Host.PathGuard().ResolveRead(ctx, ec.Host.WorkspaceRoot(), path)
+	if err != nil {
+		return "", "", agent.DiskText{}, &ToolOutput{IsError: true, Text: fmt.Sprintf("%s denied: %v", verb, err)}
+	}
+	rel := relDisplay(displayRoot(ctx, ec), resolved, ec.Host.IsRemote())
+	if denied := checkSensitiveRead(ctx, ec, resolved, rel); denied != nil {
+		return "", "", agent.DiskText{}, denied
+	}
+	dt, err := agent.ReadDiskText(ec.Host, resolved)
+	if err == nil && !dt.Exists {
+		err = os.ErrNotExist
+	}
+	if err != nil {
+		return "", "", agent.DiskText{}, &ToolOutput{IsError: true, Title: verb + " " + rel, Text: fmt.Sprintf("%s %s failed: %v", verb, rel, err)}
+	}
+	return resolved, rel, dt, nil
 }
 
 // formatLines renders `%6d\t<line>` for a window of text, bounded by line count
@@ -185,52 +195,106 @@ func (EditTool) Schema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{"file_path":{"type":"string"},"old_string":{"type":"string","description":"Exact text to replace"},"new_string":{"type":"string","description":"Replacement text"},"replace_all":{"type":"boolean","description":"Replace every occurrence (default false)"}},"required":["file_path","old_string","new_string"]}`)
 }
 
+type replacement struct {
+	OldString  string  `json:"old_string"`
+	NewString  *string `json:"new_string"`
+	ReplaceAll bool    `json:"replace_all"`
+}
+
 func (EditTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessage) ToolOutput {
 	var in struct {
-		FilePath   string `json:"file_path"`
-		OldString  string `json:"old_string"`
-		NewString  string `json:"new_string"`
-		ReplaceAll bool   `json:"replace_all"`
+		FilePath string `json:"file_path"`
+		replacement
 	}
-	if err := json.Unmarshal(raw, &in); err != nil || strings.TrimSpace(in.FilePath) == "" || in.OldString == "" {
+	if err := json.Unmarshal(raw, &in); err != nil || strings.TrimSpace(in.FilePath) == "" || in.OldString == "" || in.NewString == nil {
 		return ToolOutput{IsError: true, Text: `Edit requires "file_path", non-empty "old_string" and "new_string".`}
 	}
-	oldS := strings.ReplaceAll(in.OldString, "\r\n", "\n")
-	newS := strings.ReplaceAll(in.NewString, "\r\n", "\n")
-	if oldS == newS {
-		return ToolOutput{IsError: true, Text: "Edit: old_string and new_string are identical."}
+	return applyEdits(ctx, ec, "Edit", in.FilePath, []replacement{in.replacement})
+}
+
+type MultiEditTool struct{}
+
+func (MultiEditTool) Name() string   { return "MultiEdit" }
+func (MultiEditTool) Kind() string   { return "edit" }
+func (MultiEditTool) ReadOnly() bool { return false }
+func (MultiEditTool) Description() string {
+	return "Apply up to 32 exact Edits to one previously Read file in order. Each sees earlier changes. A failed match cancels the whole batch. Saves once."
+}
+func (MultiEditTool) Schema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"file_path":{"type":"string"},"edits":{"type":"array","minItems":1,"maxItems":32,"items":{"type":"object","properties":{"old_string":{"type":"string"},"new_string":{"type":"string"},"replace_all":{"type":"boolean"}},"required":["old_string","new_string"]}}},"required":["file_path","edits"]}`)
+}
+func (MultiEditTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessage) ToolOutput {
+	var in struct {
+		FilePath string        `json:"file_path"`
+		Edits    []replacement `json:"edits"`
 	}
-	resolved, rel, dt, errOut := openForWrite(ctx, ec, in.FilePath, "Edit")
+	if err := json.Unmarshal(raw, &in); err != nil || strings.TrimSpace(in.FilePath) == "" || len(in.Edits) < 1 || len(in.Edits) > 32 {
+		return ToolOutput{IsError: true, Text: "MultiEdit requires file_path and 1-32 edits."}
+	}
+	return applyEdits(ctx, ec, "MultiEdit", in.FilePath, in.Edits)
+}
+
+func applyEdits(ctx context.Context, ec *ExecContext, verb, path string, edits []replacement) ToolOutput {
+	resolved, rel, dt, errOut := openForWrite(ctx, ec, path, verb)
 	if errOut != nil {
 		return *errOut
 	}
+	fail := func(msg string) ToolOutput { return ToolOutput{IsError: true, Title: verb + " " + rel, Text: msg} }
 	if !dt.Exists {
-		return ToolOutput{IsError: true, Title: "Edit " + rel, Text: fmt.Sprintf("%s does not exist; use Write to create it.", rel)}
+		return fail(fmt.Sprintf("%s does not exist; use Write to create it.", rel))
 	}
 	if msg := ec.Reads.check(resolved, rel, dt.Hash); msg != "" {
-		return ToolOutput{IsError: true, Title: "Edit " + rel, Text: msg}
+		return fail(msg)
 	}
-	count := strings.Count(dt.Text, oldS)
-	switch {
-	case count == 0:
-		return ToolOutput{IsError: true, Title: "Edit " + rel, Text: fmt.Sprintf("old_string not found in %s. Read the file and copy the exact text.", rel)}
-	case count > 1 && !in.ReplaceAll:
-		return ToolOutput{IsError: true, Title: "Edit " + rel, Text: fmt.Sprintf("old_string matches %d times in %s (lines %s). Add surrounding context to make it unique, or set replace_all=true.", count, rel, matchLines(dt.Text, oldS, 8))}
+	updated := dt.Text
+	var total, startLn, endLn int
+	for i, e := range edits {
+		if err := ctx.Err(); err != nil {
+			return fail(err.Error())
+		}
+		if e.OldString == "" || e.NewString == nil {
+			return fail(fmt.Sprintf("Edit %d requires non-empty old_string and explicit new_string.", i+1))
+		}
+		oldS := strings.ReplaceAll(e.OldString, "\r\n", "\n")
+		newS := strings.ReplaceAll(*e.NewString, "\r\n", "\n")
+		if oldS == newS {
+			return fail(fmt.Sprintf("Edit %d: old_string and new_string are identical.", i+1))
+		}
+		count := strings.Count(updated, oldS)
+		switch {
+		case count == 0:
+			return fail(fmt.Sprintf("Edit %d: old_string not found in %s. Read the file and copy the exact text.", i+1, rel))
+		case count > 1 && !e.ReplaceAll:
+			return fail(fmt.Sprintf("Edit %d: old_string matches %d times in %s (lines %s). Add surrounding context to make it unique, or set replace_all=true.", i+1, count, rel, matchLines(updated, oldS, 8)))
+		}
+		// Check expansion before allocating a potentially huge replace_all result.
+		if growth := len(newS) - len(oldS); growth > 0 && count > (acp.MaxWriteFileBytes-len(updated))/growth {
+			return fail(fmt.Sprintf("Edit %d would exceed the file size limit.", i+1))
+		}
+		if len(edits) == 1 {
+			startLn = strings.Count(updated[:strings.Index(updated, oldS)], "\n") + 1
+			endLn = startLn + strings.Count(newS, "\n")
+		}
+		updated = strings.Replace(updated, oldS, newS, count)
+		total += count
 	}
-	n := 1
-	if in.ReplaceAll {
-		n = count
+	if updated == dt.Text {
+		return ToolOutput{Title: verb + " " + rel + " (no change)", Text: "Edits cancel out. No changes written."}
 	}
-	firstIdx := strings.Index(dt.Text, oldS)
-	updated := strings.Replace(dt.Text, oldS, newS, n)
-
-	out, ok := commitWrite(ctx, ec, resolved, rel, updated, dt, "Edit")
+	if err := acp.ValidateTextPayload(updated, acp.MaxWriteFileBytes); err != nil {
+		return fail(err.Error())
+	}
+	if err := ctx.Err(); err != nil {
+		return fail(err.Error())
+	}
+	out, ok := commitWrite(ctx, ec, resolved, rel, updated, dt, verb)
 	if !ok {
 		return out
 	}
-	startLn := strings.Count(dt.Text[:firstIdx], "\n") + 1
-	endLn := startLn + strings.Count(newS, "\n")
-	out.Text = fmt.Sprintf("Edited %s (%d replacement(s), +%d -%d).%s\n\n%s", rel, n, out.Diffs[0].Added, out.Diffs[0].Removed, out.Text, snippet(updated, startLn-editContextLines, endLn+editContextLines))
+	out.Text = fmt.Sprintf("Edited %s (%d replacement(s), +%d -%d).%s", rel, total, out.Diffs[0].Added, out.Diffs[0].Removed, out.Text)
+	if len(edits) == 1 {
+		out.Text += "\n\n" + snippet(updated, startLn-editContextLines, endLn+editContextLines)
+	}
 	return out
 }
 

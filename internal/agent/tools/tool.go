@@ -216,11 +216,14 @@ func AllowedInMode(t Tool, mode string, allowSubagent bool) bool {
 	}
 }
 
-// DefaultRegistry builds the standard minimal toolset.
+// DefaultRegistry builds the standard toolset.
 func DefaultRegistry() *Registry {
 	return NewRegistry(
 		ReadTool{},
+		OutlineTool{},
+		ListDirTool{},
 		EditTool{},
+		MultiEditTool{},
 		WriteTool{},
 		GlobTool{},
 		GrepTool{},

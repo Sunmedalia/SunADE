@@ -1897,3 +1897,49 @@ func TestHarnessEffectiveOutputBudgetMatchesStreamRequest(t *testing.T) {
 		t.Fatalf("StreamRequest.MaxOutputTokens = %d, want %d (matching effectiveBudgets)", prov.requests[0].MaxOutputTokens, outCap2)
 	}
 }
+
+func TestDerivedToolsRespectExistingHooks(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("/bin/sh unavailable")
+	}
+	for tool, parent := range map[string]string{"MultiEdit": "Edit", "Outline": "Read", "ListDir": "Glob"} {
+		r := NewHookRunner(t.TempDir(), false, false, []config.AgentHookConfig{shHook("PreToolUse", parent, "exit 1")})
+		if dec := r.RunEvent(context.Background(), "PreToolUse", tool, nil); dec.Decision != "deny" {
+			t.Errorf("%s bypassed %s hook", tool, parent)
+		}
+	}
+}
+
+func TestMultiEditSessionRewind(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "a.txt")
+	if err := os.WriteFile(path, []byte("old value"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	prov := &scriptedProvider{id: "mock", steps: []scriptedStep{
+		{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "r", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.txt"}`)}}},
+		{toolCalls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "m", ToolName: "MultiEdit", Input: json.RawMessage(`{"file_path":"a.txt","edits":[{"old_string":"old","new_string":"new"},{"old_string":"value","new_string":"text"}]}`)}}},
+		{text: "Done."},
+	}}
+	sess, err := NewSession(Options{SessionDir: t.TempDir(), CheckpointDir: t.TempDir(), Config: config.DefaultNativeAgentConfig(), ProviderID: "mock", Provider: prov, Model: "mock", Host: agent.NewLocalHostEnv(root, false, true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	if _, err := sess.Prompt(t.Context(), "Edit a.txt", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "new text" {
+		t.Fatalf("got %q", got)
+	}
+	cps := sess.Checkpoints()
+	if len(cps) != 1 {
+		t.Fatalf("got %d checkpoints", len(cps))
+	}
+	if _, err := sess.Rewind(t.Context(), cps[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "old value" {
+		t.Fatalf("rewound to %q", got)
+	}
+}

@@ -39,8 +39,11 @@ make build
 
 | 工具 | 作用 |
 |---|---|
+| `ListDir` | 列出一层目录（含隐藏项），用 `offset` / `limit` 分页，每页最多 200 项 |
+| `Outline` | 查看语法解析器识别的符号及起止行号，再用 `Read` 定位代码 |
 | `Read` | 读取文本文件，输出 `行号<Tab>内容`，用 `offset` / `limit` 分页 |
 | `Edit` | 精确字符串替换（`old_string` → `new_string`，需唯一匹配或 `replace_all`） |
+| `MultiEdit` | 对同一文件按顺序执行最多 32 个替换，全部匹配后一次保存 |
 | `Write` | 新建文件或整体覆盖 |
 | `Glob` | 按 glob 查找文件（支持 `**`，遵守忽略规则） |
 | `Grep` | 正则搜索内容（ripgrep / RE2），输出文件列表、匹配行或计数 |
@@ -48,7 +51,7 @@ make build
 
 此外还有 `update_plan`（任务计划）、`spawn_subagent`（只读子代理）、`load_skill`（按需加载 Skill）。
 
-**写入安全**：`Edit` 和覆盖型 `Write` 要求本会话先 `Read` 过该文件，且之后磁盘内容未变；文件被外部修改时会拒绝写入并提示重新读取。写入保留原文件的 CRLF / BOM，每轮改动自动建立检查点，可用 `/rewind` 回滚。
+**写入安全**：`Edit`、`MultiEdit` 和覆盖型 `Write` 要求本会话先 `Read` 过该文件，且之后磁盘内容未变；文件被外部修改时会拒绝写入并提示重新读取。写入保留原文件的 CRLF / BOM，每轮改动自动建立检查点，可用 `/rewind` 回滚。
 
 **Skills & MCP**：自动发现 `.dodo/skills`、`.dodo/rules`、`.dodo/mcp.json`（兼容 `.agents/skills`、`.claude/skills`、`.mcp.json`）。API 密钥保存在权限为 `0600` 的 `.agent-secrets.json`。
 

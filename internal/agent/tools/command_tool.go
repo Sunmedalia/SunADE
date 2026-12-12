@@ -60,7 +60,7 @@ func (BashTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 		return ToolOutput{
 			IsError: true,
 			Title:   "Blocked in " + m + " mode: " + in.Command,
-			Text:    fmt.Sprintf("Bash is disabled in %s mode (strictly read-only). Use Read, Glob, Grep or spawn_subagent, or switch to Auto mode (/auto).", m),
+			Text:    fmt.Sprintf("Bash is disabled in %s mode (strictly read-only). Use ListDir, Outline, Read, Glob, Grep or spawn_subagent, or switch to Auto mode (/auto).", m),
 		}
 	}
 	// Bypass mode skips interactive confirmation prompts (workspace read-only and
