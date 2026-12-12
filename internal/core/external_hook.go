@@ -46,7 +46,8 @@ func ClassifyExternalHookEvent(event, tool, message string, payload map[string]a
 
 	isEditTool := lowTool == "edit" || lowTool == "write" || lowTool == "multiedit" ||
 		lowTool == "notebookedit" || lowTool == "write_file" || lowTool == "replace" ||
-		lowTool == "patch" || lowTool == "apply_patch"
+		lowTool == "patch" || lowTool == "apply_patch" || lowTool == "edit_file" ||
+		lowTool == "write_to_file" || lowTool == "replace_file_content" || lowTool == "multi_replace_file_content"
 
 	switch ev {
 	case "clear", "reset", "session_end", "sessionend":
@@ -59,6 +60,11 @@ func ClassifyExternalHookEvent(event, tool, message string, payload map[string]a
 		return ExternalHookClassification{State: "running", DodoEvent: "PostEdit", RefreshDiff: true}
 
 	case "posttooluse", "post_tool_use", "post_tool", "aftertool", "after_tool":
+		if payload != nil {
+			if errStr, ok := payload["error"].(string); ok && strings.TrimSpace(errStr) != "" {
+				return ExternalHookClassification{State: "error", PostInbox: true, InboxKind: "error"}
+			}
+		}
 		c := ExternalHookClassification{State: "running", DodoEvent: "PostToolUse"}
 		if isEditTool {
 			c.RefreshDiff = true
@@ -105,7 +111,18 @@ func ClassifyExternalHookEvent(event, tool, message string, payload map[string]a
 	case "userpromptsubmit", "user_prompt_submit", "beforeagent", "before_agent":
 		return ExternalHookClassification{State: "running", InjectContext: true}
 
-	case "beforemodel", "before_model", "aftermodel", "after_model",
+	case "preinvocation", "pre_invocation":
+		// AGY fires PreInvocation before every model call in a turn; only inject
+		// unread inbox context on invocationNum == 0 (start of turn).
+		inject := true
+		if payload != nil {
+			if n, ok := payload["invocationNum"].(float64); ok && n > 0 {
+				inject = false
+			}
+		}
+		return ExternalHookClassification{State: "running", InjectContext: inject}
+
+	case "beforemodel", "before_model", "aftermodel", "after_model", "postinvocation", "post_invocation",
 		"subagentstart", "subagent_start", "sessionstart", "session_start",
 		"start", "running", "thinking", "turn_start", "exec", "working":
 		return ExternalHookClassification{State: "running"}
@@ -124,19 +141,41 @@ func ClassifyExternalHookEvent(event, tool, message string, payload map[string]a
 	}
 }
 
+func canonicalHookPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	clean := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil && resolved != "" {
+		return filepath.Clean(resolved)
+	}
+	return clean
+}
+
 func (m *WorkspaceManager) resolveHookTargetLocked(target, cwd string) (*Workspace, *Pane) {
 	if strings.TrimSpace(target) != "" {
 		if ws, p, err := m.resolveTargetLocked(target); err == nil && ws != nil && p != nil {
 			return ws, p
 		}
 	}
-	if cleanCWD := strings.TrimSpace(cwd); cleanCWD != "" {
-		cleanCWD = filepath.Clean(cleanCWD)
+	if cleanCWD := canonicalHookPath(cwd); cleanCWD != "" {
 		var bestWS *Workspace
 		var bestPane *Pane
 		bestScore := -1
+		var bestAnyWS *Workspace
+		bestAnyScore := -1
 		for _, ws := range m.workspaces {
-			wsRoot := filepath.Clean(ws.Root)
+			wsRoot := canonicalHookPath(ws.Root)
+			if wsScore := pathMatchScore(cleanCWD, wsRoot); wsScore >= 0 {
+				if ws.ID == m.activeWSID {
+					wsScore += 1
+				}
+				if wsScore > bestAnyScore {
+					bestAnyScore = wsScore
+					bestAnyWS = ws
+				}
+			}
 			for _, p := range ws.Panes {
 				if p == nil || p.Kind != PaneTerminal {
 					continue
@@ -144,9 +183,9 @@ func (m *WorkspaceManager) resolveHookTargetLocked(target, cwd string) (*Workspa
 				paneDir := wsRoot
 				if t := p.ActiveTerminal(); t != nil {
 					if t.Session != nil && t.Session.CWD != "" {
-						paneDir = filepath.Clean(t.Session.CWD)
+						paneDir = canonicalHookPath(t.Session.CWD)
 					} else if t.Dir != "" {
-						paneDir = filepath.Clean(t.Dir)
+						paneDir = canonicalHookPath(t.Dir)
 					}
 				}
 				score := pathMatchScore(cleanCWD, paneDir)
@@ -167,6 +206,11 @@ func (m *WorkspaceManager) resolveHookTargetLocked(target, cwd string) (*Workspa
 		}
 		if bestWS != nil && bestPane != nil {
 			return bestWS, bestPane
+		}
+		if bestAnyWS != nil {
+			if p := bestAnyWS.ActivePane(); p != nil {
+				return bestAnyWS, p
+			}
 		}
 	}
 	ws := m.activeWorkspaceLocked()
@@ -362,10 +406,22 @@ func (m *WorkspaceManager) muxHook(ctx context.Context, req daemon.MuxHookReques
 				payload["raw"] = req.Payload
 			}
 			toolName := normalizeExternalHookTool(req.Tool)
+			var feedbacks []string
+			// External agents like Claude Code emit PostToolUse for Edit/Write rather than a
+			// separate PostEdit event; trigger PostEdit hooks too when an edit occurred.
+			if cls.DodoEvent == "PostToolUse" && cls.RefreshDiff {
+				peDec := runner.RunEvent(ctx, "PostEdit", toolName, payload)
+				if fb := strings.TrimSpace(peDec.Feedback); fb != "" {
+					feedbacks = append(feedbacks, fb)
+				}
+			}
 			dec := runner.RunEvent(ctx, cls.DodoEvent, toolName, payload)
 			resp.Decision = dec.Decision
 			resp.Reason = dec.Reason
-			resp.Feedback = dec.Feedback
+			if fb := strings.TrimSpace(dec.Feedback); fb != "" {
+				feedbacks = append(feedbacks, fb)
+			}
+			resp.Feedback = strings.Join(feedbacks, "\n")
 		}
 	}
 
@@ -400,7 +456,7 @@ func (m *WorkspaceManager) muxHook(ctx context.Context, req daemon.MuxHookReques
 
 func supportsHookContextInjection(agentName string) bool {
 	switch strings.ToLower(strings.TrimSpace(agentName)) {
-	case "claude", "gemini":
+	case "claude", "gemini", "codex", "agy":
 		return true
 	default:
 		return false
@@ -425,19 +481,19 @@ func hooksForExternalAgent(cfg config.Config, agentName string) []config.AgentHo
 
 func normalizeExternalHookTool(tool string) string {
 	switch strings.ToLower(strings.TrimSpace(tool)) {
-	case "bash", "shell", "run_shell_command", "terminal", "command":
+	case "bash", "shell", "run_shell_command", "run_command", "terminal", "command":
 		return "Command"
-	case "read", "read_file":
+	case "read", "read_file", "view_file":
 		return "Read"
-	case "write", "write_file":
+	case "write", "write_file", "write_to_file":
 		return "Write"
-	case "edit", "replace", "apply_patch":
+	case "edit", "edit_file", "replace", "replace_file_content", "apply_patch":
 		return "Edit"
-	case "multiedit":
+	case "multiedit", "multi_replace_file_content":
 		return "MultiEdit"
-	case "glob", "list_dir":
+	case "glob", "list_dir", "find_by_name":
 		return "Glob"
-	case "grep", "search":
+	case "grep", "search", "grep_search":
 		return "Grep"
 	default:
 		return strings.TrimSpace(tool)

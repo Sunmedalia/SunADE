@@ -653,12 +653,16 @@ func TestConfigPaneHooksPageDetectsInstallsAndUninstallsHarnesses(t *testing.T) 
 		opts.HomeDir = fakeHome
 		opts.LookPath = func(name string) (string, error) {
 			switch name {
+			case "dodo":
+				return "/usr/local/bin/dodo", nil
 			case "claude":
 				return "/usr/local/bin/claude", nil
 			case "codex":
 				return "/usr/local/bin/codex", nil
 			case "opencode":
 				return "/usr/local/bin/opencode", nil
+			case "goose":
+				return "/usr/local/bin/goose", nil
 			default:
 				return "", os.ErrNotExist
 			}
@@ -684,7 +688,7 @@ func TestConfigPaneHooksPageDetectsInstallsAndUninstallsHarnesses(t *testing.T) 
 		t.Fatalf("expected configPageHooks active, got %v", cv.current().kind)
 	}
 	txt := screenText(scr)
-	if !strings.Contains(txt, "Claude Code") || !strings.Contains(txt, "Codex CLI") || !strings.Contains(txt, "OpenCode (CLI)") {
+	if !strings.Contains(txt, "Claude Code") || !strings.Contains(txt, "Codex CLI") || !strings.Contains(txt, "OpenCode") || !strings.Contains(txt, "Goose (CLI)") {
 		t.Fatalf("expected detected harnesses listed on Agent Hooks page:\n%s", txt)
 	}
 
@@ -708,14 +712,50 @@ func TestConfigPaneHooksPageDetectsInstallsAndUninstallsHarnesses(t *testing.T) 
 		t.Fatalf("expected hooked badge after install:\n%s", screenText(scr))
 	}
 
-	// 4. Press Enter on Claude Code again -> uninstalls the hook cleanly.
+	// 4. Press Enter on Claude Code again -> opens secondary confirmation modal (must NOT uninstall yet).
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 	app.Draw()
-	if config.IsExternalHookInstalled("claude", claudeProjFile) {
-		t.Fatalf("expected Claude hook uninstalled from %s", claudeProjFile)
+	if app.modal == nil || !app.modal.Confirm {
+		t.Fatalf("expected uninstall confirmation modal, got %+v", app.modal)
 	}
-	if !strings.Contains(app.toast, "Uninstalled Claude Code hook") {
-		t.Fatalf("expected uninstall toast, got %q", app.toast)
+	if !config.IsExternalHookInstalled("claude", claudeProjFile) {
+		t.Fatal("Claude hook must not be removed before confirmation")
+	}
+	confirmScreen := screenText(scr)
+	if !strings.Contains(confirmScreen, "Confirm Uninstall: Claude Code Hooks") || !strings.Contains(confirmScreen, "PreToolUse") || !strings.Contains(confirmScreen, "settings.local.json") {
+		t.Fatalf("expected confirmation modal to show target file and events:\n%s", confirmScreen)
+	}
+
+	// 4a. Pressing 'n' cancels cleanly without modifying disk.
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "n", tcell.ModNone))
+	app.Draw()
+	if app.modal != nil {
+		t.Fatal("expected confirmation modal closed after cancel")
+	}
+	if !config.IsExternalHookInstalled("claude", claudeProjFile) {
+		t.Fatal("cancelled uninstall must keep Claude hook installed")
+	}
+
+	// 4b. Open confirmation modal again and confirm with 'y' -> removes hooks and displays deletion summary.
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	app.Draw()
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "y", tcell.ModNone))
+	app.Draw()
+	if config.IsExternalHookInstalled("claude", claudeProjFile) {
+		t.Fatalf("expected Claude hook uninstalled from %s after confirmation", claudeProjFile)
+	}
+	if !strings.Contains(app.toast, "Uninstalled Claude Code") || !strings.Contains(app.toast, "PreToolUse") {
+		t.Fatalf("expected uninstall toast with removed details, got %q", app.toast)
+	}
+	summaryScreen := screenText(scr)
+	if !strings.Contains(summaryScreen, "Uninstalled Claude Code Hooks") || !strings.Contains(summaryScreen, "settings.local.json") || !strings.Contains(summaryScreen, "PreToolUse") {
+		t.Fatalf("expected deletion summary modal listing deleted file & events:\n%s", summaryScreen)
+	}
+	// Dismiss deletion summary modal.
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
+	app.Draw()
+	if app.modal != nil {
+		t.Fatal("expected deletion summary modal closed on Esc")
 	}
 
 	// 5. Esc steps back to Settings root showing detected harness count.
@@ -726,5 +766,114 @@ func TestConfigPaneHooksPageDetectsInstallsAndUninstallsHarnesses(t *testing.T) 
 	}
 	if !strings.Contains(screenText(scr), "Agent Hooks (Harnesses)") {
 		t.Fatalf("expected Agent Hooks entry on Settings root:\n%s", screenText(scr))
+	}
+}
+
+func TestConfigPaneHooksRepairAndUninstallAllConfirmation(t *testing.T) {
+	app, scr, _, dir := newTestApp(t, 140, 36)
+	fakeHome := t.TempDir()
+
+	// Seed a legacy broken Claude project config (matcher "*") and a Codex project hook.
+	claudeFile := filepath.Join(dir, ".claude", "settings.local.json")
+	if err := os.MkdirAll(filepath.Dir(claudeFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(claudeFile, []byte(`{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"dodo hook emit --agent claude"}]}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	codexFile := filepath.Join(dir, ".codex", "hooks.json")
+	if _, err := config.InstallExternalHook("codex", codexFile, "dodo", false); err != nil {
+		t.Fatal(err)
+	}
+
+	app.harnessDetectFn = func(opts config.HarnessDetectOptions) []config.ExternalHarnessStatus {
+		opts.HomeDir = fakeHome
+		opts.LookPath = func(name string) (string, error) {
+			switch name {
+			case "dodo":
+				return "/usr/local/bin/dodo", nil
+			case "claude":
+				return "/usr/local/bin/claude", nil
+			case "codex":
+				return "/usr/local/bin/codex", nil
+			default:
+				return "", os.ErrNotExist
+			}
+		}
+		return config.DetectExternalHarnesses(opts)
+	}
+
+	app.openHooksConfigPane()
+	ws := app.mgr.ActiveWorkspace()
+	cv := app.configView(ws.ActivePane().ID)
+	cv.hookProjectScope = true
+	app.refreshConfigHarnesses(cv)
+	app.Draw()
+
+	txt := screenText(scr)
+	if !strings.Contains(txt, "needs repair · manage") {
+		t.Fatalf("expected legacy Claude config flagged with needs repair badge:\n%s", txt)
+	}
+
+	// Click/Enter on legacy Claude row -> opens Manage modal -> Repair / Upgrade Hooks (item 0).
+	items := app.buildHooksConfigItems(cv)
+	claudeIdx := -1
+	for i, it := range items {
+		if strings.Contains(it.label, "Claude Code") {
+			claudeIdx = i
+			break
+		}
+	}
+	if claudeIdx < 0 {
+		t.Fatal("Claude Code item not found")
+	}
+	cv.current().selected = claudeIdx
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	app.Draw()
+	if app.modal == nil || !strings.Contains(app.modal.Title, "Manage Claude Code Hooks") {
+		t.Fatalf("expected Manage Claude Code Hooks modal, got %+v", app.modal)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	app.Draw()
+	repaired, _ := os.ReadFile(claudeFile)
+	if strings.Contains(string(repaired), `"matcher": "*"`) {
+		t.Fatalf("expected repair action to remove invalid matcher \"*\":\n%s", string(repaired))
+	}
+
+	// Now trigger "Uninstall All Dodo Hooks" -> must ask confirmation listing BOTH files.
+	items = app.buildHooksConfigItems(cv)
+	unallIdx := -1
+	for i, it := range items {
+		if strings.Contains(it.label, "Uninstall All Dodo Hooks") {
+			unallIdx = i
+			break
+		}
+	}
+	if unallIdx < 0 {
+		t.Fatal("Uninstall All Dodo Hooks item not found")
+	}
+	cv.current().selected = unallIdx
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	app.Draw()
+	if app.modal == nil || !app.modal.Confirm {
+		t.Fatalf("expected Uninstall All confirmation modal, got %+v", app.modal)
+	}
+	confirmTxt := screenText(scr)
+	if !strings.Contains(confirmTxt, "settings.local.json") || !strings.Contains(confirmTxt, "hooks.json") {
+		t.Fatalf("expected Uninstall All modal to list both config files:\n%s", confirmTxt)
+	}
+	if !config.IsExternalHookInstalled("claude", claudeFile) || !config.IsExternalHookInstalled("codex", codexFile) {
+		t.Fatal("hooks must remain installed before confirming Uninstall All")
+	}
+
+	// Confirm with 'y' -> removes both and shows Uninstall Complete summary modal.
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "y", tcell.ModNone))
+	app.Draw()
+	if config.IsExternalHookInstalled("claude", claudeFile) || config.IsExternalHookInstalled("codex", codexFile) {
+		t.Fatal("expected both hooks removed after confirming Uninstall All")
+	}
+	doneTxt := screenText(scr)
+	if !strings.Contains(doneTxt, "Uninstall Complete") || !strings.Contains(doneTxt, "settings.local.json") || !strings.Contains(doneTxt, "hooks.json") {
+		t.Fatalf("expected Uninstall Complete summary listing removed files:\n%s", doneTxt)
 	}
 }

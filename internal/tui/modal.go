@@ -35,6 +35,10 @@ type Modal struct {
 	// Confirm modals accept y/n shortcuts in addition to Enter/Esc.
 	Confirm bool
 
+	// BodyLines renders optional multi-line read-only details above Items
+	// (used by confirmation dialogs and operation summaries).
+	BodyLines []string
+
 	// Dropdown renders as a compact anchored menu at Anchor instead of a centered dialog.
 	Dropdown bool
 	Anchor   *core.Rect
@@ -100,15 +104,37 @@ func (a *App) drawModal(screenW, screenH int) {
 		a.drawDropdown(screenW, screenH, m)
 		return
 	}
-	w := min(74, screenW-2, max(36, screenW-8))
+	w := min(78, screenW-2, max(36, screenW-8))
 	listH := min(14, max(0, len(m.Visible)))
 	if len(m.Items) > 0 && listH == 0 {
 		listH = 1 // show "No matches"
 	}
-	h := 5 + listH
+	showInput := !(len(m.BodyLines) > 0 && !m.Filterable && m.OnSubmit == nil)
+	bodyH := 0
+	if len(m.BodyLines) > 0 {
+		bodyH = min(12, len(m.BodyLines))
+	}
+	var h int
+	if showInput {
+		h = 5 + listH
+		if bodyH > 0 {
+			h += bodyH + 1
+		}
+	} else {
+		h = 4 + bodyH + listH
+	}
 	if h > screenH-4 {
 		h = max(6, screenH-4)
-		listH = max(1, h-5)
+		if !showInput {
+			avail := max(2, h-4)
+			if listH > avail-1 {
+				listH = max(1, avail/2)
+			}
+			bodyH = max(1, min(len(m.BodyLines), avail-listH))
+		} else {
+			listH = max(1, h-5)
+			bodyH = 0
+		}
 	}
 	x := (screenW - w) / 2
 	y := max(1, (screenH-h)/3)
@@ -122,25 +148,51 @@ func (a *App) drawModal(screenW, screenH int) {
 	}
 	inner := a.drawPaneFrame(m.rect, m.Title, escBadge, a.styles.Muted, true, 0)
 
-	// Input field row
-	inR := core.Rect{X: inner.X + 1, Y: inner.Y, W: max(0, inner.W-2), H: 1}
-	a.fill(inR, a.styles.Surface)
-	shown := m.Input
-	if m.Secret && len(shown) > 0 {
-		shown = strings.Repeat("•", len([]rune(shown)))
+	curY := inner.Y
+	if showInput {
+		// Input field row
+		inR := core.Rect{X: inner.X + 1, Y: curY, W: max(0, inner.W-2), H: 1}
+		a.fill(inR, a.styles.Surface)
+		shown := m.Input
+		if m.Secret && len(shown) > 0 {
+			shown = strings.Repeat("•", len([]rune(shown)))
+		}
+		if shown == "" {
+			a.put(inR.X+1, inR.Y, max(0, inR.W-2), fitLabel(m.Placeholder, max(0, inR.W-2)), a.styles.Surface.Foreground(a.palette.Muted))
+		} else {
+			a.put(inR.X+1, inR.Y, max(0, inR.W-2), fitLabel(shown, max(0, inR.W-2)), a.styles.Surface.Foreground(a.palette.FG))
+		}
+		if a.screen != nil {
+			cx := min(inR.X+inR.W-1, inR.X+1+displayWidth(shown))
+			a.screen.ShowCursor(cx, inR.Y)
+		}
+		curY += 2
 	}
-	if shown == "" {
-		a.put(inR.X+1, inR.Y, max(0, inR.W-2), fitLabel(m.Placeholder, max(0, inR.W-2)), a.styles.Surface.Foreground(a.palette.Muted))
-	} else {
-		a.put(inR.X+1, inR.Y, max(0, inR.W-2), fitLabel(shown, max(0, inR.W-2)), a.styles.Surface.Foreground(a.palette.FG))
-	}
-	if a.screen != nil {
-		cx := min(inR.X+inR.W-1, inR.X+1+displayWidth(shown))
-		a.screen.ShowCursor(cx, inR.Y)
+
+	if bodyH > 0 {
+		bodyW := max(0, inner.W-2)
+		for i := 0; i < bodyH; i++ {
+			line := m.BodyLines[i]
+			if i == bodyH-1 && bodyH < len(m.BodyLines) {
+				line = fmt.Sprintf("… (+%d more)", len(m.BodyLines)-bodyH+1)
+			}
+			st := a.styles.Raised.Foreground(a.palette.FG)
+			trim := strings.TrimSpace(line)
+			switch {
+			case strings.HasPrefix(trim, "[OK]"):
+				st = a.styles.Raised.Foreground(a.palette.Success)
+			case strings.HasPrefix(trim, "[FAIL]"), strings.HasPrefix(trim, "!"):
+				st = a.styles.Raised.Foreground(a.palette.Warning)
+			case strings.HasPrefix(trim, "("), strings.HasPrefix(trim, "Note:"):
+				st = a.styles.Raised.Foreground(a.palette.Muted)
+			}
+			a.put(inner.X+1, curY+i, bodyW, fitLabel(line, bodyW), st)
+		}
+		curY += bodyH + 1
 	}
 
 	// Items list
-	listY := inner.Y + 2
+	listY := curY
 	if len(m.Items) > 0 {
 		if len(m.Visible) == 0 {
 			a.put(inner.X+2, listY, max(0, inner.W-4), "No matching items", a.styles.Muted)
@@ -697,6 +749,39 @@ func (a *App) openConfirmModal(title, detail, yesLabel string, onYes func(), ext
 		Hint:        "y / Enter confirm · n / Esc cancel",
 		Items:       items,
 		Confirm:     true,
+		mouseSelect: true,
+	})
+}
+
+// openConfirmDetailsModal asks before a destructive action while showing a
+// multi-line breakdown of the affected files/items above the confirm buttons.
+func (a *App) openConfirmDetailsModal(title string, bodyLines []string, yesLabel string, onYes func(), extra ...ModalItem) {
+	items := []ModalItem{{Label: yesLabel, Badge: "y", Action: onYes}}
+	items = append(items, extra...)
+	items = append(items, ModalItem{Label: "Cancel", Badge: "n", Action: func() {}})
+	a.openModal(&Modal{
+		Title:       title,
+		BodyLines:   bodyLines,
+		Hint:        "y / Enter confirm · n / Esc cancel",
+		Items:       items,
+		Confirm:     true,
+		NoBack:      true,
+		mouseSelect: true,
+	})
+}
+
+// openInfoModal displays a multi-line operation summary or diagnostic report
+// that can be dismissed with Enter, Esc, y, or n.
+func (a *App) openInfoModal(title string, bodyLines []string) {
+	a.openModal(&Modal{
+		Title:     title,
+		BodyLines: bodyLines,
+		Hint:      "Enter / Esc close",
+		Items: []ModalItem{
+			{Label: "OK", Badge: "Enter", Action: func() {}},
+		},
+		Confirm:     true,
+		NoBack:      true,
 		mouseSelect: true,
 	})
 }
