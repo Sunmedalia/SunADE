@@ -284,3 +284,30 @@ func TestClassifyCommandRiskVersionedInterpreters(t *testing.T) {
 		}
 	}
 }
+
+// CPython accepts the program attached to -c (`-ccode`, `-c"code"`) and bundled
+// after other flags (`-Ic code`); other interpreters accept attached code too.
+// Options the parser cannot resolve must also go to approval.
+func TestClassifyCommandRiskAttachedInlineCode(t *testing.T) {
+	high := []string{
+		`python3 -c"print(1)"`, `python3 -cprint(1)`, `py -3.13 -c x`, `py -V:3.13 -c"x"`, `python3.13 -c'import os'`, `python3 -Ic'x'`, `python3 -bbc x`,
+		`python3 -IEsc x`, `python3 -Xdev -c x`, `python3 -X dev -c x`, `python3 -Wignore -c x`, `python3 -W ignore -c x`,
+		`python3 -xc x`, `python3 -Z x`, `python3 --unknown-flag x`, `uv run python -c"x"`,
+		`php -r'echo 1;'`, `lua -e'x'`, `node -e"1"`, `node -pprocess.pid`, `pwsh -com ls`, `pwsh -c ls`, `bb -e'(+ 1 2)'`,
+	}
+	for _, c := range high {
+		if r, why := ClassifyCommandRisk(c); r != RiskHigh {
+			t.Errorf("%q: expected high, got %s (%s)", c, r, why)
+		}
+	}
+	notHigh := []string{
+		`python3 -m pytest -c x`, `python3 -I script.py -c x`, `py -3.13 -m pip list`, `py -V:3.13 app.py`, `py -3.12-64 app.py`, `python3 -u -m http.server`, `python3 -X importtime -m mod`,
+		`python3 -OO script.py`, `python3 -W error script.py`, `python3 script.py`, `node app.js -e`, `pwsh -File b.ps1`,
+		`pwsh -NoProfile -File b.ps1`,
+	}
+	for _, c := range notHigh {
+		if r, why := ClassifyCommandRisk(c); r == RiskHigh {
+			t.Errorf("%q: unexpected high (%s)", c, why)
+		}
+	}
+}
