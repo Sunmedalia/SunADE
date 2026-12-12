@@ -192,3 +192,24 @@ func TestGrepOutputModes(t *testing.T) {
 		t.Fatalf("no-match: %+v", out)
 	}
 }
+func TestSymlinkedRootShowsRelativePaths(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "ws")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	_ = os.WriteFile(filepath.Join(real, "a.txt"), []byte("hit\n"), 0644)
+	ec := &ExecContext{Host: agent.NewLocalHostEnv(link, false, true), Mode: "auto", Reads: NewReadTracker()}
+	if out := run(t, ReadTool{}, ec, map[string]any{"file_path": "a.txt"}); out.Title != "Read a.txt" {
+		t.Fatalf("Read title = %q", out.Title)
+	}
+	if out := run(t, EditTool{}, ec, map[string]any{"file_path": "a.txt", "old_string": "hit", "new_string": "hot"}); out.IsError {
+		t.Fatal(out.Text)
+	}
+	if out := run(t, GlobTool{}, ec, map[string]any{"pattern": "*.txt"}); out.Text != "a.txt" {
+		t.Fatalf("Glob = %q", out.Text)
+	}
+	if out := run(t, GrepTool{}, ec, map[string]any{"pattern": "hot"}); out.Text != "a.txt" {
+		t.Fatalf("Grep = %q", out.Text)
+	}
+}

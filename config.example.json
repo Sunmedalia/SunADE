@@ -114,7 +114,6 @@
     "maxStepsPerTurn": 0,
     "autoCompact": true,
     "compactionThreshold": 0.80,
-    "autoLSPVerify": true,
     "enableRepoMap": true,
     "sandboxCommands": false,
     "sensitiveFilePolicy": "confirm",

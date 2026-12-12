@@ -93,7 +93,7 @@ func (ReadTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 	if err != nil {
 		return ToolOutput{IsError: true, Text: fmt.Sprintf("Read denied: %v", err)}
 	}
-	rel := relDisplay(ec.Host.WorkspaceRoot(), resolved, ec.Host.IsRemote())
+	rel := relDisplay(displayRoot(ctx, ec), resolved, ec.Host.IsRemote())
 	if denied := checkSensitiveRead(ctx, ec, resolved, rel); denied != nil {
 		return *denied
 	}
@@ -296,7 +296,7 @@ func openForWrite(ctx context.Context, ec *ExecContext, path, verb string) (stri
 	if err != nil {
 		return "", "", agent.DiskText{}, &ToolOutput{IsError: true, Text: fmt.Sprintf("%s denied: %v", verb, err)}
 	}
-	rel := relDisplay(ec.Host.WorkspaceRoot(), resolved, ec.Host.IsRemote())
+	rel := relDisplay(displayRoot(ctx, ec), resolved, ec.Host.IsRemote())
 	dt, err := agent.ReadDiskText(ec.Host, resolved)
 	if err != nil {
 		return "", "", agent.DiskText{}, &ToolOutput{IsError: true, Title: verb + " " + rel, Text: fmt.Sprintf("%s %s failed: %v", verb, rel, err)}
@@ -335,6 +335,16 @@ func commitWrite(ctx context.Context, ec *ExecContext, resolved, rel, content st
 			Removed:   outcome.Removed,
 		}},
 	}, true
+}
+
+// displayRoot returns the workspace root with symlinks resolved, so paths that
+// PathGuard / ListFiles / Search return (already resolved) render relative.
+func displayRoot(ctx context.Context, ec *ExecContext) string {
+	root := ec.Host.WorkspaceRoot()
+	if real, err := ec.Host.Backend().EvalSymlinks(ctx, root); err == nil && real != "" {
+		return real
+	}
+	return root
 }
 
 // checkSensitiveRead applies SensitiveFilePolicy (block / confirm / allow).

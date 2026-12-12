@@ -41,7 +41,7 @@ func (GlobTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 	if err := json.Unmarshal(raw, &in); err != nil || strings.TrimSpace(in.Pattern) == "" {
 		return ToolOutput{IsError: true, Text: `Glob requires "pattern".`}
 	}
-	root := ec.Host.WorkspaceRoot()
+	root := displayRoot(ctx, ec)
 	dir, err := ec.Host.PathGuard().ResolveDir(ctx, in.Path)
 	if err != nil {
 		return ToolOutput{IsError: true, Text: fmt.Sprintf("Glob denied: %v", err)}
@@ -132,6 +132,7 @@ func (GrepTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 		limit = grepDefaultLimit
 	}
 	root := ec.Host.WorkspaceRoot()
+	disp := displayRoot(ctx, ec)
 	isRemote := ec.Host.IsRemote()
 
 	// path may name a directory (search root) or a single file (filter hits).
@@ -166,6 +167,9 @@ func (GrepTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 			continue
 		}
 		rel := relDisplay(root, h.Path, isRemote)
+		if rel == h.Path {
+			rel = relDisplay(disp, h.Path, isRemote)
+		}
 		if ec.SensitiveFilePolicy != "allow" && acp.IsSensitiveReadPath(rel) {
 			if _, seen := byFile[rel]; !seen {
 				withheld++
