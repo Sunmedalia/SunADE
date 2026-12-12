@@ -148,7 +148,7 @@ func TestBranchSwitchFreezesReviewUntilRebuilt(t *testing.T) {
 	if !ws.Review.Reloading() {
 		t.Fatal("review should be frozen during the switch")
 	}
-	if ws.Review.AcceptFile(0) {
+	if ok, _ := ws.Review.AcceptFile(0); ok {
 		t.Fatal("accept must be refused while reloading")
 	}
 	if err := ws.Review.RejectFile(0); !errors.Is(err, ErrReviewReloading) {
@@ -204,13 +204,19 @@ type flakyBackend struct {
 	failBase   atomic.Value // string: rel path whose baseline read fails
 	failStatus atomic.Bool
 	failSwitch atomic.Bool // GitSwitchBranch errors without touching the repo
+	// failStatusAfterSwitch makes status reads fail once a real switch ran.
+	failStatusAfterSwitch atomic.Bool
 }
 
 func (b *flakyBackend) GitSwitchBranch(ctx context.Context, root, name string) error {
 	if b.failSwitch.Load() {
 		return fmt.Errorf("switch timed out")
 	}
-	return b.Backend.GitSwitchBranch(ctx, root, name)
+	err := b.Backend.GitSwitchBranch(ctx, root, name)
+	if b.failStatusAfterSwitch.Load() {
+		b.failStatus.Store(true)
+	}
+	return err
 }
 
 func (b *flakyBackend) GitReadReviewBase(ctx context.Context, root, rel string, fromHEAD bool) (string, bool, error) {
@@ -427,5 +433,148 @@ func TestBranchSwitchErrorWithUnchangedHeadKeepsReview(t *testing.T) {
 	}
 	if mgr.WorkspaceBranch(ws) != "feature" || ws.Review.Reloading() || ws.Review.Summary().PendingFiles != 1 {
 		t.Fatal("unchanged checkout should keep branch and review")
+	}
+}
+
+// Review finding: a staged new file with unstaged edits must reject back to
+// its staged content, not be deleted (which left git showing "AD").
+func TestRejectStagedNewFileRestoresStagedContent(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr := newRepoManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	n := filepath.Join(dir, "new.txt")
+	writeFile(t, n, "staged\n")
+	gitRun(t, dir, "add", "new.txt")
+	writeFile(t, n, "staged\nedited\n")
+	if err := switchTo(t, mgr, dir, "main"); err != nil {
+		t.Fatal(err)
+	}
+	files := ws.Review.Files()
+	if len(files) != 1 || !files[0].BaseExists || files[0].BaseText != "staged\n" {
+		t.Fatalf("expected the staged content as baseline, got %+v", files)
+	}
+	if err := ws.Review.RejectFile(0); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, n); got != "staged\n" {
+		t.Fatalf("reject should restore the staged content, got %q", got)
+	}
+}
+
+// Review finding: a commit plus `git switch` from a terminal must not leave
+// feature baselines that Reject can write into main.
+func TestTerminalBranchSwitchRebuildsAndBlocksStaleReject(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr := newRepoManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	other, _ := mgr.CreateSharedWorkspace("other", PaneAgent)
+	ctx := context.Background()
+	a := filepath.Join(dir, "a.txt")
+	writeFile(t, a, "feature edited\n")
+	if err := ws.Review.RefreshFromGit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "commit", "-qam", "edit")
+	gitRun(t, dir, "switch", "-q", "main")
+
+	// Reject before any refresh: the checkout check catches the move.
+	if err := ws.Review.RejectFile(0); !errors.Is(err, ErrCheckoutChanged) {
+		t.Fatalf("expected ErrCheckoutChanged, got %v", err)
+	}
+	if got := readFile(t, a); got != "main\n" {
+		t.Fatalf("main's a.txt was overwritten: %q", got)
+	}
+	if n := ws.Review.Summary().PendingFiles; n != 0 {
+		t.Fatalf("the review should have been rebuilt for main, got %d items", n)
+	}
+	for _, w := range []*Workspace{ws, other} {
+		if got := mgr.WorkspaceBranch(w); got != "main" {
+			t.Fatalf("task %d label = %q, want main", w.ID, got)
+		}
+	}
+
+	// A refresh alone also rebuilds after a terminal switch.
+	writeFile(t, a, "main edited\n")
+	_ = ws.Review.RefreshFromGit(ctx)
+	gitRun(t, dir, "stash", "-q")
+	gitRun(t, dir, "switch", "-q", "feature")
+	if err := ws.Review.RefreshFromGit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := ws.Review.Summary().PendingFiles; n != 0 {
+		t.Fatalf("stale main item survived the terminal switch: %+v", ws.Review.Files())
+	}
+}
+
+// Review finding: once git can be read again after an unconfirmed switch,
+// every task on the checkout must follow the actual branch.
+func TestRecoveredStatusSyncsBranchLabels(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr, fb := newFlakyManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	other, _ := mgr.CreateSharedWorkspace("other", PaneAgent)
+	hook := filepath.Join(dir, ".git", "hooks", "post-checkout")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fb.failStatusAfterSwitch.Store(true)
+	err := switchTo(t, mgr, dir, "main")
+	if !errors.Is(err, ErrCheckoutUnconfirmed) {
+		t.Fatalf("expected an unconfirmed checkout, got %v", err)
+	}
+	if mgr.WorkspaceBranch(ws) != "feature" {
+		t.Fatal("label should stay until the checkout is confirmed")
+	}
+	fb.failStatusAfterSwitch.Store(false)
+	fb.failStatus.Store(false)
+	if err := ws.Review.RefreshFromGit(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []*Workspace{ws, other} {
+		if got := mgr.WorkspaceBranch(w); got != "main" {
+			t.Fatalf("task %d label = %q after recovery, want main", w.ID, got)
+		}
+	}
+	if len(ws.Review.Issues()) != 0 {
+		t.Fatalf("recovered refresh should clear issues: %+v", ws.Review.Issues())
+	}
+}
+
+// Review finding: an item already in the Diff must be re-validated when its
+// working copy turns binary, and Reject must not write over unseen content.
+func TestExistingItemTurnsBinaryOrChangesIsNotRejected(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr := newRepoManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	ctx := context.Background()
+	a := filepath.Join(dir, "a.txt")
+	writeFile(t, a, "feature edited\n")
+	if err := ws.Review.RefreshFromGit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Edited after the refresh: Reject refuses instead of discarding it.
+	writeFile(t, a, "edited again\n")
+	if err := ws.Review.RejectFile(0); !errors.Is(err, ErrFileChanged) {
+		t.Fatalf("expected ErrFileChanged, got %v", err)
+	}
+	if got := readFile(t, a); got != "edited again\n" {
+		t.Fatalf("unseen edit lost: %q", got)
+	}
+
+	// Turned binary: the item is dropped with an issue on refresh.
+	writeFile(t, a, "bin\x00ary")
+	if err := ws.Review.RefreshFromGit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := ws.Review.Summary().PendingFiles; n != 0 {
+		t.Fatalf("binary working copy must not stay reviewable, got %d", n)
+	}
+	if is := ws.Review.Issues(); len(is) != 1 || is[0].Path != "a.txt" {
+		t.Fatalf("issues = %+v", is)
+	}
+	_ = ws.Review.RejectFile(0)
+	if got := readFile(t, a); got != "bin\x00ary" {
+		t.Fatalf("binary content overwritten: %q", got)
 	}
 }

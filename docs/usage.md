@@ -139,12 +139,14 @@ Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，
 | `o` | 在 Files 面板中打开当前文件 |
 | `p` | 在 `Changes` 与 `Pull Request` 视图之间切换（也可点击面板顶部的标签） |
 
+Diff 审阅基线绑定到当时的 checkout（HEAD 与分支）。如果在终端里提交或切换了分支，下次刷新或执行 Accept / Reject 时会发现 checkout 已变化：审阅按新 HEAD 重建，本次操作被拒绝，所有共用该目录的 Task 的分支名同步更新。Git 新增文件的基线优先取 HEAD，HEAD 中没有时取暂存区（stage 0），因此对已暂存的新文件执行 Reject 会恢复为暂存内容，而不是删除文件。Reject 写盘前会核对磁盘内容是否与审阅时一致；工作区文件变为二进制或在刷新后又被修改时会拒绝写入，并提示按 `g` 刷新。
+
 **Pull Request 视图**通过 GitHub CLI（需安装 `gh` 并 `gh auth login`）展示当前分支的 PR：编号、标题、状态（Open / Draft / Merged / Closed）、作者、`head → base`、增删行数与文件数、评论数、Review 结论、可合并状态、CI Checks 明细、各 Reviewer 最新结论和描述正文；下方列出仓库的 Open PR（每次加载最新 30 条，超出时按 `m` 再加载 30 条，或按 `#` 输入编号直接打开任意 PR），点击可查看任一 PR 的详情。每个 Diff 面板独立记住自己正在查看的 PR；切换分支后自动重新获取。命令面板中为 `Git: Pull Request`。
 
 | 键 | 功能 |
 |---|---|
 | `g` | 重新拉取 PR 信息 |
-| `j/k`、`Ctrl+D/U` | 滚动 |
+| `j/k`、`Ctrl+D/U`、鼠标滚轮 | 滚动 |
 | `n` / `N` | 查看下一个 / 上一个 Open PR |
 | `c` | 回到当前分支的 PR |
 | `m` | 加载更多 Open PR |

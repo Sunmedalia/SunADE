@@ -203,3 +203,32 @@ func TestBranchSwitchMessageReflectsEveryOutcome(t *testing.T) {
 		}
 	}
 }
+
+func TestMouseWheelScrollsPRView(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 140, 30)
+	ws := app.mgr.ActiveWorkspace()
+	app.mgr.SetWorkspaceBranch(ws.ID, "feat/x")
+	st := app.prStateFor(ws.Root)
+	st.listFetched = true
+	st.details[prKey(0, "feat/x")] = &prDetail{pr: &gitservice.PullRequest{
+		Number: 1, Title: "Long", State: "OPEN", Body: strings.Repeat("line\n", 80),
+	}}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "d", tcell.ModAlt))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "p", tcell.ModNone))
+	app.Draw()
+	p := ws.FindPaneByKind(core.PaneDiff)
+	v := app.diffView(p.ID)
+	cx, cy := p.Rect.X+p.Rect.W/2, p.Rect.Y+p.Rect.H/2
+	for i := 0; i < 3; i++ {
+		app.HandleEvent(tcell.NewEventMouse(cx, cy, tcell.WheelDown, tcell.ModNone))
+	}
+	if v.prScroll == 0 || v.scroll != 0 {
+		t.Fatalf("wheel should scroll the PR view: prScroll=%d scroll=%d", v.prScroll, v.scroll)
+	}
+	app.Draw()
+	before := v.prScroll
+	app.HandleEvent(tcell.NewEventMouse(cx, cy, tcell.WheelUp, tcell.ModNone))
+	if v.prScroll >= before {
+		t.Fatalf("wheel up should scroll back: %d -> %d", before, v.prScroll)
+	}
+}

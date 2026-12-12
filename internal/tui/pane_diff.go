@@ -434,11 +434,15 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 		}
 		switch e.Str() {
 		case "a":
-			if ws.Review.AcceptHunk(v.fileIdx, v.hunkIdx) {
+			if ok, err := ws.Review.AcceptHunk(v.fileIdx, v.hunkIdx); err != nil {
+				a.Toast("Accept failed: " + err.Error())
+			} else if ok {
 				a.Toast("Accepted hunk")
 			}
 		case "A":
-			if ws.Review.AcceptFile(v.fileIdx) {
+			if ok, err := ws.Review.AcceptFile(v.fileIdx); err != nil {
+				a.Toast("Accept failed: " + err.Error())
+			} else if ok {
 				a.Toast("Accepted file")
 				v.hunkIdx = 0
 				v.scroll = 0

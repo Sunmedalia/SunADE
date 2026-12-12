@@ -50,6 +50,13 @@ func TestReadReviewBase(t *testing.T) {
 	if _, ok, err := ReadReviewBase(ctx, dir, "bin", true); !errors.Is(err, ErrBaseNotText) || !ok {
 		t.Fatalf("binary base: ok=%v err=%v", ok, err)
 	}
+	// A staged new file (absent from HEAD) uses its staged content.
+	write("staged.txt", "in index\n")
+	run("add", "staged.txt")
+	write("staged.txt", "in index\nunstaged\n")
+	if text, ok, err := ReadReviewBase(ctx, dir, "staged.txt", true); err != nil || !ok || text != "in index\n" {
+		t.Fatalf("staged new file base = %q %v %v", text, ok, err)
+	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, _, err := ReadReviewBase(cancelled, dir, "a.txt", true); err == nil {

@@ -276,6 +276,8 @@ func (m *WorkspaceManager) newWorkspaceLocked(title, root string, isWT bool, bra
 		Review:     NewReviewController(root, m.backend, m.emitChange),
 		Files:      NewFilesController(root, m.backend),
 	}
+	checkoutRoot := ws.Root
+	ws.Review.onCheckout = func(branch string) { m.syncCheckoutBranch(checkoutRoot, branch) }
 	return ws, m.newWorkspaceTabLocked(ws, kind)
 }
 
@@ -525,6 +527,29 @@ func (m *WorkspaceManager) BeginBranchSwitch(root string) (func(ctx context.Cont
 		}
 		return errors.Join(errs...)
 	}, nil
+}
+
+// syncCheckoutBranch records the branch a status read found for root on every
+// task using that checkout, e.g. after a terminal `git switch` or once git can
+// be read again after an unconfirmed switch. Branch-keyed PR details follow
+// the label automatically. Must not be called with m.mu held.
+func (m *WorkspaceManager) syncCheckoutBranch(root, branch string) {
+	if branch == "" {
+		return
+	}
+	root = filepath.Clean(root)
+	changed := false
+	m.mu.Lock()
+	for _, ws := range m.workspaces {
+		if filepath.Clean(ws.Root) == root && ws.Branch != branch {
+			ws.Branch = branch
+			changed = true
+		}
+	}
+	m.mu.Unlock()
+	if changed {
+		m.emitChange()
+	}
 }
 
 // sameCheckout reports whether two status reads show the same HEAD commit and branch.
