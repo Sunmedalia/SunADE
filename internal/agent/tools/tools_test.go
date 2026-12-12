@@ -298,6 +298,9 @@ func TestBashRejectedApprovalNeverReachesHost(t *testing.T) {
 		`touch marker5 && python3 -c "open('pwned','w')"`,
 		`touch marker6; node -e "require('fs').writeFileSync('pwned','')"`,
 		"touch marker7 && git pu\\\nsh --force",
+		`touch marker8 && python3.13 -c "open('pwned','w')"`,
+		`touch marker9 && /opt/homebrew/bin/python3.12 -X dev -c "open('pwned','w')"`,
+		`touch marker10 && uv run python3.13 -c "open('pwned','w')"`,
 	}
 	for _, cmd := range cmds {
 		raw, _ := json.Marshal(map[string]string{"command": cmd})

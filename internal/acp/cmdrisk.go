@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"regexp"
 	"strings"
 )
 
@@ -309,9 +310,7 @@ func pipesIntoShell(collapsed string) bool {
 		if bin == "sudo" && len(fields) > 1 {
 			bin = normalizeRiskBinName(fields[1])
 		}
-		switch bin {
-		case "sh", "bash", "zsh", "dash", "ksh", "fish", "python", "python3", "perl", "ruby", "node",
-			"iex", "invoke-expression", "powershell", "pwsh", "cmd":
+		if fam := canonicalInterpreter(bin); shellInterpreters[fam] || scriptInterpreters[fam] {
 			return true
 		}
 	}
@@ -886,8 +885,7 @@ func remoteSubstitutionExecReason(collapsed string) string {
 	}
 	for _, seg := range splitShellSegments(collapsed) {
 		bin, _ := segmentCommand(seg)
-		switch bin {
-		case "sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "source", ".", "python", "python3", "perl", "ruby", "node", "iex", "invoke-expression", "powershell", "pwsh":
+		if fam := canonicalInterpreter(bin); fam == "eval" || fam == "source" || fam == "." || shellInterpreters[fam] || scriptInterpreters[fam] {
 			return "remote script execution via substitution"
 		}
 	}
@@ -915,12 +913,13 @@ func collapseShellWhitespace(lower string) string {
 
 var shellInterpreters = map[string]bool{
 	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "fish": true, "csh": true, "tcsh": true,
+	"ash": true, "yash": true, "nu": true, "xonsh": true, "elvish": true,
 }
 
+// scriptInterpreters holds canonical (see canonicalInterpreter) interpreter families.
 var scriptInterpreters = map[string]bool{
-	"python": true, "python3": true, "python2": true, "perl": true, "ruby": true, "node": true, "deno": true,
-	"php": true, "lua": true, "osascript": true, "powershell": true, "pwsh": true, "cmd": true,
-	"iex": true, "invoke-expression": true,
+	"python": true, "perl": true, "ruby": true, "node": true, "deno": true, "bun": true, "php": true, "lua": true,
+	"osascript": true, "pwsh": true, "cmd": true, "iex": true, "invoke-expression": true, "rscript": true, "julia": true, "tclsh": true,
 }
 
 // nestedShellHighRiskReason re-classifies the command string handed to a nested
@@ -931,7 +930,7 @@ func nestedShellHighRiskReason(bin string, args []string) string {
 	switch {
 	case bin == "eval":
 		inner = args
-	case shellInterpreters[bin]:
+	case shellInterpreters[canonicalInterpreter(bin)]:
 		for i, a := range args {
 			if a == "--" {
 				break
@@ -969,7 +968,7 @@ func isBareInterpreter(fields []string) bool {
 	if i >= len(fields) {
 		return false
 	}
-	bin := normalizeRiskBinName(fields[i])
+	bin := canonicalInterpreter(normalizeRiskBinName(fields[i]))
 	if !shellInterpreters[bin] && !scriptInterpreters[bin] {
 		return false
 	}
@@ -1036,11 +1035,12 @@ func opaqueExecutionReason(collapsed string) string {
 // Only options before the first positional argument are considered: anything
 // after a script path belongs to the script.
 func hasInlineProgram(bin string, args []string) bool {
+	bin = canonicalInterpreter(bin)
 	// Environment/package runners (`uv run python -c`, `npx node -e`,
 	// `conda run -n x python -c`) forward to the interpreter named after them.
 	if inlineRunners[bin] {
 		for i, a := range args {
-			if b := normalizeRiskBinName(a); b != bin && inlineInterpreters[b] {
+			if b := canonicalInterpreter(normalizeRiskBinName(a)); b != bin && inlineInterpreters[b] {
 				return hasInlineProgram(b, args[i+1:])
 			}
 		}
@@ -1052,22 +1052,21 @@ func hasInlineProgram(bin string, args []string) bool {
 	if bin == "cmd" {
 		return hasAnyArg(args, "/c", "/k", "/r")
 	}
-	for _, a := range args {
-		if !strings.HasPrefix(a, "-") || a == "-" {
-			return false
-		}
-		if a == "--" {
-			return false
+	valueFlags := interpreterValueFlags[bin]
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "-") || a == "-" || a == "--" {
+			return false // script path / stdin / end of options: the rest belongs to the program
 		}
 		long := strings.HasPrefix(a, "--")
 		short := strings.TrimPrefix(a, "-")
 		switch bin {
-		case "python", "python2", "python3", "pypy", "pypy3":
+		case "python":
 			// Short options may be bundled (`-bc`); -c must end the bundle.
 			if !long && strings.HasSuffix(short, "c") {
 				return true
 			}
-		case "node", "nodejs", "bun":
+		case "node", "bun":
 			if a == "-e" || a == "-p" || a == "-pe" || strings.HasPrefix(a, "--eval") || strings.HasPrefix(a, "--print") {
 				return true
 			}
@@ -1082,17 +1081,89 @@ func hasInlineProgram(bin string, args []string) bool {
 			if a == "-r" || a == "-b" || a == "-e" {
 				return true
 			}
-		case "lua", "luajit", "osascript", "rscript", "julia", "tclsh", "elixir", "erl":
+		case "lua", "osascript", "rscript", "julia", "tclsh", "elixir", "erl":
 			if a == "-e" || a == "-eval" || a == "--eval" {
 				return true
 			}
-		case "powershell", "pwsh":
+		case "pwsh":
 			if a == "-c" || a == "-command" || a == "-commandwithargs" || a == "-cwa" {
 				return true
+			}
+		case "nu", "xonsh", "elvish":
+			// Not POSIX shells: their -c text cannot be re-parsed with shell rules.
+			if a == "-c" || a == "--commands" || a == "--command" {
+				return true
+			}
+		case "tsx", "ts-node", "esno", "r", "racket", "scala", "kotlin", "kotlinc", "groovy", "clojure", "clj", "bb",
+			"guile", "sbcl", "ghc", "runghc", "runhaskell", "swift", "crystal", "nim", "ocaml", "jshell":
+			switch a {
+			case "-e", "-p", "-c", "--eval", "-eval", "--exec", "-exec", "--expression", "--print", "-expr":
+				return true
+			}
+		}
+		// Skip the separate value of an option that takes one (`python -X dev -c`,
+		// `node -r dotenv/config -e`, `pwsh -ExecutionPolicy Bypass -Command`).
+		if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") && !strings.Contains(a, "=") {
+			for _, vf := range valueFlags {
+				if a == vf {
+					i++
+					break
+				}
 			}
 		}
 	}
 	return false
+}
+
+// interpreterValueFlags lists (lowercased) options whose value is a separate
+// argument, per canonical interpreter, so the value is not mistaken for a script.
+var interpreterValueFlags = map[string][]string{
+	"python": {"-x", "-w", "--check-hash-based-pycs"},
+	"node":   {"-r", "--require", "--import", "--loader", "--experimental-loader", "-c", "--conditions", "--env-file", "--title", "--input-type"},
+	"bun":    {"-r", "--preload", "--cwd", "--env-file", "--config", "-c"},
+	"ruby":   {"-i", "-c", "-r", "-x"},
+	"perl":   {"-i"},
+	"php":    {"-c", "-d", "-z"},
+	"lua":    {"-l"},
+	"pwsh": {"-executionpolicy", "-ep", "-ex", "-workingdirectory", "-wd", "-configurationname", "-config",
+		"-outputformat", "-of", "-o", "-inputformat", "-if", "-windowstyle", "-w", "-settingsfile", "-settings", "-version", "-v"},
+}
+
+// versionedInterpreterRE matches interpreter executables with an optional
+// version and build suffix: python3.13, python3.13t, pythonw, py, pypy3.10,
+// ruby3.3, perl5.38, php8.3, lua5.4, luajit2.1, node22, bash5, pwsh-preview,
+// python3.12-dbg, python3.11-intel64.
+var versionedInterpreterRE = regexp.MustCompile(`^(python|pypy|py|ruby|perl|php|luajit|lua|nodejs|node|bun|deno|bash|zsh|ksh|mksh|dash|fish|tcsh|csh|sh|tclsh|julia|pwsh|powershell|osascript|rscript|elixir|erl)(w)?([0-9][0-9.]*[a-z]?)?(-(dbg|debug|preview|lts|intel64|arm64|x86_64|universal2))?$`)
+
+// canonicalInterpreter maps an executable name to its interpreter family
+// ("python", "node", "ruby", "perl", "php", "lua", "pwsh", "bash", ...).
+// Unrecognised names are returned unchanged.
+func canonicalInterpreter(bin string) string {
+	if m := versionedInterpreterRE.FindStringSubmatch(bin); m != nil {
+		switch fam := m[1]; fam {
+		case "python", "pypy", "py":
+			return "python"
+		case "nodejs":
+			return "node"
+		case "luajit":
+			return "lua"
+		case "mksh":
+			return "ksh"
+		case "powershell":
+			return "pwsh"
+		default:
+			return fam
+		}
+	}
+	// Alternative implementations and shells around the same languages
+	// (ipython, graalpython, micropython, jruby, truffleruby).
+	switch {
+	case strings.Contains(bin, "python") && !strings.HasSuffix(bin, "-config"):
+		return "python"
+	case strings.HasSuffix(bin, "ruby"):
+		return "ruby"
+	}
+	return bin
 }
 
 // awkSedExecReason flags awk programs that spawn commands (system(), piping to
@@ -1233,7 +1304,9 @@ var inlineRunners = map[string]bool{
 }
 
 var inlineInterpreters = map[string]bool{
-	"python": true, "python2": true, "python3": true, "pypy": true, "pypy3": true, "node": true, "nodejs": true,
-	"bun": true, "deno": true, "perl": true, "ruby": true, "php": true, "lua": true, "luajit": true, "osascript": true,
-	"rscript": true, "julia": true, "tclsh": true, "elixir": true, "erl": true, "powershell": true, "pwsh": true, "cmd": true,
+	"nu": true, "xonsh": true, "elvish": true,
+	"tsx": true, "ts-node": true, "esno": true, "r": true, "racket": true, "scala": true, "kotlin": true, "groovy": true,
+	"clojure": true, "clj": true, "bb": true, "guile": true, "sbcl": true, "ghc": true, "runghc": true, "swift": true,
+	"python": true, "node": true, "bun": true, "deno": true, "perl": true, "ruby": true, "php": true, "lua": true,
+	"osascript": true, "rscript": true, "julia": true, "tclsh": true, "elixir": true, "erl": true, "pwsh": true, "cmd": true,
 }

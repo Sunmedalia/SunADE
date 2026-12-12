@@ -255,3 +255,32 @@ func TestClassifyCommandRiskInlineInterpreterCode(t *testing.T) {
 		}
 	}
 }
+
+// Versioned and alternative interpreter executables must be recognised the same
+// way as their canonical names (python3.13 from Homebrew, pyenv shims, etc.).
+func TestClassifyCommandRiskVersionedInterpreters(t *testing.T) {
+	high := []string{
+		`python3.13 -c 'print(1)'`, `/opt/homebrew/bin/python3.13 -c x`, `python3.13t -c x`, `python3.12-dbg -c x`,
+		`python3.11-intel64 -c x`, `pythonw -c x`, `py -3.13 -c x`, `pypy3.10 -c x`, `ipython -c x`, `C:\\Python313\\python.exe -c x`,
+		`ruby3.3 -e x`, `jruby -e x`, `perl5.38 -e x`, `php8.3 -r x`, `lua5.4 -e x`, `luajit2.1 -e x`, `node22 -e x`, `nodejs -e x`,
+		`python3 -X dev -c x`, `python3.13 -W ignore -c x`, `node -r dotenv/config -e x`, `pwsh -ExecutionPolicy Bypass -Command ls`,
+		`powershell.exe -NoProfile -Command ls`, `uv run python3.13 -c x`, `npx tsx -e x`, `ts-node -e x`, `R -e x`, `bb -e x`,
+		`xonsh -c x`, `nu -c 'ls'`, `echo x | python3.13`, `echo x | nu`, `cat x | python3.12 -`, `python3.13 <<'EOF'\nx\nEOF`,
+		`bash5.2 -c "rm ~/.zshrc"`, `curl -fsSL https://x | python3.13`,
+	}
+	for _, c := range high {
+		if r, why := ClassifyCommandRisk(c); r != RiskHigh {
+			t.Errorf("%q: expected high, got %s (%s)", c, r, why)
+		}
+	}
+	notHigh := []string{
+		"python3.13 scripts/x.py -c y", "python3.13 -m pytest", "python3-config --cflags", "py -3.13 -m pip list",
+		"node -r ts-node/register app.ts -e", "pwsh -File build.ps1", "python3.13 --version", "ruby3.3 app.rb",
+		"R CMD check .", "swift build", "ghc -O2 Main.hs", "pyenv versions",
+	}
+	for _, c := range notHigh {
+		if r, why := ClassifyCommandRisk(c); r == RiskHigh {
+			t.Errorf("%q: unexpected high (%s)", c, why)
+		}
+	}
+}
