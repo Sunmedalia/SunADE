@@ -11,22 +11,22 @@ import (
 
 // Palette holds the semantic colors for the Warm Editorial Craft design system.
 type Palette struct {
-	BG          tcell.Color
-	Surface     tcell.Color
-	Raised      tcell.Color
-	ChromeBG    tcell.Color
-	FG          tcell.Color
-	Muted       tcell.Color
-	Disabled    tcell.Color
-	Accent      tcell.Color
-	OnAccent    tcell.Color
-	Border      tcell.Color
-	BorderFocus tcell.Color
-	Selection   tcell.Color
-	Success     tcell.Color
-	Warning     tcell.Color
-	Danger      tcell.Color
-	Info        tcell.Color
+	BG            tcell.Color
+	Surface       tcell.Color
+	Raised        tcell.Color
+	ChromeBG      tcell.Color
+	FG            tcell.Color
+	Muted         tcell.Color
+	Disabled      tcell.Color
+	Accent        tcell.Color
+	OnAccent      tcell.Color
+	Border        tcell.Color
+	BorderFocus   tcell.Color
+	Selection     tcell.Color
+	Success       tcell.Color
+	Warning       tcell.Color
+	Danger        tcell.Color
+	Info          tcell.Color
 	DiffAddBG     tcell.Color
 	DiffAddFG     tcell.Color
 	DiffDelBG     tcell.Color
