@@ -15,6 +15,10 @@ type diffPaneView struct {
 	scroll     int
 	sideBySide bool
 	focusFiles bool // true = left file list focused, false = right diff content focused
+
+	showPR   bool // show the pull request view instead of the change list
+	prScroll int
+	prNumber int // 0 = PR of the workspace's current branch
 }
 
 func (a *App) drawDiffPane(ws *core.Workspace, p *core.Pane, r core.Rect, focused bool) {
@@ -39,12 +43,19 @@ func (a *App) drawDiffPane(ws *core.Workspace, p *core.Pane, r core.Rect, focuse
 
 	closable := len(ws.Layout.LeafIDs()) > 1
 	inner := a.drawWorkbenchPaneFrame(r, title, badge, badgeSt, focused, closable, p.ID)
-	if inner.W < 8 || inner.H < 3 {
+	if inner.W < 8 || inner.H < 4 {
+		return
+	}
+	a.drawDiffTabs(ws, core.Rect{X: inner.X, Y: inner.Y, W: inner.W, H: 1}, v, len(files))
+	inner = core.Rect{X: inner.X, Y: inner.Y + 1, W: inner.W, H: inner.H - 1}
+	if v.showPR {
+		a.drawPRView(ws, inner, v, focused)
 		return
 	}
 	if len(files) == 0 {
 		a.put(inner.X+2, inner.Y+1, max(0, inner.W-4), "No pending changes to review.", a.styles.Muted)
 		a.put(inner.X+2, inner.Y+2, max(0, inner.W-4), "Press g to refresh from git, or ask the Agent to edit code.", a.styles.Muted)
+		a.put(inner.X+2, inner.Y+3, max(0, inner.W-4), "Press p to view this branch's pull request.", a.styles.Muted)
 		return
 	}
 	if v.fileIdx >= len(files) {
@@ -306,6 +317,14 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 	v := a.diffView(p.ID)
 	files := ws.Review.Files()
 
+	if v.showPR {
+		a.handlePRKey(ws, v, e, name)
+		return
+	}
+	if name == "p" && e.Str() == "p" {
+		a.togglePRView(ws, v)
+		return
+	}
 	if name == "g" && e.Str() == "g" {
 		_ = ws.Review.RefreshFromGit(context.Background())
 		a.Toast("Refreshed diff from git")

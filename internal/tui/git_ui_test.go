@@ -1,0 +1,125 @@
+package tui
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"dodo/internal/core"
+	gitservice "dodo/internal/git"
+	"github.com/gdamore/tcell/v3"
+)
+
+func gitT(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func drainPosts(t *testing.T, app *App) {
+	t.Helper()
+	select {
+	case fn := <-app.postCh:
+		fn()
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for background result")
+	}
+}
+
+func clickText(t *testing.T, app *App, scr tcell.Screen, row int, needle string) {
+	t.Helper()
+	line := strings.Split(screenText(scr), "\n")[row]
+	pos := strings.Index(line, needle)
+	if pos < 0 {
+		t.Fatalf("missing %q on row %d: %s", needle, row, line)
+	}
+	x := displayWidth(line[:pos]) + 1
+	app.HandleEvent(tcell.NewEventMouse(x, row, tcell.Button1, tcell.ModNone))
+	app.HandleEvent(tcell.NewEventMouse(x, row, tcell.ButtonNone, tcell.ModNone))
+}
+
+func TestClickBranchNameListsAndSwitchesLocalBranches(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	app, scr, _, dir := newTestApp(t, 140, 40)
+	gitT(t, dir, "init", "-q", "-b", "main")
+	gitT(t, dir, "add", ".")
+	gitT(t, dir, "commit", "-qm", "init")
+	gitT(t, dir, "branch", "feature/one")
+	ws := app.mgr.ActiveWorkspace()
+	app.mgr.SetWorkspaceBranch(ws.ID, "main")
+	app.Draw()
+
+	clickText(t, app, scr, 0, "⎇ main")
+	drainPosts(t, app)
+	if app.modal == nil || !strings.HasPrefix(app.modal.Title, "Local Branches") {
+		t.Fatalf("expected local branch modal, got %+v", app.modal)
+	}
+	var names []string
+	for _, it := range app.modal.Items {
+		names = append(names, it.Label)
+	}
+	if len(names) != 2 || names[0] != "main" || app.modal.Items[0].Badge != "current" || names[1] != "feature/one" {
+		t.Fatalf("unexpected branch items %v", names)
+	}
+	app.Draw()
+	if txt := screenText(scr); !strings.Contains(txt, "feature/one") {
+		t.Fatalf("branch list not rendered:\n%s", txt)
+	}
+
+	// Selecting a branch asks, then switches the checkout and the top bar label.
+	app.modal.Items[1].Action()
+	if app.modal == nil || !app.modal.Confirm {
+		t.Fatal("expected switch confirmation")
+	}
+	app.modal.Items[0].Action()
+	drainPosts(t, app)
+	if got := app.mgr.WorkspaceBranch(ws); got != "feature/one" {
+		t.Fatalf("workspace branch = %q", got)
+	}
+	app.Draw()
+	if top := strings.SplitN(screenText(scr), "\n", 2)[0]; !strings.Contains(top, "⎇ feature/one") {
+		t.Fatalf("top bar not updated: %s", top)
+	}
+}
+
+func TestDiffPaneShowsPullRequestDetails(t *testing.T) {
+	app, scr, _, _ := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+	app.mgr.SetWorkspaceBranch(ws.ID, "feat/x")
+	st := app.prStateFor(ws.Root)
+	st.fetched, st.branch = true, "feat/x"
+	st.detail = &gitservice.PullRequest{
+		Number: 42, Title: "Add PR view", State: "OPEN", Author: "alice", HeadRef: "feat/x", BaseRef: "main",
+		ReviewDecision: "APPROVED", Mergeable: "MERGEABLE", Additions: 5, Deletions: 1, ChangedFiles: 2,
+		Body: "Shows PR details.", URL: "https://github.com/o/r/pull/42",
+		Checks:  []gitservice.PRCheck{{Name: "unit-tests", Conclusion: "SUCCESS"}, {Name: "lint", Conclusion: "FAILURE"}},
+		Reviews: []gitservice.PRReview{{Author: "bob", State: "APPROVED"}},
+	}
+	st.list = []gitservice.PRSummary{{Number: 42, Title: "Add PR view", HeadRef: "feat/x", Author: "alice"}, {Number: 41, Title: "Other", HeadRef: "y", Author: "carol"}}
+
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "d", tcell.ModAlt))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "p", tcell.ModNone))
+	app.Draw()
+	p := ws.FindPaneByKind(core.PaneDiff)
+	if !app.diffView(p.ID).showPR {
+		t.Fatal("p should switch the diff pane to the PR view")
+	}
+	txt := screenText(scr)
+	for _, want := range []string{"PR #42", "#42  Add PR view", "feat/x → main", "Review: approved", "✓ unit-tests", "✗ lint", "@bob", "Shows PR details.", "OPEN PULL REQUESTS (2)", "#41"} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("missing %q in PR view:\n%s", want, txt)
+		}
+	}
+	if st.loading {
+		t.Fatal("cached PR state should not trigger a gh fetch")
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "p", tcell.ModNone))
+	if app.diffView(p.ID).showPR {
+		t.Fatal("p should return to the change list")
+	}
+}

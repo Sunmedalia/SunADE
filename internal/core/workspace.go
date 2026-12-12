@@ -409,6 +409,28 @@ func (m *WorkspaceManager) activeWorkspaceLocked() *Workspace {
 	return nil
 }
 
+// SetWorkspaceBranch records the branch a workspace now has checked out.
+func (m *WorkspaceManager) SetWorkspaceBranch(wsID int, branch string) {
+	m.mu.Lock()
+	for _, ws := range m.workspaces {
+		if ws.ID == wsID {
+			ws.Branch = branch
+		}
+	}
+	m.mu.Unlock()
+	m.emitChange()
+}
+
+// WorkspaceBranch returns the branch recorded for a workspace under the manager lock.
+func (m *WorkspaceManager) WorkspaceBranch(ws *Workspace) string {
+	if ws == nil {
+		return ""
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return ws.Branch
+}
+
 func (m *WorkspaceManager) Workspaces() []*Workspace {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

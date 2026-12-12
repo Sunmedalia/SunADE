@@ -84,14 +84,22 @@ func (a *App) drawTopBar(singleTab bool) {
 		x += 2
 
 		title := ws.DisplayTitle()
-		if ws.Branch != "" {
+		avail := max(0, rx-x)
+		tw := a.put(x, r.Y, avail, fitLabel(title, avail), a.styles.Chrome.Bold(true))
+		if branch := a.mgr.WorkspaceBranch(ws); branch != "" && avail-tw > 4 {
 			brMark := "⎇ "
 			if a.ascii {
 				brMark = "git:"
 			}
-			title += "  " + brMark + ws.Branch
+			bx := x + tw + 2
+			caret := " ▾"
+			if a.ascii {
+				caret = " v"
+			}
+			label := fitLabel(brMark+branch+caret, rx-bx)
+			bw := a.put(bx, r.Y, rx-bx, label, a.styles.Chrome.Foreground(a.palette.Info).Bold(true))
+			a.registerClick(core.Rect{X: bx, Y: r.Y, W: bw, H: 1}, a.openBranchModal)
 		}
-		a.put(x, r.Y, max(0, rx-x), fitLabel(title, max(0, rx-x)), a.styles.Chrome.Bold(true))
 	}
 }
 
@@ -340,6 +348,12 @@ func (a *App) drawSidebar() {
 				sub = "wt:" + strings.TrimPrefix(st.Branch, "dodo/")
 			}
 			a.put(r.X+4, y, max(0, r.W-5), fitLabel(sub, max(0, r.W-5)), a.styles.Surface.Foreground(a.palette.Disabled))
+			a.registerClick(core.Rect{X: r.X, Y: y, W: r.W, H: 1}, func() {
+				a.mgr.SwitchWorkspaceByID(wsID)
+				a.sidebarIdx = slot - 1
+				a.SyncFocusWithActivePane()
+				a.openBranchModal()
+			})
 			y++
 		}
 	}
