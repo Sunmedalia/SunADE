@@ -430,6 +430,12 @@ var ErrSwitchInProgress = errors.New("a branch switch is already running for thi
 // succeeded: the branch changed, but the Diff review could not be rebuilt.
 var ErrReviewRebuild = errors.New("switched branch, but the Diff review could not be rebuilt")
 
+// ErrSwitchIncomplete wraps a `git switch` error reported after the checkout
+// had already changed (e.g. a failing post-checkout hook) or when the
+// resulting HEAD could not be confirmed. The tasks were updated and their
+// review baselines rebuilt for the new HEAD anyway.
+var ErrSwitchIncomplete = errors.New("git switch reported an error, but the checkout changed")
+
 // BeginBranchSwitch freezes the Diff review of every task whose checkout is
 // root, so no Accept/Reject can write an old baseline while HEAD moves. Call
 // it on the UI loop; the returned function runs `git switch` (blocking), then
@@ -467,32 +473,55 @@ func (m *WorkspaceManager) BeginBranchSwitch(root string) (func(ctx context.Cont
 			m.mu.Unlock()
 			m.emitChange()
 		}()
-		if err := m.backend.GitSwitchBranch(ctx, root, name); err != nil {
+		before, beforeErr := m.backend.GitReadStatus(ctx, root)
+		switchErr := m.backend.GitSwitchBranch(ctx, root, name)
+		after, afterErr := m.backend.GitReadStatus(ctx, root)
+		if switchErr != nil {
+			// git exits non-zero for failures after the worktree was updated
+			// too (post-checkout hooks), so only an unchanged, confirmed HEAD
+			// proves the old baselines are still valid.
+			unchanged := beforeErr == nil && afterErr == nil && sameCheckout(before, after)
+			if unchanged {
+				for _, ws := range targets {
+					_ = ws.Review.EndRebase(ctx, false)
+				}
+				return switchErr
+			}
+		}
+		if afterErr == nil && after.Branch != "" {
+			m.mu.Lock()
 			for _, ws := range targets {
-				_ = ws.Review.EndRebase(ctx, false)
+				ws.Branch = after.Branch
 			}
-			return err
+			m.mu.Unlock()
+		} else if switchErr == nil {
+			m.mu.Lock()
+			for _, ws := range targets {
+				ws.Branch = name
+			}
+			m.mu.Unlock()
 		}
-		branch := name
-		if st, err := m.backend.GitReadStatus(ctx, root); err == nil && st.Branch != "" {
-			branch = st.Branch
-		}
-		m.mu.Lock()
+		// Rebuild (or, if git cannot be read, clear) every baseline.
+		var rebuildErr error
 		for _, ws := range targets {
-			ws.Branch = branch
-		}
-		m.mu.Unlock()
-		var firstErr error
-		for _, ws := range targets {
-			if err := ws.Review.EndRebase(ctx, true); err != nil && firstErr == nil {
-				firstErr = err
+			if err := ws.Review.EndRebase(ctx, true); err != nil && rebuildErr == nil {
+				rebuildErr = err
 			}
 		}
-		if firstErr != nil {
-			return fmt.Errorf("%w: %v", ErrReviewRebuild, firstErr)
+		var errs []error
+		if switchErr != nil {
+			errs = append(errs, fmt.Errorf("%w: %v", ErrSwitchIncomplete, switchErr))
 		}
-		return nil
+		if rebuildErr != nil {
+			errs = append(errs, fmt.Errorf("%w: %v", ErrReviewRebuild, rebuildErr))
+		}
+		return errors.Join(errs...)
 	}, nil
+}
+
+// sameCheckout reports whether two status reads show the same HEAD commit and branch.
+func sameCheckout(a, b gitservice.Status) bool {
+	return a.Head == b.Head && a.Branch == b.Branch && a.Detached == b.Detached && a.HasCommits == b.HasCommits
 }
 
 // WorkspaceBranch returns the branch recorded for a workspace under the manager lock.

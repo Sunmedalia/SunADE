@@ -93,6 +93,16 @@ func (a *App) showBranchModal(wsID int, root string, branches []gitservice.Branc
 	})
 }
 
+// checkoutBranch returns the branch recorded for a task on root, or def.
+func (a *App) checkoutBranch(root, def string) string {
+	for _, ws := range a.mgr.Workspaces() {
+		if ws.Root == root {
+			return fallback(a.mgr.WorkspaceBranch(ws), def)
+		}
+	}
+	return def
+}
+
 // reviewIssueCount counts files left out of the Diff review of the active task on root.
 func (a *App) reviewIssueCount(root string) int {
 	if ws := a.mgr.ActiveWorkspace(); ws != nil && ws.Root == root {
@@ -132,6 +142,8 @@ func (a *App) confirmSwitchBranch(wsID int, root string, b gitservice.Branch) {
 			a.Post(func() {
 				a.invalidatePRDetails(root)
 				switch {
+				case errors.Is(err, core.ErrSwitchIncomplete):
+					a.Toast("Checkout changed to " + a.checkoutBranch(root, name) + ", but git reported an error (hook?); Diff baseline rebuilt: " + err.Error())
 				case errors.Is(err, core.ErrReviewRebuild):
 					a.Toast("Switched to " + name + ", but Diff review rebuild failed (g in Diff retries): " + err.Error())
 				case err != nil:

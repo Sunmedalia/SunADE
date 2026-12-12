@@ -203,6 +203,14 @@ type flakyBackend struct {
 	workspace.Backend
 	failBase   atomic.Value // string: rel path whose baseline read fails
 	failStatus atomic.Bool
+	failSwitch atomic.Bool // GitSwitchBranch errors without touching the repo
+}
+
+func (b *flakyBackend) GitSwitchBranch(ctx context.Context, root, name string) error {
+	if b.failSwitch.Load() {
+		return fmt.Errorf("switch timed out")
+	}
+	return b.Backend.GitSwitchBranch(ctx, root, name)
 }
 
 func (b *flakyBackend) GitReadReviewBase(ctx context.Context, root, rel string, fromHEAD bool) (string, bool, error) {
@@ -342,5 +350,79 @@ func TestRebaseHoldsAreCounted(t *testing.T) {
 	_ = r.EndRebase(context.Background(), false)
 	if r.Reloading() {
 		t.Fatal("all holds released")
+	}
+}
+
+// Review finding: a failing post-checkout hook makes `git switch` exit non-zero
+// after the worktree already moved. The old baselines must not survive.
+func TestBranchSwitchHookFailureAfterCheckoutRebuildsBaselines(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr := newRepoManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	ctx := context.Background()
+	a := filepath.Join(dir, "a.txt")
+
+	writeFile(t, a, "feature edited\n")
+	if err := ws.Review.RefreshFromGit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "commit", "-qam", "edit")
+	hook := filepath.Join(dir, ".git", "hooks", "post-checkout")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	err := switchTo(t, mgr, dir, "main")
+	if !errors.Is(err, ErrSwitchIncomplete) {
+		t.Fatalf("expected ErrSwitchIncomplete, got %v", err)
+	}
+	if got := mgr.WorkspaceBranch(ws); got != "main" {
+		t.Fatalf("task should follow the actual checkout, got %q", got)
+	}
+	if ws.Review.Reloading() || ws.Review.Summary().PendingFiles != 0 {
+		t.Fatalf("expected a rebuilt, clean review; got %+v", ws.Review.Files())
+	}
+	_ = ws.Review.RejectFile(0)
+	if got := readFile(t, a); got != "main\n" {
+		t.Fatalf("feature content written into main: %q", got)
+	}
+}
+
+// When the resulting HEAD cannot be confirmed, the old baselines are cleared.
+func TestBranchSwitchUnconfirmedHeadClearsBaselines(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr, fb := newFlakyManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	writeFile(t, filepath.Join(dir, "a.txt"), "feature edited\n")
+	if err := ws.Review.RefreshFromGit(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fb.failSwitch.Store(true)
+	fb.failStatus.Store(true)
+	err := switchTo(t, mgr, dir, "main")
+	if !errors.Is(err, ErrSwitchIncomplete) || !errors.Is(err, ErrReviewRebuild) {
+		t.Fatalf("expected incomplete switch and rebuild failure, got %v", err)
+	}
+	if ws.Review.Reloading() || ws.Review.Summary().PendingFiles != 0 || len(ws.Review.Issues()) == 0 {
+		t.Fatalf("old baselines must be cleared with a retryable issue: files=%+v issues=%+v", ws.Review.Files(), ws.Review.Issues())
+	}
+}
+
+// A switch error with a confirmed, unchanged HEAD keeps the review as it was.
+func TestBranchSwitchErrorWithUnchangedHeadKeepsReview(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr, fb := newFlakyManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	writeFile(t, filepath.Join(dir, "a.txt"), "feature edited\n")
+	if err := ws.Review.RefreshFromGit(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fb.failSwitch.Store(true)
+	err := switchTo(t, mgr, dir, "main")
+	if err == nil || errors.Is(err, ErrSwitchIncomplete) {
+		t.Fatalf("expected a plain switch error, got %v", err)
+	}
+	if mgr.WorkspaceBranch(ws) != "feature" || ws.Review.Reloading() || ws.Review.Summary().PendingFiles != 1 {
+		t.Fatal("unchanged checkout should keep branch and review")
 	}
 }
