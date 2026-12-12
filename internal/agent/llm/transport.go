@@ -49,8 +49,8 @@ func newBaseHTTPClient(id string, cfg config.LLMProviderConfig, apiKey, proxyURL
 		return nil, fmt.Errorf("provider %s: invalid baseURL %q", id, base)
 	}
 	host := strings.ToLower(u.Hostname())
-	if u.Scheme == "http" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
-		return nil, fmt.Errorf("provider %s: remote baseURL must use HTTPS", id)
+	if !cfg.AllowInsecureHTTP && u.Scheme == "http" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
+		return nil, fmt.Errorf("provider %s: remote baseURL must use HTTPS (set allowInsecureHTTP: true for trusted LAN endpoints)", id)
 	}
 	tr := &http.Transport{
 		DialContext: (&net.Dialer{
@@ -188,14 +188,19 @@ func (b *idleTimeoutBody) Close() error {
 }
 
 func retryDelay(attempt int, retryAfter time.Duration) time.Duration {
-	if retryAfter > 0 && retryAfter <= 30*time.Second {
+	if retryAfter > 0 {
+		if retryAfter > 60*time.Second {
+			return 60 * time.Second
+		}
 		return retryAfter
 	}
-	d := time.Duration(1<<uint(attempt)) * 500 * time.Millisecond
-	if d > 8*time.Second {
-		d = 8 * time.Second
+	base := time.Duration(1<<uint(attempt)) * 500 * time.Millisecond
+	if base > 8*time.Second {
+		base = 8 * time.Second
 	}
-	return d
+	// Add lightweight deterministic/time-based jitter in [75%, 100%] to spread bursts.
+	jitter := time.Duration(time.Now().UnixNano() % int64(max(1, int(base/4))))
+	return base - jitter
 }
 
 func parseRetryAfter(hdr http.Header) time.Duration {
@@ -203,8 +208,8 @@ func parseRetryAfter(hdr http.Header) time.Duration {
 	if v == "" {
 		return 0
 	}
-	if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
-		return time.Duration(secs) * time.Second
+	if secs, err := strconv.ParseFloat(v, 64); err == nil && secs > 0 {
+		return time.Duration(secs * float64(time.Second))
 	}
 	if t, err := http.ParseTime(v); err == nil {
 		if d := time.Until(t); d > 0 {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -60,11 +61,32 @@ func FindTheme(name string) (ThemePreset, bool) {
 	return ThemePreset{}, false
 }
 
-// SaveTheme changes only the theme selection, retaining unrelated settings and
-// unknown keys. Write atomically so an interrupted save cannot corrupt config.
+// SaveTheme changes only the theme selection, retaining unrelated settings,
+// custom theme color overrides, and unknown keys.
 func SaveTheme(path, name string) error {
 	if _, ok := FindTheme(name); !ok {
 		return fmt.Errorf("unknown theme %q", name)
 	}
-	return saveSettings(path, map[string]any{"theme": map[string]string{"name": name}})
+	return updateSettingsMode(path, false, func(settings map[string]json.RawMessage) error {
+		themeObj := map[string]json.RawMessage{}
+		for existing, raw := range settings {
+			if strings.EqualFold(existing, "theme") {
+				_ = json.Unmarshal(raw, &themeObj)
+				if existing != "theme" {
+					delete(settings, existing)
+				}
+			}
+		}
+		nameRaw, err := json.Marshal(name)
+		if err != nil {
+			return err
+		}
+		themeObj["name"] = nameRaw
+		encoded, err := json.Marshal(themeObj)
+		if err != nil {
+			return err
+		}
+		settings["theme"] = encoded
+		return nil
+	})
 }

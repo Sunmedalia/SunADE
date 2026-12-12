@@ -47,41 +47,46 @@ const (
 	// message delivered into the running turn (SystemKind = "steering" | "follow_up").
 	EventUserMessageInjected
 	EventVerification
+	EventThinkingStart
+	EventStepReset
+	EventEffortChanged
 )
 
 // Event carries one streaming harness notification.
 type Event struct {
-	Kind             EventKind
-	TurnID           string
-	MessageID        string
-	Text             string
-	Title            string
-	ToolCallID       string
-	ToolName         string
-	ToolKind         string
-	Status           string // "pending" | "in_progress" | "completed" | "failed"
-	RawInput         json.RawMessage
-	DurationMs       int64
-	SpillPath        string
-	MCPServer        string
-	SystemKind       string // "info" | "notice" | "error" | "checkpoint" | "compaction" | "skill" | "mcp"
-	Redacted         bool
-	Locations        []acp.ToolCallLocation
-	Diffs            []tools.FileDiff
-	TermTail         string
-	Plan             []acp.PlanEntry
-	Mode             string
-	SubagentID       string
-	SubagentRole     string
-	CheckpointID     string
-	Usage            *llm.Usage
-	TotalUsage       *llm.Usage
-	LastPromptTokens int
-	ContextWindow    int
-	MCPServers       []tools.MCPServerStatus
-	StopReason       string
-	IsError          bool
-	Labels           []string // context chip labels for EventUserMessageInjected
+	Kind                  EventKind
+	TurnID                string
+	MessageID             string
+	Text                  string
+	Title                 string
+	ToolCallID            string
+	ToolName              string
+	ToolKind              string
+	Status                string // "pending" | "in_progress" | "completed" | "failed"
+	RawInput              json.RawMessage
+	DurationMs            int64
+	SpillPath             string
+	MCPServer             string
+	SystemKind            string // "info" | "notice" | "error" | "checkpoint" | "compaction" | "skill" | "mcp"
+	Redacted              bool
+	Locations             []acp.ToolCallLocation
+	Diffs                 []tools.FileDiff
+	TermTail              string
+	Plan                  []acp.PlanEntry
+	Mode                  string
+	Effort                string
+	SubagentID            string
+	SubagentRole          string
+	CheckpointID          string
+	Usage                 *llm.Usage
+	TotalUsage            *llm.Usage
+	LastPromptTokens      int
+	ContextWindow         int
+	ContextWindowExplicit bool
+	MCPServers            []tools.MCPServerStatus
+	StopReason            string
+	IsError               bool
+	Labels                []string // context chip labels for EventUserMessageInjected
 }
 
 // Options configures a Harness Session.
@@ -166,10 +171,11 @@ type Session struct {
 	lastPromptMsgCount    int
 	lastCompactedMsgCount int
 
-	totalUsage       llm.Usage
-	lastPromptTokens int
-	turnSeq          atomic.Uint64
-	activeCancel     context.CancelFunc
+	totalUsage            llm.Usage
+	lastPromptTokens      int
+	explicitContextWindow bool
+	turnSeq               atomic.Uint64
+	activeCancel          context.CancelFunc
 
 	// Pi-style mid-run input queues (guarded by mu).
 	acceptingQueue bool
@@ -264,7 +270,36 @@ func NewSession(opts Options) (*Session, error) {
 	s.mcpMgr = tools.NewMCPManager(reg, agent.ProviderSecretEnvNames(opts.Config), func(statuses []tools.MCPServerStatus) {
 		s.emit(Event{Kind: EventMCPStatusChanged, MCPServers: statuses})
 	})
+	s.restoreFromStore()
 	return s, nil
+}
+
+// restoreFromStore replays persisted usage and last mode when resuming an existing session.
+func (s *Session) restoreFromStore() {
+	if s.store == nil {
+		return
+	}
+	lineage := s.store.ActiveLineageNodes()
+	if len(lineage) == 0 {
+		return
+	}
+	var lastMode string
+	for _, n := range lineage {
+		if n.Usage != nil {
+			s.totalUsage.Add(*n.Usage)
+			if p := n.Usage.TotalPromptTokens(); p > 0 {
+				s.lastPromptTokens = p
+			}
+		}
+		if n.Mode != "" {
+			if norm, ok := config.NormalizeAgentMode(n.Mode); ok && norm != "" {
+				lastMode = norm
+			}
+		}
+	}
+	if lastMode != "" && (!s.host.ReadOnly() || !config.IsWritableMode(lastMode)) {
+		s.mode = lastMode
+	}
 }
 
 // AllocateMCPRevision allocates the next monotonic MCP config revision for this session.
@@ -631,15 +666,17 @@ func (s *Session) SetProviderModel(providerID string, cfg config.LLMProviderConf
 	s.model = model
 	s.modelInfo = llm.ResolveModelInfoWithOverrides(model, cfg, s.cfg.ContextWindow, s.cfg.MaxOutputTokens)
 	win := s.modelInfo.ContextWindow
+	explicitWin := s.explicitContextWindow || s.cfg.ContextWindow > 0 || llm.KnownContextWindow(model, cfg, s.cfg.ContextWindow) > 0
 	tot := s.totalUsage
 	lastP := s.lastPromptTokens
 	s.mu.Unlock()
 	tCopy := tot
 	s.emit(Event{
-		Kind:             EventUsageUpdate,
-		TotalUsage:       &tCopy,
-		LastPromptTokens: lastP,
-		ContextWindow:    win,
+		Kind:                  EventUsageUpdate,
+		TotalUsage:            &tCopy,
+		LastPromptTokens:      lastP,
+		ContextWindow:         win,
+		ContextWindowExplicit: explicitWin,
 	})
 }
 
@@ -651,10 +688,19 @@ func (s *Session) runtimeConfigSnapshot() config.NativeAgentConfig {
 	return snap
 }
 
-// UpdateRuntimeConfig hot-applies context window, max output, and AutoCompact
-// settings to a live session without restarting or losing prompt cache state.
+func (s *Session) hasKnownContextWindowLocked() bool {
+	return s.explicitContextWindow || s.cfg.ContextWindow > 0 || llm.KnownContextWindow(s.model, s.providerCfg, s.cfg.ContextWindow) > 0
+}
+
+// UpdateRuntimeConfig hot-applies context window, max output, AutoCompact,
+// reasoning effort, hooks, skills, and security settings to a live session
+// without restarting or losing prompt cache state.
 func (s *Session) UpdateRuntimeConfig(naCfg config.NativeAgentConfig, provCfg config.LLMProviderConfig) {
 	cloned := config.CloneNativeAgentConfig(naCfg)
+	normEffort, ok := config.NormalizeReasoningEffort(cloned.ReasoningEffort)
+	if !ok {
+		normEffort = ""
+	}
 	s.mu.Lock()
 	s.cfg.ContextWindow = cloned.ContextWindow
 	s.cfg.MaxOutputTokens = cloned.MaxOutputTokens
@@ -666,19 +712,48 @@ func (s *Session) UpdateRuntimeConfig(naCfg config.NativeAgentConfig, provCfg co
 	s.cfg.SandboxCommands = cloned.SandboxCommands
 	s.cfg.SensitiveFilePolicy = cloned.SensitiveFilePolicy
 	s.cfg.RequireCommandPermission = cloned.RequireCommandPermission
+	s.cfg.PermissionTimeoutSec = cloned.PermissionTimeoutSec
+	s.cfg.ReasoningEffort = normEffort
+	s.cfg.Hooks = cloned.Hooks
+	s.cfg.Skills = cloned.Skills
+	s.cfg.UI = cloned.UI
+	effortChanged := s.reasoningEffort != normEffort
+	s.reasoningEffort = normEffort
+	s.hooks = NewHookRunner(s.host.WorkspaceRoot(), s.host.ReadOnly(), s.host.IsRemote(), cloned.Hooks)
+	s.skillsCatalog = nil // reload lazily on next Skills() / prompt
 	s.providerCfg = provCfg
 	s.modelInfo = llm.ResolveModelInfoWithOverrides(s.model, provCfg, s.cfg.ContextWindow, s.cfg.MaxOutputTokens)
 	win := s.modelInfo.ContextWindow
+	explicitWin := s.hasKnownContextWindowLocked()
 	tot := s.totalUsage
 	lastP := s.lastPromptTokens
 	s.mu.Unlock()
+	if effortChanged {
+		s.emit(Event{Kind: EventEffortChanged, Effort: normEffort})
+	}
 	tCopy := tot
 	s.emit(Event{
-		Kind:             EventUsageUpdate,
-		TotalUsage:       &tCopy,
-		LastPromptTokens: lastP,
-		ContextWindow:    win,
+		Kind:                  EventUsageUpdate,
+		TotalUsage:            &tCopy,
+		LastPromptTokens:      lastP,
+		ContextWindow:         win,
+		ContextWindowExplicit: explicitWin,
 	})
+}
+
+func (s *Session) currentHooks() *HookRunner {
+	s.mu.Lock()
+	h := s.hooks
+	s.mu.Unlock()
+	return h
+}
+
+// SetSubagentProviderModel updates the subagent provider/model override on a live session.
+func (s *Session) SetSubagentProviderModel(provider llm.Provider, model string) {
+	s.mu.Lock()
+	s.subagentProvider = provider
+	s.subagentModel = strings.TrimSpace(model)
+	s.mu.Unlock()
 }
 
 // SetContextWindow overrides the active session's context window and max output
@@ -688,28 +763,43 @@ func (s *Session) SetContextWindow(contextWindow, maxOutput int) {
 	if contextWindow > 0 {
 		s.cfg.ContextWindow = contextWindow
 		s.modelInfo.ContextWindow = contextWindow
+		s.explicitContextWindow = true
 	}
 	if maxOutput > 0 {
 		s.cfg.MaxOutputTokens = maxOutput
 		s.modelInfo.MaxOutputTokens = maxOutput
 	}
 	win := s.modelInfo.ContextWindow
+	explicitWin := s.explicitContextWindow || s.cfg.ContextWindow > 0 || llm.KnownContextWindow(s.model, s.providerCfg, s.cfg.ContextWindow) > 0
 	tot := s.totalUsage
 	lastP := s.lastPromptTokens
 	s.mu.Unlock()
 	tCopy := tot
 	s.emit(Event{
-		Kind:             EventUsageUpdate,
-		TotalUsage:       &tCopy,
-		LastPromptTokens: lastP,
-		ContextWindow:    win,
+		Kind:                  EventUsageUpdate,
+		TotalUsage:            &tCopy,
+		LastPromptTokens:      lastP,
+		ContextWindow:         win,
+		ContextWindowExplicit: explicitWin,
 	})
 }
 
 func (s *Session) SetReasoningEffort(effort string) {
+	norm, ok := config.NormalizeReasoningEffort(effort)
+	if !ok {
+		return
+	}
 	s.mu.Lock()
-	s.reasoningEffort = strings.ToLower(strings.TrimSpace(effort))
+	s.reasoningEffort = norm
+	s.cfg.ReasoningEffort = norm
 	s.mu.Unlock()
+	s.emit(Event{Kind: EventEffortChanged, Effort: norm})
+}
+
+func (s *Session) ReasoningEffort() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reasoningEffort
 }
 
 func (s *Session) Telemetry() (total llm.Usage, lastPrompt int, ctxWindow int) {
@@ -768,6 +858,7 @@ func AvailableCommands() []acp.AvailableCommand {
 		{Name: "bypass", Description: "Switch to Bypass mode (skip confirmation prompts in workspace)"},
 		{Name: "ask", Description: "Switch to read-only Ask mode"},
 		{Name: "review", Description: "Switch to read-only Review mode"},
+		{Name: "effort", Description: "Set reasoning effort: /effort [off|low|medium|high|max]"},
 		{Name: "compact", Description: "Compact conversation context: /compact [focus]"},
 		{Name: "context", Description: "Show or set context window size: /context [e.g. 200k, 1m]"},
 		{Name: "checkpoint", Description: "List workspace checkpoints captured this session"},
@@ -777,6 +868,7 @@ func AvailableCommands() []acp.AvailableCommand {
 		{Name: "skills", Description: "List discovered workspace and user skills"},
 		{Name: "skill", Description: "Invoke an enabled skill: /skill <name> [instructions]"},
 		{Name: "mcp", Description: "Show MCP servers, connected tools, resources, and prompts"},
+		{Name: "memory", Description: "Show or reload loaded project instructions (DODO.md/AGENTS.md)"},
 		{Name: "init", Description: "Generate a project AGENTS.md guide from the current codebase"},
 	}
 }
@@ -883,8 +975,9 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	var (
 		editedAnyFile     bool
 		stopReason        = acp.StopReasonEndTurn
-		overflowRetried   bool
+		overflowRetries   int
 		streamRetries     int
+		emptyRetries      int
 		stage2Compactions int
 		compactionNudged  bool
 		llmCalls          int
@@ -988,7 +1081,10 @@ turnLoop:
 		}
 
 		sysSections := BuildSystemSections(mode, s.host, pm, repoMap)
-		toolSpecs := s.registry.SpecsForMode(mode, true)
+		var toolSpecs []llm.ToolSpec
+		if modelInfo.SupportsTools {
+			toolSpecs = s.registry.SpecsForMode(mode, true)
+		}
 		history := store.ActiveMessages()
 		compactedHistory, _ := MicroCompactUpTo(history, pinnedCutoff)
 		effBudget, effMaxOut := effectiveBudgets(modelInfo)
@@ -1123,42 +1219,70 @@ turnLoop:
 		msgID := fmt.Sprintf("%s-step-%d", turnID, llmCalls)
 		var (
 			textBuf         strings.Builder
-			thinkingParts   []llm.ContentPart // complete reasoning blocks, in stream order
+			orderedParts    []llm.ContentPart // complete blocks in exact stream order
 			pendingCalls    []llm.ContentPart
 			argErrs         []string // aligned with pendingCalls; non-empty => malformed args
 			thinkingStarted time.Time
+			thinkingOpen    bool
 		)
+		flushTextPart := func() {
+			if textBuf.Len() > 0 {
+				orderedParts = append(orderedParts, llm.ContentPart{Type: "text", Text: textBuf.String()})
+				textBuf.Reset()
+			}
+		}
+		closeThinking := func(redacted bool) {
+			if !thinkingOpen {
+				if redacted {
+					s.emit(Event{Kind: EventThinkingDone, TurnID: turnID, MessageID: msgID, Redacted: true})
+				}
+				return
+			}
+			var durMs int64
+			if !thinkingStarted.IsZero() {
+				durMs = time.Since(thinkingStarted).Milliseconds()
+			}
+			thinkingStarted = time.Time{}
+			thinkingOpen = false
+			s.emit(Event{
+				Kind:       EventThinkingDone,
+				TurnID:     turnID,
+				MessageID:  msgID,
+				DurationMs: durMs,
+				Redacted:   redacted,
+			})
+		}
 
 		usage, stepStop, err := provider.Stream(ctx, req, func(ev llm.StreamEvent) {
 			switch ev.Kind {
+			case llm.EventThinkingStart:
+				if !thinkingOpen {
+					thinkingOpen = true
+					thinkingStarted = time.Now()
+					s.emit(Event{Kind: EventThinkingStart, TurnID: turnID, MessageID: msgID})
+				}
 			case llm.EventTextDelta:
+				closeThinking(false)
 				textBuf.WriteString(ev.Text)
 				s.emit(Event{Kind: EventTextDelta, TurnID: turnID, MessageID: msgID, Text: ev.Text})
 			case llm.EventThinkingDelta:
 				// Deltas are for live display only; persistence uses EventThinkingBlockDone.
 				if ev.Text != "" {
-					if thinkingStarted.IsZero() {
+					if !thinkingOpen {
+						thinkingOpen = true
 						thinkingStarted = time.Now()
+						s.emit(Event{Kind: EventThinkingStart, TurnID: turnID, MessageID: msgID})
 					}
 					s.emit(Event{Kind: EventThinkingDelta, TurnID: turnID, MessageID: msgID, Text: ev.Text})
 				}
 			case llm.EventThinkingBlockDone:
 				if b := thinkingBlockPart(ev); b != nil {
-					thinkingParts = append(thinkingParts, *b)
-					var durMs int64
-					if !thinkingStarted.IsZero() {
-						durMs = time.Since(thinkingStarted).Milliseconds()
-					}
-					thinkingStarted = time.Time{}
-					s.emit(Event{
-						Kind:       EventThinkingDone,
-						TurnID:     turnID,
-						MessageID:  msgID,
-						DurationMs: durMs,
-						Redacted:   b.Type == "redacted_thinking",
-					})
+					flushTextPart()
+					orderedParts = append(orderedParts, *b)
+					closeThinking(b.Type == "redacted_thinking")
 				}
 			case llm.EventToolCallStart:
+				closeThinking(false)
 				tKind := "other"
 				mcpSrv := ""
 				if t, ok := s.registry.Get(ev.ToolName); ok {
@@ -1178,20 +1302,21 @@ turnLoop:
 					Status:     "pending",
 				})
 			case llm.EventToolCallDone:
-				pendingCalls = append(pendingCalls, toolUsePart(ev))
+				flushTextPart()
+				tu := toolUsePart(ev)
+				orderedParts = append(orderedParts, tu)
+				pendingCalls = append(pendingCalls, tu)
 				argErrs = append(argErrs, invalidArgsReason(ev))
 			}
 		})
 
-		// Chat-compatible providers may stream reasoning without a block-end event.
-		if s.interactive && !thinkingStarted.IsZero() {
-			s.emit(Event{Kind: EventThinkingDone, TurnID: turnID, MessageID: msgID, DurationMs: time.Since(thinkingStarted).Milliseconds()})
-		}
 		if err != nil {
-			if errors.Is(err, llm.ErrContextOverflow) && !overflowRetried {
-				overflowRetried = true
+			if errors.Is(err, llm.ErrContextOverflow) && overflowRetries < 2 {
+				overflowRetries++
+				forceFull := overflowRetries >= 2
+				s.emit(Event{Kind: EventStepReset, TurnID: turnID, MessageID: msgID})
 				s.emit(Event{Kind: EventSystemNotice, SystemKind: "compaction", Text: "Context window exceeded; running emergency structured compaction and retrying…"})
-				if _, cerr := s.compactInternal(ctx, "", true, false); cerr == nil {
+				if _, cerr := s.compactInternal(ctx, "", true, forceFull); cerr == nil {
 					stage2Compactions++
 					doom.NoteContextChanged()
 					repoMap = ""
@@ -1200,6 +1325,7 @@ turnLoop:
 				}
 			}
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+				closeThinking(false)
 				stopReason = acp.StopReasonCancelled
 				break
 			}
@@ -1207,6 +1333,7 @@ turnLoop:
 				// Discard this step's partial text / thinking / tool calls (nothing was
 				// persisted yet) and retry the same step.
 				streamRetries++
+				s.emit(Event{Kind: EventStepReset, TurnID: turnID, MessageID: msgID})
 				s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, IsError: true, Text: fmt.Sprintf(
 					"Model response was interrupted (%v); discarding partial output and retrying (%d/%d)…", err, streamRetries, maxStreamRetries)})
 				if !sleepCtx(ctx, time.Duration(streamRetries)*streamRetryBackoff) {
@@ -1216,18 +1343,27 @@ turnLoop:
 				step--
 				continue
 			}
+			closeThinking(false)
 			return failTurn(err)
 		}
+		closeThinking(false)
+		flushTextPart()
+		if len(orderedParts) == 0 && len(pendingCalls) == 0 {
+			if emptyRetries < 1 {
+				emptyRetries++
+				step--
+				continue
+			}
+			return failTurn(llm.ErrEmptyResponse)
+		}
+		streamRetries = 0
+		emptyRetries = 0
 
 		s.turnCostNano.Add(usage.EstimatedCostNano)
 		s.recordUsageWithCount(usage, usage.TotalPromptTokens(), len(req.Messages))
 
-		// Persist assistant message node.
-		aParts := append([]llm.ContentPart(nil), thinkingParts...)
-		if textBuf.Len() > 0 {
-			aParts = append(aParts, llm.ContentPart{Type: "text", Text: textBuf.String()})
-		}
-		aParts = append(aParts, pendingCalls...)
+		// Persist assistant message node preserving exact stream block order.
+		aParts := orderedParts
 		if len(aParts) > 0 {
 			aMsg := llm.Message{Role: llm.RoleAssistant, Parts: aParts}
 			uCopy := usage
@@ -1330,7 +1466,7 @@ turnLoop:
 	}
 
 	// Trigger Stop lifecycle hook (non-blocking advisory).
-	if dec := s.hooks.RunEvent(ctx, "Stop", "", map[string]any{"turnId": turnID, "stopReason": stopReason, "edited": editedAnyFile}); dec.Feedback != "" {
+	if dec := s.currentHooks().RunEvent(ctx, "Stop", "", map[string]any{"turnId": turnID, "stopReason": stopReason, "edited": editedAnyFile}); dec.Feedback != "" {
 		s.emit(Event{Kind: EventSystemNotice, Text: dec.Feedback})
 	}
 
@@ -1424,7 +1560,7 @@ func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfg
 			},
 			RecordBeforeWrite: s.recordBeforeWrite,
 			SpawnSubagent: func(c context.Context, req tools.SubagentRequest) (string, error) {
-				return s.runSubagentWithConfig(c, mode, cfgSnap, req)
+				return s.runSubagentTurn(c, turnID, mode, cfgSnap, req)
 			},
 			LoadSkill: func(c context.Context, name string) (string, error) {
 				loaded, err := s.LoadSkillBodyForModel(c, name)
@@ -1703,7 +1839,8 @@ func (s *Session) recordBeforeWrite(absPath string, prev agent.DiskText) error {
 func (s *Session) runToolGated(ctx context.Context, t tools.Tool, call llm.ContentPart, ec *tools.ExecContext, onStart func()) tools.ToolOutput {
 	var rawMap map[string]any
 	_ = json.Unmarshal(call.Input, &rawMap)
-	dec := s.hooks.RunEvent(ctx, "PreToolUse", call.ToolName, rawMap)
+	hooks := s.currentHooks()
+	dec := hooks.RunEvent(ctx, "PreToolUse", call.ToolName, rawMap)
 	switch dec.Decision {
 	case "allow":
 	case "ask":
@@ -1733,11 +1870,11 @@ func (s *Session) runToolGated(ctx context.Context, t tools.Tool, call llm.Conte
 
 	// PostEdit & PostToolUse hooks append deterministic feedback back into observation.
 	if !out.IsError && len(out.Diffs) > 0 {
-		if pd := s.hooks.RunEvent(ctx, "PostEdit", call.ToolName, map[string]any{"path": out.Diffs[0].Path}); pd.Feedback != "" {
+		if pd := hooks.RunEvent(ctx, "PostEdit", call.ToolName, map[string]any{"path": out.Diffs[0].Path}); pd.Feedback != "" {
 			out.Text += "\n\n[PostEdit Hook]\n" + pd.Feedback
 		}
 	}
-	if pd := s.hooks.RunEvent(ctx, "PostToolUse", call.ToolName, map[string]any{"isError": out.IsError, "title": out.Title}); pd.Feedback != "" {
+	if pd := hooks.RunEvent(ctx, "PostToolUse", call.ToolName, map[string]any{"isError": out.IsError, "title": out.Title}); pd.Feedback != "" {
 		out.Text += "\n\n[PostToolUse Hook]\n" + pd.Feedback
 	}
 	return out
@@ -1781,11 +1918,15 @@ func nonEmptyJSON(raw json.RawMessage) json.RawMessage {
 // Compact executes tail-preserving structured context compaction via LLM and
 // appends a NodeCompaction record to the session tree (original history stays intact).
 func (s *Session) Compact(ctx context.Context) (string, error) {
-	return s.compactInternal(ctx, "", false, false)
+	return s.CompactWithFocus(ctx, "")
 }
 
 // CompactWithFocus compacts conversation context with optional focus instructions.
 func (s *Session) CompactWithFocus(ctx context.Context, focus string) (string, error) {
+	if !s.busy.CompareAndSwap(false, true) {
+		return "", ErrSessionBusy
+	}
+	defer s.busy.Store(false)
 	return s.compactInternal(ctx, focus, false, false)
 }
 
@@ -1931,14 +2072,16 @@ func (s *Session) compactInternal(ctx context.Context, focus string, allowFallba
 	s.lastPromptMsgCount = len(afterMsgs)
 	tot := s.totalUsage
 	win := s.modelInfo.ContextWindow
+	explicitWin := s.hasKnownContextWindowLocked()
 	s.mu.Unlock()
 
 	tCopy := tot
 	s.emit(Event{
-		Kind:             EventUsageUpdate,
-		TotalUsage:       &tCopy,
-		LastPromptTokens: afterEst,
-		ContextWindow:    win,
+		Kind:                  EventUsageUpdate,
+		TotalUsage:            &tCopy,
+		LastPromptTokens:      afterEst,
+		ContextWindow:         win,
+		ContextWindowExplicit: explicitWin,
 	})
 
 	modeTag := ""
@@ -1960,6 +2103,14 @@ func (s *Session) compactInternal(ctx context.Context, focus string, allowFallba
 
 // Rewind restores files and session branch state to before checkpointID.
 func (s *Session) Rewind(ctx context.Context, checkpointID string) ([]string, error) {
+	if !s.busy.CompareAndSwap(false, true) {
+		return nil, ErrSessionBusy
+	}
+	defer s.busy.Store(false)
+	return s.rewindInternal(ctx, checkpointID)
+}
+
+func (s *Session) rewindInternal(ctx context.Context, checkpointID string) ([]string, error) {
 	store := s.Store()
 	beforeNodeID, restored, err := s.cps().Rewind(ctx, s.host, checkpointID, s.agentName, store.HasNode)
 	if err != nil {
@@ -1968,9 +2119,13 @@ func (s *Session) Rewind(ctx context.Context, checkpointID string) ([]string, er
 	if !store.SetLeaf(beforeNodeID) {
 		return restored, fmt.Errorf("files restored but conversation node %q for checkpoint %s was not found; conversation left unchanged", beforeNodeID, checkpointID)
 	}
+	label := checkpointID
+	if label == "" {
+		label = "latest"
+	}
 	s.emit(Event{
 		Kind: EventSystemNotice,
-		Text: fmt.Sprintf("Rewound %d file(s) and restored conversation to checkpoint %s", len(restored), checkpointID),
+		Text: fmt.Sprintf("Rewound %d file(s) and restored conversation to checkpoint %s", len(restored), label),
 	})
 	return restored, nil
 }
@@ -1998,8 +2153,30 @@ func (s *Session) handleSlashCommand(ctx context.Context, raw string) (handled b
 		}
 		return true, "", acp.StopReasonEndTurn, nil
 
+	case "/effort":
+		if arg == "" {
+			cur := s.ReasoningEffort()
+			if cur == "" {
+				cur = "off"
+			}
+			s.emit(Event{Kind: EventSystemNotice, Text: fmt.Sprintf("Reasoning effort: %s (use /effort off|low|medium|high|max)", cur)})
+			return true, "", acp.StopReasonEndTurn, nil
+		}
+		norm, ok := config.NormalizeReasoningEffort(arg)
+		if !ok {
+			s.emit(Event{Kind: EventSystemNotice, Text: fmt.Sprintf("Invalid reasoning effort %q (expected off|low|medium|high|max)", arg), IsError: true})
+			return true, "", acp.StopReasonEndTurn, nil
+		}
+		s.SetReasoningEffort(norm)
+		lbl := norm
+		if lbl == "" {
+			lbl = "off"
+		}
+		s.emit(Event{Kind: EventSystemNotice, Text: "Reasoning effort set to " + lbl})
+		return true, "", acp.StopReasonEndTurn, nil
+
 	case "/compact":
-		sum, err := s.CompactWithFocus(ctx, arg)
+		sum, err := s.compactInternal(ctx, arg, false, false)
 		if err != nil {
 			s.emit(Event{Kind: EventSystemNotice, Text: "Compact failed: " + err.Error(), IsError: true})
 			return true, "", "error", err
@@ -2059,7 +2236,7 @@ func (s *Session) handleSlashCommand(ctx context.Context, raw string) (handled b
 		return true, "", acp.StopReasonEndTurn, nil
 
 	case "/rewind":
-		restored, err := s.Rewind(ctx, arg)
+		restored, err := s.rewindInternal(ctx, arg)
 		if err != nil {
 			s.emit(Event{Kind: EventSystemNotice, Text: "Rewind failed: " + err.Error(), IsError: true})
 			return true, "", acp.StopReasonEndTurn, nil
@@ -2092,20 +2269,47 @@ func (s *Session) handleSlashCommand(ctx context.Context, raw string) (handled b
 
 	case "/cost":
 		tot, lastP, win := s.Telemetry()
+		s.mu.Lock()
+		hasPrice := s.modelInfo.HasPricing()
+		s.mu.Unlock()
 		pct := 0
 		if win > 0 {
 			pct = min(100, lastP*100/win)
 		}
-		msg := fmt.Sprintf("Model: %s (%s)\nContext: %d%% (%d / %d tokens)\nTotal tokens: %d input (%d cache read, %.0f%% hit) + %d output\nEstimated cost: $%.4f",
+		costLine := "Estimated cost: n/a (pricing not configured for this model)"
+		if hasPrice {
+			costLine = fmt.Sprintf("Estimated cost: $%.4f", tot.EstimatedCostUSD())
+		}
+		msg := fmt.Sprintf("Model: %s (%s)\nContext: %d%% (%d / %d tokens)\nTotal tokens: %d input (%d cache read, %.0f%% hit) + %d output\n%s",
 			s.Model(), s.ProviderID(), pct, lastP, win,
-			tot.TotalPromptTokens(), tot.CacheReadTokens, tot.CacheHitRatio()*100, tot.OutputTokens, tot.EstimatedCostUSD())
+			tot.TotalPromptTokens(), tot.CacheReadTokens, tot.CacheHitRatio()*100, tot.OutputTokens, costLine)
 		s.emit(Event{Kind: EventTextDelta, Text: msg})
+		return true, "", acp.StopReasonEndTurn, nil
+
+	case "/memory":
+		if strings.EqualFold(strings.TrimSpace(arg), "reload") {
+			s.mu.Lock()
+			s.projectMemLoaded = false
+			s.mu.Unlock()
+		}
+		pm := s.ensureProjectMemory(ctx)
+		if len(pm.Sources) == 0 {
+			s.emit(Event{Kind: EventSystemNotice, Text: "No project instruction files loaded (checked DODO.md, AGENTS.md, CLAUDE.md, .dodo/rules/*.md)."})
+			return true, "", acp.StopReasonEndTurn, nil
+		}
+		var sb strings.Builder
+		sb.WriteString("### Loaded Project Memory\n")
+		for _, src := range pm.Sources {
+			fmt.Fprintf(&sb, "- `%s`\n", src)
+		}
+		sb.WriteString("\nRun `/memory reload` to refresh after editing instruction files.")
+		s.emit(Event{Kind: EventTextDelta, Text: sb.String()})
 		return true, "", acp.StopReasonEndTurn, nil
 
 	case "/skills":
 		list := s.Skills(ctx)
 		if len(list) == 0 {
-			s.emit(Event{Kind: EventSystemNotice, SystemKind: "skill", Text: "No skills discovered (.dodo/skills, .dodo/skills, .agents/skills, .claude/skills, or user config/skills)."})
+			s.emit(Event{Kind: EventSystemNotice, SystemKind: "skill", Text: "No skills discovered (.dodo/skills, .agents/skills, .claude/skills, or user config/skills)."})
 			return true, "", acp.StopReasonEndTurn, nil
 		}
 		var sb strings.Builder
@@ -2292,16 +2496,18 @@ func (s *Session) recordUsageWithCount(delta llm.Usage, promptTokens int, msgCou
 	tot := s.totalUsage
 	lastP := s.lastPromptTokens
 	win := s.modelInfo.ContextWindow
+	explicitWin := s.hasKnownContextWindowLocked()
 	s.mu.Unlock()
 
 	dCopy := delta
 	tCopy := tot
 	s.emit(Event{
-		Kind:             EventUsageUpdate,
-		Usage:            &dCopy,
-		TotalUsage:       &tCopy,
-		LastPromptTokens: lastP,
-		ContextWindow:    win,
+		Kind:                  EventUsageUpdate,
+		Usage:                 &dCopy,
+		TotalUsage:            &tCopy,
+		LastPromptTokens:      lastP,
+		ContextWindow:         win,
+		ContextWindowExplicit: explicitWin,
 	})
 }
 

@@ -252,15 +252,60 @@ func DoctorWithOptions(c Config, opts DoctorOptions) string {
 	}
 
 	out += "\nNative Agent:\n"
+	if !c.NativeAgent.IsEnabled() {
+		out += "  Status:                disabled (nativeAgent.enabled = false)\n"
+	}
 	provID, provCfg, model := ResolveActiveNativeProvider(c.NativeAgent, c.AgentSecrets)
 	if provID != "" {
 		_, keySrc := ResolveProviderAPIKey(provID, provCfg, c.AgentSecrets)
 		if keySrc == "" {
 			keySrc = "no key needed / unconfigured"
 		}
+		effort := c.NativeAgent.ReasoningEffort
+		if effort == "" {
+			effort = "off"
+		}
 		out += fmt.Sprintf("  Active provider:       %s (%s) [%s]\n", provID, model, keySrc)
+		out += fmt.Sprintf("  Mode / Effort / UI:    %s · effort=%s · thinking=%s\n",
+			c.NativeAgent.EffectiveMode(), effort, c.NativeAgent.UI.EffectiveThinkingDisplay())
+		if c.NativeAgent.SubagentProvider != "" || c.NativeAgent.SubagentModel != "" {
+			out += fmt.Sprintf("  Subagent override:     %s / %s\n", c.NativeAgent.SubagentProvider, c.NativeAgent.SubagentModel)
+		}
+		out += fmt.Sprintf("  MCP / Hooks / Skills:  %d MCP server(s), %d hook(s), %d disabled skill(s)\n",
+			len(c.NativeAgent.MCPServers), len(c.NativeAgent.Hooks), len(c.NativeAgent.Skills.Disabled))
 	} else {
 		out += "  Active provider:       not configured (set ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY or configure in TUI)\n"
+	}
+	providers := c.NativeAgent.Providers
+	if len(providers) == 0 {
+		providers = DefaultNativeAgentProviders()
+	}
+	out += "\nConfigured LLM Providers:\n"
+	for _, id := range SortedProviderIDs(providers) {
+		p := providers[id]
+		if p.Disabled {
+			out += fmt.Sprintf("  %-22s disabled\n", id)
+			continue
+		}
+		_, src := ResolveProviderAPIKey(id, p, c.AgentSecrets)
+		if src == "" {
+			if id == "ollama" {
+				src = "local"
+			} else {
+				src = "no key"
+			}
+		}
+		marker := " "
+		if id == provID {
+			marker = "*"
+		}
+		out += fmt.Sprintf(" %s%-21s %-16s model=%-22s [%s]\n", marker, id, p.Kind, p.DefaultModel, src)
+	}
+	if len(c.LoadWarnings) > 0 {
+		out += "\nConfig Warnings:\n"
+		for _, w := range c.LoadWarnings {
+			out += "  ! " + w + "\n"
+		}
 	}
 
 	out += "\nExternal ACP Agents:\n"

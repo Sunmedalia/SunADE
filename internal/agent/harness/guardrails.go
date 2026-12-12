@@ -238,7 +238,7 @@ func extractTarget(rawArgs json.RawMessage) string {
 	if json.Unmarshal(rawArgs, &obj) != nil {
 		return ""
 	}
-	for _, k := range []string{"path", "command", "query", "action"} {
+	for _, k := range []string{"file_path", "path", "pattern", "command", "query", "action"} {
 		if v, ok := obj[k].(string); ok && v != "" {
 			return v
 		}

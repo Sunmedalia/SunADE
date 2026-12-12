@@ -153,6 +153,10 @@ func New(opts AppOptions) *App {
 		postCh:      make(chan func(), 64),
 		quitCh:      make(chan struct{}),
 	}
+	if len(cfg.LoadWarnings) > 0 {
+		a.toast = "Config warning: " + cfg.LoadWarnings[0]
+		a.toastUntil = time.Now().Add(6 * time.Second)
+	}
 	return a
 }
 
@@ -187,6 +191,17 @@ func (a *App) RequestQuit() {
 	a.quitOnce.Do(func() { close(a.quitCh) })
 }
 
+func (a *App) notifyConfigChanged(path string) {
+	if path == "" {
+		return
+	}
+	go func(p string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		daemon.NotifyConfigChanged(ctx, p, "")
+	}(path)
+}
+
 // SetTheme applies a theme preset live and optionally persists it to config.json.
 func (a *App) SetTheme(name string, persist bool) {
 	preset, ok := config.FindTheme(name)
@@ -195,10 +210,69 @@ func (a *App) SetTheme(name string, persist bool) {
 	}
 	a.cfg.Theme = preset.Theme
 	a.palette, a.styles = buildTheme(a.cfg.Theme)
+	a.mgr.UpdateConfig(a.cfg)
 	if persist && a.cfg.FilePath != "" {
-		_ = config.SaveTheme(a.cfg.FilePath, name)
+		if err := config.SaveTheme(a.cfg.FilePath, name); err != nil {
+			a.Toast("Theme save failed: " + err.Error())
+			return
+		}
+		a.notifyConfigChanged(a.cfg.FilePath)
 	}
 	a.Toast("Theme: " + preset.Label)
+}
+
+// reloadConfig reloads config.json + secrets sidecar from disk and applies them live.
+func (a *App) reloadConfig(announce bool) {
+	if a.cfg.FilePath == "" {
+		if announce {
+			a.Toast("No config file path configured")
+		}
+		return
+	}
+	fresh, err := config.Load(a.cfg.FilePath)
+	if err != nil {
+		a.Toast("Reload config failed: " + err.Error())
+		return
+	}
+	a.cfg = fresh
+	a.palette, a.styles = buildTheme(fresh.Theme)
+	caps := terminal.DetectCurrentIconCapabilities()
+	a.ascii = config.ResolveActivityIcons(fresh.ActivityIcons, caps) == "ascii"
+	a.screenMu.Lock()
+	scr := a.screen
+	a.screenMu.Unlock()
+	if scr != nil {
+		if fresh.MouseCapture {
+			scr.EnableMouse()
+		} else {
+			scr.DisableMouse()
+		}
+	}
+	a.mgr.UpdateConfig(fresh)
+	if len(fresh.LoadWarnings) > 0 {
+		a.Toast("Config reloaded (warning: " + fresh.LoadWarnings[0] + ")")
+	} else if announce {
+		a.Toast("Config reloaded")
+	}
+}
+
+// persistNativeConfig mutates NativeAgentConfig in memory, saves it atomically to config.json,
+// propagates it to all workspaces/controllers, and notifies sibling daemons.
+func (a *App) persistNativeConfig(mutate func(na *config.NativeAgentConfig) error) error {
+	if a.cfg.NativeAgent.Providers == nil {
+		a.cfg.NativeAgent.Providers = config.DefaultNativeAgentProviders()
+	}
+	if err := mutate(&a.cfg.NativeAgent); err != nil {
+		return err
+	}
+	if a.cfg.FilePath != "" {
+		if err := config.UpdateNativeAgentConfig(a.cfg.FilePath, mutate); err != nil {
+			return err
+		}
+		a.notifyConfigChanged(a.cfg.FilePath)
+	}
+	a.mgr.UpdateConfig(a.cfg)
+	return nil
 }
 
 // SyncFocusWithActivePane aligns a.focus with the active pane's kind whenever
@@ -278,37 +352,94 @@ func (a *App) Run(ctx context.Context) error {
 	signal.Notify(sigCh, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
-	ticker := time.NewTicker(80 * time.Millisecond)
-	frames := time.NewTicker(time.Second / 30)
-	defer frames.Stop()
-	defer ticker.Stop()
+	reloadSigCh := make(chan os.Signal, 1)
+	if sigs := reloadSignals(); len(sigs) > 0 {
+		signal.Notify(reloadSigCh, sigs...)
+		defer signal.Stop(reloadSigCh)
+	}
 
-	a.Draw()
+	const frameMinInterval = time.Second / 30
+	frameTimer := time.NewTimer(time.Hour)
+	if !frameTimer.Stop() {
+		select {
+		case <-frameTimer.C:
+		default:
+		}
+	}
+	defer frameTimer.Stop()
+	framePending := false
+	lastDraw := time.Time{}
+
+	animTimer := time.NewTimer(time.Hour)
+	if !animTimer.Stop() {
+		select {
+		case <-animTimer.C:
+		default:
+		}
+	}
+	defer animTimer.Stop()
+	animArmed := false
+
+	syncTimers := func() {
+		stats := a.mgr.GlobalStats()
+		needAnim := stats.RunningAgents > 0 || a.toast != ""
+		if needAnim && !animArmed {
+			animTimer.Reset(80 * time.Millisecond)
+			animArmed = true
+		}
+	}
+	drawNow := func() {
+		if framePending {
+			if !frameTimer.Stop() {
+				select {
+				case <-frameTimer.C:
+				default:
+				}
+			}
+			framePending = false
+		}
+		select {
+		case <-a.notifyCh:
+		default:
+		}
+		a.Draw()
+		lastDraw = time.Now()
+		syncTimers()
+	}
+
+	drawNow()
 	for !a.quitFlag {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-sigCh:
 			return nil
+		case <-reloadSigCh:
+			a.reloadConfig(true)
+			drawNow()
 		case <-a.quitCh:
 			return nil
 		case fn := <-a.postCh:
 			fn()
-			a.Draw()
+			drawNow()
 		case ev, ok := <-evCh:
 			if !ok {
 				return nil
 			}
 			a.HandleEvent(ev)
-			a.Draw()
-		case <-frames.C:
-			select {
-			case <-a.notifyCh:
-			default:
-				continue
+			drawNow()
+		case <-a.notifyCh:
+			if wait := frameMinInterval - time.Since(lastDraw); wait <= 0 {
+				drawNow()
+			} else if !framePending {
+				frameTimer.Reset(wait)
+				framePending = true
 			}
-			a.Draw()
-		case <-ticker.C:
+		case <-frameTimer.C:
+			framePending = false
+			drawNow()
+		case <-animTimer.C:
+			animArmed = false
 			stats := a.mgr.GlobalStats()
 			needDraw := false
 			if stats.RunningAgents > 0 {
@@ -320,7 +451,9 @@ func (a *App) Run(ctx context.Context) error {
 				needDraw = true
 			}
 			if needDraw {
-				a.Notify()
+				drawNow()
+			} else {
+				syncTimers()
 			}
 		}
 	}
@@ -395,11 +528,63 @@ func (a *App) RunDaemon(ctx context.Context) error {
 		a.Draw()
 	}
 
-	ticker := time.NewTicker(100 * time.Millisecond)
-	frames := time.NewTicker(time.Second / 30)
-	defer frames.Stop()
-	defer ticker.Stop()
+	reloadSigCh := make(chan os.Signal, 1)
+	if sigs := reloadSignals(); len(sigs) > 0 {
+		signal.Notify(reloadSigCh, sigs...)
+		defer signal.Stop(reloadSigCh)
+	}
+
+	const frameMinInterval = time.Second / 30
+	frameTimer := time.NewTimer(time.Hour)
+	if !frameTimer.Stop() {
+		select {
+		case <-frameTimer.C:
+		default:
+		}
+	}
+	defer frameTimer.Stop()
+	framePending := false
+	lastDraw := time.Time{}
+
+	animTimer := time.NewTimer(time.Hour)
+	if !animTimer.Stop() {
+		select {
+		case <-animTimer.C:
+		default:
+		}
+	}
+	defer animTimer.Stop()
+	animArmed := false
 	defer detachScreen(daemon.DetachShutdown)
+
+	syncTimers := func() {
+		if a.screen == nil {
+			return
+		}
+		stats := a.mgr.GlobalStats()
+		if (stats.RunningAgents > 0 || a.toast != "") && !animArmed {
+			animTimer.Reset(100 * time.Millisecond)
+			animArmed = true
+		}
+	}
+	drawNow := func() {
+		if framePending {
+			if !frameTimer.Stop() {
+				select {
+				case <-frameTimer.C:
+				default:
+				}
+			}
+			framePending = false
+		}
+		select {
+		case <-a.notifyCh:
+		default:
+		}
+		a.Draw()
+		lastDraw = time.Now()
+		syncTimers()
+	}
 
 	for !a.quitFlag {
 		select {
@@ -411,18 +596,17 @@ func (a *App) RunDaemon(ctx context.Context) error {
 			return nil
 		case conn := <-a.daemon.AttachCh():
 			attachScreen(conn)
+			lastDraw = time.Now()
+			syncTimers()
 		case <-a.daemon.ReloadCh():
-			if a.cfg.FilePath != "" {
-				if fresh, err := config.Load(a.cfg.FilePath); err == nil {
-					a.cfg = fresh
-					a.palette, a.styles = buildTheme(fresh.Theme)
-					a.mgr.UpdateConfig(fresh)
-					a.Draw()
-				}
-			}
+			a.reloadConfig(false)
+			drawNow()
+		case <-reloadSigCh:
+			a.reloadConfig(true)
+			drawNow()
 		case fn := <-a.postCh:
 			fn()
-			a.Draw()
+			drawNow()
 		case ev, ok := <-evCh:
 			if !ok {
 				detachScreen(daemon.DetachDisconnect)
@@ -434,24 +618,41 @@ func (a *App) RunDaemon(ctx context.Context) error {
 				detachScreen(daemon.DetachBackground)
 				continue
 			}
-			a.Draw()
-		case <-frames.C:
-			select {
-			case <-a.notifyCh:
-			default:
+			drawNow()
+		case <-a.notifyCh:
+			a.updateDaemonState(a.screen != nil)
+			if a.screen == nil {
 				continue
 			}
+			if wait := frameMinInterval - time.Since(lastDraw); wait <= 0 {
+				drawNow()
+			} else if !framePending {
+				frameTimer.Reset(wait)
+				framePending = true
+			}
+		case <-frameTimer.C:
+			framePending = false
 			a.updateDaemonState(a.screen != nil)
-			a.Draw()
-		case <-ticker.C:
+			drawNow()
+		case <-animTimer.C:
+			animArmed = false
+			if a.screen == nil {
+				continue
+			}
 			stats := a.mgr.GlobalStats()
+			needDraw := false
 			if stats.RunningAgents > 0 {
 				a.animFrame++
-				a.Notify()
+				needDraw = true
 			}
 			if a.toast != "" && time.Now().After(a.toastUntil) {
 				a.toast = ""
-				a.Notify()
+				needDraw = true
+			}
+			if needDraw {
+				drawNow()
+			} else {
+				syncTimers()
 			}
 		}
 	}
@@ -555,6 +756,36 @@ func (a *App) Draw() {
 	}
 
 	a.screen.Show()
+	a.pruneClosedPaneViews()
+}
+
+// pruneClosedPaneViews drops cached view state for panes that no longer exist
+// in any workspace so long-running daemons do not retain stale transcript caches.
+func (a *App) pruneClosedPaneViews() {
+	if len(a.agentViews)+len(a.diffViews)+len(a.filesViews) == 0 {
+		return
+	}
+	live := make(map[int]struct{})
+	for _, ws := range a.mgr.Workspaces() {
+		for id := range ws.Panes {
+			live[id] = struct{}{}
+		}
+	}
+	for id := range a.agentViews {
+		if _, ok := live[id]; !ok {
+			delete(a.agentViews, id)
+		}
+	}
+	for id := range a.diffViews {
+		if _, ok := live[id]; !ok {
+			delete(a.diffViews, id)
+		}
+	}
+	for id := range a.filesViews {
+		if _, ok := live[id]; !ok {
+			delete(a.filesViews, id)
+		}
+	}
 }
 
 // syncSidebarIndex keeps the sidebar cursor on the active task unless the user is browsing it.

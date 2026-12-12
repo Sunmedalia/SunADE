@@ -44,6 +44,8 @@ type SessionNode struct {
 	PreservedTail []llm.Message   `json:"preservedTail,omitempty"`
 	CheckpointID  string          `json:"checkpointId,omitempty"`
 	Label         string          `json:"label,omitempty"`
+	MetaKind      string          `json:"metaKind,omitempty"`
+	LeafID        string          `json:"leafId,omitempty"`
 	Usage         *llm.Usage      `json:"usage,omitempty"`
 }
 
@@ -180,14 +182,28 @@ func (s *SessionStore) HasNode(nodeID string) bool {
 func (s *SessionStore) SetLeaf(nodeID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if nodeID == "" {
-		s.leafID = ""
-		return true
-	}
-	if _, ok := s.byID[nodeID]; !ok {
-		return false
+	if nodeID != "" {
+		if _, ok := s.byID[nodeID]; !ok {
+			return false
+		}
 	}
 	s.leafID = nodeID
+	// Persist branch pointer so /rewind survives session reload.
+	if s.path != "" {
+		meta := SessionNode{
+			ID:        fmt.Sprintf("meta-%s", randomHex(4)),
+			Kind:      NodeMeta,
+			MetaKind:  "leaf",
+			LeafID:    nodeID,
+			Timestamp: time.Now().UTC(),
+		}
+		if raw, err := json.Marshal(meta); err == nil {
+			if f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
+				_, _ = f.Write(append(raw, '\n'))
+				_ = f.Close()
+			}
+		}
+	}
 	return true
 }
 
@@ -647,6 +663,14 @@ func (s *SessionStore) load() error {
 		}
 		var n SessionNode
 		if json.Unmarshal([]byte(line), &n) != nil || n.ID == "" {
+			continue
+		}
+		if n.Kind == NodeMeta && n.MetaKind == "leaf" {
+			if n.LeafID == "" {
+				s.leafID = ""
+			} else if _, ok := s.byID[n.LeafID]; ok {
+				s.leafID = n.LeafID
+			}
 			continue
 		}
 		s.byID[n.ID] = len(s.nodes)

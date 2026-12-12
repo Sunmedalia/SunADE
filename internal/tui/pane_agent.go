@@ -24,13 +24,17 @@ type slashCmd struct {
 
 var builtinSlashCmds = []slashCmd{
 	{"/mode", "Cycle or set mode: auto | plan | ask | review | bypass"},
+	{"/effort", "Set reasoning effort (off / low / medium / high / max)"},
+	{"/thinking", "Set thinking display (stream_collapse / expanded / collapsed / hidden)"},
+	{"/config", "Open Native Agent Settings hub"},
 	{"/agent", "Switch agent (dodo-native / Claude Code / Codex / Gemini)"},
 	{"/model", "Select LLM provider & model"},
 	{"/apikey", "Configure LLM provider API key (0600 secrets)"},
+	{"/sessions", "Browse and resume saved Native Agent sessions"},
 	{"/worktree", "Create an isolated Git Worktree task"},
 	{"/theme", "Switch color theme (dodo / dodo-paper / community)"},
-	{"/rewind", "Roll back last Native Agent checkpoint"},
-	{"/compact", "Compact conversation context"},
+	{"/rewind", "Roll back last (or specified) Native Agent checkpoint"},
+	{"/compact", "Compact conversation context (/compact [focus])"},
 	{"/clear", "Clear conversation and start fresh session"},
 	{"/help", "Show unified keyboard shortcuts"},
 }
@@ -41,6 +45,7 @@ type agentPaneView struct {
 	cachePalette    Palette
 	cacheASCII      bool
 	cacheTimestamps bool
+	cacheThinking   string
 	selected        string
 	blocks          []string
 	expanded        map[string]bool
@@ -153,7 +158,11 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 
 	permH := 0
 	if len(snap.Permissions) > 0 {
-		permH = min(4, inner.H-3)
+		detailLines := 1
+		if d := strings.TrimSpace(snap.Permissions[0].Detail); d != "" {
+			detailLines = min(3, max(1, len(wrapText(d, max(1, inner.W-3)))))
+		}
+		permH = min(3+detailLines, inner.H-3)
 	}
 	extra := 0
 	if (snap.Pending > 0 || len(mentions(string(v.input))) > 0) && inner.H-permH >= 7 {
@@ -163,7 +172,18 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 	composerH := inputH + 2 + extra
 	planH := 0
 	if len(snap.Plan) > 0 && inner.H-permH-composerH >= 6 {
-		planH = min(4, len(snap.Plan)+1, inner.H-permH-composerH-4)
+		allDone := true
+		for _, pe := range snap.Plan {
+			if pe.Status != "completed" {
+				allDone = false
+				break
+			}
+		}
+		if allDone {
+			planH = 1
+		} else {
+			planH = min(4, len(snap.Plan)+1, inner.H-permH-composerH-4)
+		}
 	}
 	transcriptH := max(0, inner.H-composerH-permH-planH)
 	y := inner.Y
@@ -177,7 +197,7 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 	}
 	// 3. Optional Inline Permission Approval Card
 	if permH > 0 {
-		a.drawInlinePermission(core.Rect{X: inner.X, Y: y, W: inner.W, H: permH}, p.Agent, snap.Permissions[0])
+		a.drawInlinePermission(core.Rect{X: inner.X, Y: y, W: inner.W, H: permH}, p.Agent, snap.Permissions[0], len(snap.Permissions))
 		y += permH
 	}
 
@@ -203,7 +223,12 @@ func (a *App) drawPlanStrip(r core.Rect, snap core.AgentSnapshot) {
 		}
 	}
 	if done == len(snap.Plan) {
-		current = done - 1
+		mark := "✓"
+		if a.ascii {
+			mark = "x"
+		}
+		a.put(r.X+1, r.Y, r.W-2, fmt.Sprintf("%s Progress  %d/%d completed", mark, done, len(snap.Plan)), a.styles.Surface.Foreground(a.palette.Success).Bold(true))
+		return
 	}
 	a.put(r.X+1, r.Y, r.W-2, fmt.Sprintf("Progress   %d/%d", done, len(snap.Plan)), a.styles.Surface.Foreground(a.palette.Accent).Bold(true))
 	row := r.Y + 1
@@ -254,7 +279,7 @@ func (a *App) drawAgentWelcome(r core.Rect, snap core.AgentSnapshot) {
 	}
 }
 
-func (a *App) drawInlinePermission(r core.Rect, ag *core.AgentController, perm *core.PendingPermission) {
+func (a *App) drawInlinePermission(r core.Rect, ag *core.AgentController, perm *core.PendingPermission, totalPerms int) {
 	a.fill(r, a.styles.Raised)
 	if r.H < 4 {
 		a.put(r.X, r.Y, r.W, fitLabel(perm.Title, r.W), a.styles.Warning)
@@ -262,15 +287,27 @@ func (a *App) drawInlinePermission(r core.Rect, ag *core.AgentController, perm *
 	}
 	g := a.glyphs()
 	a.put(r.X, r.Y, r.W, strings.Repeat(g.h, r.W), a.styles.Warning)
-	hdr := " ⚠ Permission Required: " + perm.Title
+	countSuffix := ""
+	if totalPerms > 1 {
+		countSuffix = fmt.Sprintf(" (1/%d)", totalPerms)
+	}
+	hdr := " ⚠ Permission Required" + countSuffix + ": " + perm.Title
 	a.put(r.X+1, r.Y+1, max(0, r.W-2), fitLabel(hdr, max(0, r.W-2)), a.styles.Raised.Foreground(a.palette.Warning).Bold(true))
+	detailRows := max(1, r.H-3)
 	if perm.Detail != "" {
-		a.put(r.X+2, r.Y+2, max(0, r.W-3), fitLabel(perm.Detail, max(0, r.W-3)), a.styles.Raised.Foreground(a.palette.Muted))
+		wrapped := wrapText(strings.TrimSpace(perm.Detail), max(1, r.W-3))
+		for i := 0; i < min(detailRows, len(wrapped)); i++ {
+			line := wrapped[i]
+			if i == detailRows-1 && len(wrapped) > detailRows {
+				line = fitLabel(line+"…", max(1, r.W-3))
+			}
+			a.put(r.X+2, r.Y+2+i, max(0, r.W-3), line, a.styles.Raised.Foreground(a.palette.Muted))
+		}
 	}
 
-	// Clickable action buttons on row r.Y+3
+	// Clickable action buttons on last row of permission card
 	bx := r.X + 2
-	by := r.Y + 3
+	by := r.Y + r.H - 1
 	for _, btn := range []struct {
 		label    string
 		decision string
@@ -344,7 +381,11 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 			ph = "Enter to steer   Ctrl+G to queue   Ctrl+C to stop"
 		}
 		if len(snap.Permissions) > 0 {
-			ph = "a  Allow once    r  Reject    Esc  Cancel"
+			if snap.Permissions[0].CanAlways() {
+				ph = "a  Allow once    A  Always    r  Reject    Esc  Cancel"
+			} else {
+				ph = "a  Allow once    r  Reject    Esc  Cancel"
+			}
 		}
 		a.put(r.X+3, r.Y+1, inputW, fitLabel(ph, inputW), a.styles.Muted)
 		if focused && a.screen != nil && a.modal == nil {
@@ -352,16 +393,19 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 		}
 	} else {
 		wrapped := wrapText(raw, inputW)
+		before := wrapText(string(v.input[:v.cursor]), inputW)
+		curLineIdx := max(0, len(before)-1)
 		startRow := max(0, len(wrapped)-inputAreaH)
+		if curLineIdx < startRow {
+			startRow = curLineIdx
+		} else if curLineIdx >= startRow+inputAreaH {
+			startRow = curLineIdx - inputAreaH + 1
+		}
 		for i := 0; i < min(inputAreaH, len(wrapped)-startRow); i++ {
 			a.put(r.X+3, r.Y+1+i, inputW, wrapped[startRow+i], a.styles.Surface)
 		}
 		if focused && a.screen != nil && a.modal == nil {
-			before := wrapText(string(v.input[:v.cursor]), inputW)
-			curRow := max(0, len(before)-1-startRow)
-			if curRow >= inputAreaH {
-				curRow = inputAreaH - 1
-			}
+			curRow := max(0, min(inputAreaH-1, curLineIdx-startRow))
 			curCol := 0
 			if len(before) > 0 {
 				curCol = min(inputW, displayWidth(before[len(before)-1]))
@@ -370,26 +414,79 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 		}
 	}
 
-	// Compact meta footer line
+	// Interactive meta footer line: Mode · Effort · Context% · Tokens · Cost · Model
 	footY := r.Y + r.H - 1
-	meta := snap.Mode
+	fx := r.X + 2
+	maxFX := r.X + r.W - 2
+	putSeg := func(text string, st tcell.Style, onClick func()) {
+		if text == "" || fx >= maxFX {
+			return
+		}
+		avail := maxFX - fx
+		drawn := fitLabel(text, avail)
+		dw := displayWidth(drawn)
+		if dw <= 0 {
+			return
+		}
+		a.put(fx, footY, dw, drawn, st)
+		if onClick != nil {
+			a.registerClick(core.Rect{X: fx, Y: footY, W: dw, H: 1}, onClick)
+		}
+		fx += dw
+	}
+	putSep := func() {
+		if fx+5 < maxFX {
+			putSeg("  ·  ", a.styles.Muted, nil)
+		}
+	}
+	if snap.Mode != "" {
+		putSeg(snap.Mode, a.styles.Muted, func() {
+			if ag := a.activeAgent(); ag != nil {
+				a.changeMode(ag, "")
+			}
+		})
+	}
+	if snap.IsNative {
+		effortLbl := snap.ReasoningEffort
+		if effortLbl == "" {
+			effortLbl = "effort:off"
+		} else {
+			effortLbl = "effort:" + effortLbl
+		}
+		putSep()
+		st := a.styles.Muted
+		if snap.ReasoningEffort != "" {
+			st = a.styles.Info
+		}
+		putSeg(effortLbl, st, a.openEffortPickerModal)
+	}
 	if snap.LastPrompt > 0 && snap.ContextWindow > 0 {
-		meta += fmt.Sprintf("  ·  %d%% context", 100*snap.LastPrompt/snap.ContextWindow)
+		pct := 100 * snap.LastPrompt / snap.ContextWindow
+		st := a.styles.Muted
+		if pct >= 90 {
+			st = a.styles.Danger.Bold(true)
+		} else if pct >= 75 {
+			st = a.styles.Warning
+		}
+		putSep()
+		putSeg(fmt.Sprintf("%d%% ctx", pct), st, nil)
 	}
 	if n := snap.InputTokens + snap.OutputTokens; n > 0 {
-		meta += fmt.Sprintf("  ·  %.1fk tok", float64(n)/1000)
+		putSep()
+		putSeg(fmt.Sprintf("%.1fk tok", float64(n)/1000), a.styles.Muted, nil)
 	}
-	if snap.CostUSD > 0 {
+	if snap.HasPricing && snap.CostUSD > 0 {
+		putSep()
 		if snap.CostUSD < 0.0001 {
-			meta += "  ·  <$0.0001"
+			putSeg("<$0.0001", a.styles.Muted, nil)
 		} else {
-			meta += fmt.Sprintf("  ·  ~$%.4f", snap.CostUSD)
+			putSeg(fmt.Sprintf("~$%.4f", snap.CostUSD), a.styles.Muted, nil)
 		}
 	}
 	if snap.Model != "" {
-		meta += "  ·  " + snap.Model
+		putSep()
+		putSeg(snap.Model, a.styles.Muted, a.openModelPickerModal)
 	}
-	a.put(r.X+2, footY, max(0, r.W-4), fitLabel(meta, max(0, r.W-4)), a.styles.Muted)
 }
 
 func (a *App) drawAgentAutocomplete(compRect core.Rect, v *agentPaneView) {
@@ -451,12 +548,25 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 			v.scrollLines = 0
 			v.selected = ""
 		case "space":
-			if v.selected == "" && len(v.blocks) > 0 {
+			if (v.selected == "" || !v.hasBlock(v.selected)) && len(v.blocks) > 0 {
 				v.selected = v.blocks[len(v.blocks)-1]
 			}
 			v.toggle(p.Agent, v.selected)
 		case "[", "]":
 			v.selectBlock(name)
+		case "ctrl+o":
+			if !p.Agent.ToggleLatestThinking() {
+				a.Toast("No thinking or tool blocks to toggle")
+			}
+		case "t":
+			expanded, count := p.Agent.ToggleAllThinking()
+			if count == 0 {
+				a.Toast("No thinking blocks in this conversation")
+			} else if expanded {
+				a.Toast(fmt.Sprintf("Expanded %d thinking block(s)", count))
+			} else {
+				a.Toast(fmt.Sprintf("Collapsed %d thinking block(s)", count))
+			}
 		case "ctrl+c":
 			p.Agent.Cancel()
 		}
@@ -514,6 +624,10 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 	switch name {
 	case "escape":
 		a.focus = FocusAgentLog
+	case "ctrl+o":
+		if !p.Agent.ToggleLatestThinking() {
+			a.Toast("No thinking or tool blocks to toggle")
+		}
 	case "ctrl+c":
 		if snap.TurnActive {
 			p.Agent.Cancel()
@@ -565,6 +679,9 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 		v.cursor = 0
 		v.acMode = ""
 	case "up":
+		if moveComposerCursorLine(v, -1) {
+			return
+		}
 		if len(v.history) > 0 {
 			if v.histIdx < 0 {
 				v.histIdx = len(v.history) - 1
@@ -575,6 +692,9 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 			v.cursor = len(v.input)
 		}
 	case "down":
+		if moveComposerCursorLine(v, 1) {
+			return
+		}
 		if v.histIdx >= 0 {
 			if v.histIdx+1 < len(v.history) {
 				v.histIdx++
@@ -598,15 +718,34 @@ func (a *App) refreshAgentAutocomplete(ws *core.Workspace, v *agentPaneView) {
 	v.acItems = nil
 	v.acIdx = 0
 	before := string(v.input[:v.cursor])
-	// Slash command completion at start of input
+	// Slash command completion at start of input (TUI + Harness + Skills + MCP Prompts)
 	if strings.HasPrefix(before, "/") && !strings.ContainsAny(before, " \t\n") {
 		q := strings.ToLower(before)
+		seen := map[string]bool{}
+		all := make([]slashCmd, 0, len(builtinSlashCmds)+16)
 		for _, c := range builtinSlashCmds {
-			if c.name == q {
+			seen[strings.ToLower(c.name)] = true
+			all = append(all, c)
+		}
+		if p := ws.ActivePane(); p != nil && p.Agent != nil {
+			for _, hc := range p.Agent.AvailableSlashCommands() {
+				key := strings.ToLower(hc.Name)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				all = append(all, slashCmd{name: hc.Name, desc: hc.Description})
+			}
+		}
+		for _, c := range all {
+			if strings.ToLower(c.name) == q {
 				return
 			}
-			if strings.HasPrefix(c.name, q) {
-				v.acItems = append(v.acItems, fmt.Sprintf("%-11s %s", c.name, c.desc))
+			if strings.HasPrefix(strings.ToLower(c.name), q) {
+				v.acItems = append(v.acItems, fmt.Sprintf("%-13s %s", c.name, c.desc))
+				if len(v.acItems) >= 24 {
+					break
+				}
 			}
 		}
 		if len(v.acItems) > 0 {
@@ -706,6 +845,35 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 		case "/mode":
 			accepted = a.changeMode(p.Agent, arg)
 			return
+		case "/effort":
+			if arg != "" {
+				a.applyEffortPreference(p.Agent, arg)
+			} else {
+				a.openEffortPickerModal()
+			}
+			return
+		case "/thinking":
+			if arg != "" {
+				a.applyThinkingDisplayPreference(p.Agent, arg)
+			} else {
+				a.openThinkingDisplayModal()
+			}
+			return
+		case "/config", "/settings":
+			a.openNativeSettingsModal()
+			return
+		case "/sessions", "/resume":
+			if arg != "" {
+				if err := p.Agent.ResumeSession(arg); err != nil {
+					accepted = false
+					a.Toast(err.Error())
+				} else {
+					a.Toast("Resumed session " + arg)
+				}
+			} else {
+				a.openSessionsModal()
+			}
+			return
 		case "/agent":
 			if arg != "" {
 				if err := p.Agent.SwitchAgent(arg); err != nil {
@@ -729,8 +897,9 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 			a.openNewWorkspaceModal()
 			return
 		case "/rewind":
+			targetID := arg
 			go func() {
-				msg, err := p.Agent.Rewind(context.Background())
+				msg, err := p.Agent.RewindTo(context.Background(), targetID)
 				a.Post(func() {
 					if err != nil {
 						a.Toast(err.Error())
@@ -741,8 +910,9 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 			}()
 			return
 		case "/compact":
+			focusArg := arg
 			go func() {
-				msg, err := p.Agent.Compact(context.Background())
+				msg, err := p.Agent.CompactWithFocus(context.Background(), focusArg)
 				a.Post(func() {
 					if err != nil {
 						a.Toast(err.Error())
@@ -813,4 +983,43 @@ func (v *agentPaneView) removeMention(ref string) {
 			return
 		}
 	}
+}
+
+// moveComposerCursorLine moves the cursor up (delta=-1) or down (delta=+1) within
+// a multi-line draft. Returns false when already on the boundary line so Up/Down
+// can fall through to command history navigation.
+func moveComposerCursorLine(v *agentPaneView, delta int) bool {
+	if len(v.input) == 0 {
+		return false
+	}
+	// Compute line start rune offsets.
+	starts := []int{0}
+	for i, r := range v.input {
+		if r == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	if len(starts) <= 1 {
+		return false
+	}
+	lineIdx := 0
+	for i, st := range starts {
+		if st <= v.cursor {
+			lineIdx = i
+		} else {
+			break
+		}
+	}
+	target := lineIdx + delta
+	if target < 0 || target >= len(starts) {
+		return false
+	}
+	col := v.cursor - starts[lineIdx]
+	nextStart := starts[target]
+	nextEnd := len(v.input)
+	if target+1 < len(starts) {
+		nextEnd = starts[target+1] - 1 // exclude '\n'
+	}
+	v.cursor = min(nextEnd, nextStart+col)
+	return true
 }

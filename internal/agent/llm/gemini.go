@@ -62,11 +62,8 @@ func (p *GeminiProvider) Stream(ctx context.Context, req StreamRequest, onEvent 
 	if req.Temperature != nil {
 		genCfg["temperature"] = *req.Temperature
 	}
-	if budget := geminiThinkingBudget(req.ReasoningEffort, modelInfo.SupportsThinking); budget > 0 {
-		genCfg["thinkingConfig"] = map[string]any{
-			"thinkingBudget":  budget,
-			"includeThoughts": true,
-		}
+	if tc := geminiThinkingConfig(req.Model, req.ReasoningEffort, modelInfo.SupportsThinking); len(tc) > 0 {
+		genCfg["thinkingConfig"] = tc
 	}
 
 	payload := map[string]any{
@@ -134,6 +131,19 @@ func (p *GeminiProvider) Stream(ctx context.Context, req StreamRequest, onEvent 
 	hasToolCalls := false
 	sawFinish := false
 
+	var thinkBuf strings.Builder
+	flushThinking := func() {
+		if thinkBuf.Len() == 0 {
+			return
+		}
+		txt := thinkBuf.String()
+		thinkBuf.Reset()
+		if onEvent != nil {
+			blk := ContentPart{Type: "thinking", Text: txt}
+			onEvent(StreamEvent{Kind: EventThinkingBlockDone, Block: &blk})
+		}
+	}
+
 	err = scanSSE(ctx, resp.Body, func(ev sseEvent) error {
 		data := strings.TrimSpace(ev.Data)
 		if data == "" || data == "[DONE]" {
@@ -183,6 +193,7 @@ func (p *GeminiProvider) Stream(ctx context.Context, req StreamRequest, onEvent 
 		for _, cand := range chunk.Candidates {
 			for _, part := range cand.Content.Parts {
 				if part.FunctionCall != nil {
+					flushThinking()
 					hasToolCalls = true
 					callSeq++
 					callID := part.FunctionCall.ID
@@ -199,15 +210,22 @@ func (p *GeminiProvider) Stream(ctx context.Context, req StreamRequest, onEvent 
 					continue
 				}
 				if part.Thought {
-					// Thought summaries are display-only; their signatures are not
-					// replayed (never merged into a combined thinking signature).
-					if onEvent != nil && part.Text != "" {
-						onEvent(StreamEvent{Kind: EventThinkingDelta, Text: part.Text})
+					if part.Text != "" {
+						if thinkBuf.Len() == 0 && onEvent != nil {
+							onEvent(StreamEvent{Kind: EventThinkingStart})
+						}
+						thinkBuf.WriteString(part.Text)
+						if onEvent != nil {
+							onEvent(StreamEvent{Kind: EventThinkingDelta, Text: part.Text})
+						}
 					}
 					continue
 				}
-				if part.Text != "" && onEvent != nil {
-					onEvent(StreamEvent{Kind: EventTextDelta, Text: part.Text})
+				if part.Text != "" {
+					flushThinking()
+					if onEvent != nil {
+						onEvent(StreamEvent{Kind: EventTextDelta, Text: part.Text})
+					}
 				}
 			}
 			if cand.FinishReason != "" {
@@ -225,6 +243,7 @@ func (p *GeminiProvider) Stream(ctx context.Context, req StreamRequest, onEvent 
 	if err != nil {
 		return usage, stopReason, err
 	}
+	flushThinking()
 	if !sawFinish {
 		return usage, stopReason, newTruncatedError(p.id, "missing finishReason")
 	}
@@ -348,6 +367,47 @@ func newGeminiCallPrefix() string {
 		return fmt.Sprintf("gemini_call_%x", time.Now().UnixNano())
 	}
 	return "gemini_call_" + hex.EncodeToString(b[:])
+}
+
+func geminiThinkingConfig(model, effort string, supported bool) map[string]any {
+	if !supported {
+		return nil
+	}
+	eff := strings.ToLower(strings.TrimSpace(effort))
+	if eff == "off" {
+		return nil
+	}
+	lower := strings.ToLower(strings.TrimSpace(model))
+	if i := strings.LastIndex(lower, "/"); i >= 0 {
+		lower = lower[i+1:]
+	}
+	if strings.HasPrefix(lower, "gemini-3") {
+		level := eff
+		if level == "" {
+			return map[string]any{"includeThoughts": true}
+		}
+		if level == "max" {
+			level = "high"
+		}
+		return map[string]any{
+			"thinkingLevel":   level,
+			"includeThoughts": true,
+		}
+	}
+	if eff == "" {
+		// Gemini 2.5 models think by default; requesting includeThoughts exposes summaries.
+		if strings.HasPrefix(lower, "gemini-2.5") {
+			return map[string]any{"includeThoughts": true}
+		}
+		return nil
+	}
+	if budget := geminiThinkingBudget(eff, supported); budget > 0 {
+		return map[string]any{
+			"thinkingBudget":  budget,
+			"includeThoughts": true,
+		}
+	}
+	return nil
 }
 
 func geminiThinkingBudget(effort string, supported bool) int {

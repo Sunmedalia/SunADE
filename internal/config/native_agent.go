@@ -39,18 +39,19 @@ type ModelConfig struct {
 // API keys are intentionally excluded from config.json; use APIKeyEnv or the
 // owner-only .agent-secrets.json sidecar file.
 type LLMProviderConfig struct {
-	Kind            string            `json:"kind"` // "anthropic" | "openai-chat" | "openai-responses" | "gemini"
-	Name            string            `json:"name,omitempty"`
-	BaseURL         string            `json:"baseURL,omitempty"`
-	APIKeyEnv       string            `json:"apiKeyEnv,omitempty"`
-	DefaultModel    string            `json:"defaultModel,omitempty"`
-	ContextWindow   int               `json:"contextWindow,omitempty"`
-	MaxOutputTokens int               `json:"maxOutputTokens,omitempty"`
-	Models          []ModelConfig     `json:"models,omitempty"`
-	Headers         map[string]string `json:"headers,omitempty"`
-	UseSSHNetwork   bool              `json:"useSSHNetwork,omitempty"`
-	TimeoutSec      int               `json:"timeoutSec,omitempty"`
-	Disabled        bool              `json:"disabled,omitempty"`
+	Kind              string            `json:"kind"` // "anthropic" | "openai-chat" | "openai-responses" | "gemini"
+	Name              string            `json:"name,omitempty"`
+	BaseURL           string            `json:"baseURL,omitempty"`
+	APIKeyEnv         string            `json:"apiKeyEnv,omitempty"`
+	DefaultModel      string            `json:"defaultModel,omitempty"`
+	ContextWindow     int               `json:"contextWindow,omitempty"`
+	MaxOutputTokens   int               `json:"maxOutputTokens,omitempty"`
+	Models            []ModelConfig     `json:"models,omitempty"`
+	Headers           map[string]string `json:"headers,omitempty"`
+	UseSSHNetwork     bool              `json:"useSSHNetwork,omitempty"`
+	AllowInsecureHTTP bool              `json:"allowInsecureHTTP,omitempty"`
+	TimeoutSec        int               `json:"timeoutSec,omitempty"`
+	Disabled          bool              `json:"disabled,omitempty"`
 }
 
 // EffectiveName returns the display label for provider id.
@@ -163,20 +164,34 @@ const (
 	ThinkingDisplayStreamCollapse = "stream_collapse"
 	ThinkingDisplayCollapsed      = "collapsed"
 	ThinkingDisplayExpanded       = "expanded"
+	ThinkingDisplayHidden         = "hidden"
 )
 
 // ValidThinkingDisplay reports whether mode is a supported thinking display policy.
 func ValidThinkingDisplay(mode string) bool {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "", ThinkingDisplayStreamCollapse, ThinkingDisplayCollapsed, ThinkingDisplayExpanded:
+	case "", ThinkingDisplayStreamCollapse, ThinkingDisplayCollapsed, ThinkingDisplayExpanded, ThinkingDisplayHidden:
 		return true
 	}
 	return false
 }
 
+// NormalizeReasoningEffort canonicalizes a reasoning effort string.
+// "off" / "none" normalize to "" (disabled).
+func NormalizeReasoningEffort(effort string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(effort)) {
+	case "", "off", "none":
+		return "", true
+	case "low", "medium", "high", "max":
+		return strings.ToLower(strings.TrimSpace(effort)), true
+	default:
+		return "", false
+	}
+}
+
 // AgentUIConfig stores presentation preferences for the unified Agent panel.
 type AgentUIConfig struct {
-	ThinkingDisplay string `json:"thinkingDisplay,omitempty"` // "stream_collapse" (default) | "collapsed" | "expanded"
+	ThinkingDisplay string `json:"thinkingDisplay,omitempty"` // "stream_collapse" (default) | "collapsed" | "expanded" | "hidden"
 	ShowToolArgs    *bool  `json:"showToolArgs,omitempty"`
 	ShowTimestamps  *bool  `json:"showTimestamps,omitempty"`
 }
@@ -187,6 +202,8 @@ func (u AgentUIConfig) EffectiveThinkingDisplay() string {
 		return ThinkingDisplayCollapsed
 	case ThinkingDisplayExpanded:
 		return ThinkingDisplayExpanded
+	case ThinkingDisplayHidden:
+		return ThinkingDisplayHidden
 	default:
 		return ThinkingDisplayStreamCollapse
 	}
@@ -425,7 +442,7 @@ func ResolveActiveNativeProvider(na NativeAgentConfig, secrets map[string]string
 		providers = DefaultNativeAgentProviders()
 	}
 	pickModel := func(id string, cfg LLMProviderConfig) string {
-		if id == na.DefaultProvider && strings.TrimSpace(na.DefaultModel) != "" {
+		if strings.TrimSpace(na.DefaultModel) != "" && (strings.TrimSpace(na.DefaultProvider) == "" || id == strings.TrimSpace(na.DefaultProvider)) {
 			return strings.TrimSpace(na.DefaultModel)
 		}
 		if strings.TrimSpace(cfg.DefaultModel) != "" {
@@ -469,6 +486,10 @@ func ValidateEndpointURL(raw string, field string) error {
 }
 
 func validateEndpointURL(raw string, field string) error {
+	return validateEndpointURLOptions(raw, field, false)
+}
+
+func validateEndpointURLOptions(raw string, field string, allowInsecureHTTP bool) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil
@@ -484,8 +505,8 @@ func validateEndpointURL(raw string, field string) error {
 		}
 	}
 	host := strings.ToLower(u.Hostname())
-	if u.Scheme == "http" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
-		return fmt.Errorf("%s: remote endpoints must use HTTPS (plain HTTP is allowed only for localhost/loopback)", field)
+	if !allowInsecureHTTP && u.Scheme == "http" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
+		return fmt.Errorf("%s: remote endpoints must use HTTPS (set allowInsecureHTTP: true for trusted LAN endpoints)", field)
 	}
 	return nil
 }
@@ -516,7 +537,7 @@ func (c *Config) normalizeNativeAgent() error {
 		if !p.Disabled && !isValidProviderKind(p.Kind) {
 			return fmt.Errorf("nativeAgent.providers.%s: kind must be anthropic, openai-chat, openai-responses, or gemini", id)
 		}
-		if err := validateEndpointURL(p.BaseURL, fmt.Sprintf("nativeAgent.providers.%s.baseURL", id)); err != nil {
+		if err := validateEndpointURLOptions(p.BaseURL, fmt.Sprintf("nativeAgent.providers.%s.baseURL", id), p.AllowInsecureHTTP); err != nil {
 			return err
 		}
 		if p.TimeoutSec < 0 || p.TimeoutSec > 600 {
@@ -529,11 +550,17 @@ func (c *Config) normalizeNativeAgent() error {
 			return fmt.Errorf("nativeAgent.providers.%s: maxOutputTokens must be between 256 and 200000", id)
 		}
 		for _, mc := range p.Models {
+			if strings.TrimSpace(mc.ID) == "" {
+				return fmt.Errorf("nativeAgent.providers.%s.models: model id must not be empty", id)
+			}
 			if mc.ContextWindow != 0 && (mc.ContextWindow < 8192 || mc.ContextWindow > 2000000) {
 				return fmt.Errorf("nativeAgent.providers.%s.models.%s: contextWindow must be between 8192 and 2000000", id, mc.ID)
 			}
 			if mc.MaxOutputTokens != 0 && (mc.MaxOutputTokens < 256 || mc.MaxOutputTokens > 200000) {
 				return fmt.Errorf("nativeAgent.providers.%s.models.%s: maxOutputTokens must be between 256 and 200000", id, mc.ID)
+			}
+			if mc.InputPricePerMTok < 0 || mc.OutputPricePerMTok < 0 || mc.CacheReadPricePerMTok < 0 || mc.CacheWritePricePerMTok < 0 {
+				return fmt.Errorf("nativeAgent.providers.%s.models.%s: token prices must be non-negative", id, mc.ID)
 			}
 		}
 		if p.APIKeyEnv != "" && strings.ContainsAny(p.APIKeyEnv, "=\x00 \t\r\n") {
@@ -557,11 +584,17 @@ func (c *Config) normalizeNativeAgent() error {
 	if na.MaxOutputTokens != 0 && (na.MaxOutputTokens < 256 || na.MaxOutputTokens > 200000) {
 		return fmt.Errorf("nativeAgent.maxOutputTokens must be between 256 and 200000")
 	}
-	switch strings.ToLower(strings.TrimSpace(na.ReasoningEffort)) {
-	case "", "low", "medium", "high", "max":
-		na.ReasoningEffort = strings.ToLower(strings.TrimSpace(na.ReasoningEffort))
-	default:
-		return fmt.Errorf("nativeAgent.reasoningEffort must be low, medium, high, or max")
+	if dp := strings.TrimSpace(na.DefaultProvider); dp != "" {
+		if p, ok := na.Providers[dp]; !ok {
+			c.LoadWarnings = append(c.LoadWarnings, fmt.Sprintf("nativeAgent.defaultProvider %q not found in providers; falling back automatically", dp))
+		} else if p.Disabled {
+			c.LoadWarnings = append(c.LoadWarnings, fmt.Sprintf("nativeAgent.defaultProvider %q is disabled; falling back automatically", dp))
+		}
+	}
+	if normEffort, ok := NormalizeReasoningEffort(na.ReasoningEffort); ok {
+		na.ReasoningEffort = normEffort
+	} else {
+		return fmt.Errorf("nativeAgent.reasoningEffort must be off, low, medium, high, or max")
 	}
 	if na.MaxStepsPerTurn < 0 || na.MaxStepsPerTurn > MaxStepsPerTurnLimit {
 		return fmt.Errorf("nativeAgent.maxStepsPerTurn must be between 0 (unlimited) and %d", MaxStepsPerTurnLimit)
@@ -1173,4 +1206,31 @@ func SaveAgentMCPSecrets(configPath string, mcpSecrets map[string]BoundMCPSecret
 // SaveNativeAgent persists the non-secret nativeAgent configuration atomically.
 func SaveNativeAgent(configPath string, na NativeAgentConfig) error {
 	return saveSettings(configPath, map[string]any{"nativeAgent": na})
+}
+
+// UpdateNativeAgentConfig reads the latest nativeAgent section on disk, applies
+// mutate, and atomically writes it back while preserving sibling top-level keys.
+func UpdateNativeAgentConfig(configPath string, mutate func(na *NativeAgentConfig) error) error {
+	return updateSettingsMode(configPath, false, func(settings map[string]json.RawMessage) error {
+		var na NativeAgentConfig
+		for existing, raw := range settings {
+			if strings.EqualFold(existing, "nativeAgent") {
+				if err := json.Unmarshal(raw, &na); err != nil {
+					return fmt.Errorf("parse nativeAgent config: %w", err)
+				}
+				if existing != "nativeAgent" {
+					delete(settings, existing)
+				}
+			}
+		}
+		if err := mutate(&na); err != nil {
+			return err
+		}
+		encoded, err := json.Marshal(na)
+		if err != nil {
+			return err
+		}
+		settings["nativeAgent"] = encoded
+		return nil
+	})
 }

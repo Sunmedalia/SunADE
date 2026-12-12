@@ -81,13 +81,20 @@ type verification struct {
 	failures         map[string]bool
 }
 
-// Only count checks executed by the host. Compound commands can mask failures.
-var checkCommand = regexp.MustCompile(`^(go (test|build|vet)|cargo (test|build|check|clippy)|pytest|python[23]? -m (pytest|unittest)|make (test|check|lint|build)|(npm|pnpm|yarn|bun) (run )?(test|build|lint|typecheck)|golangci-lint run|ruff check|dotnet (test|build)|mvn test|\./gradlew (test|check))( |$)`)
+// Only count checks executed by the host. Compound commands can mask failures,
+// except a single leading `cd <dir> &&` (recommended by BashTool) and leading ENV=VAL prefixes.
+var (
+	leadingCdPrefix  = regexp.MustCompile(`^cd\s+(?:"[^"\n\r;$|&` + "`" + `]+"|'[^'\n\r;$|&` + "`" + `]+'|[^\s;&|\n\r$` + "`" + `]+)\s*&&\s*`)
+	leadingEnvPrefix = regexp.MustCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"\n\r;$|&` + "`" + `]*"|'[^'\n\r;$|&` + "`" + `]*'|[^\s;&|\n\r$` + "`" + `]*)\s+)+`)
+	checkCommand     = regexp.MustCompile(`^(go (test|build|vet)|cargo (test|build|check|clippy)|pytest|python[23]? -m (pytest|unittest)|make (test|check|lint|build)|(npm|pnpm|yarn|bun) (run )?(test|build|lint|typecheck|check)|npx (vitest|jest|tsc|eslint)|vitest|jest|tsc|eslint|golangci-lint run|ruff check|mypy|flake8|dotnet (test|build)|mvn (test|verify)|(\./)?gradlew (test|check)|cmake --build|bazel (test|build)|swift (test|build)|zig build test|bundle exec rspec)( |$)`)
+)
 
 func (v *verification) observe(out tools.ToolOutput) {
 	cmd, _ := out.Metadata["executedCommand"].(string)
 	cmd = strings.TrimSpace(cmd)
-	if !checkCommand.MatchString(cmd) || strings.ContainsAny(cmd, ";&|\n\r$`") {
+	normalized := leadingCdPrefix.ReplaceAllString(cmd, "")
+	normalized = leadingEnvPrefix.ReplaceAllString(strings.TrimSpace(normalized), "")
+	if !checkCommand.MatchString(normalized) || strings.ContainsAny(normalized, ";&|\n\r$`") {
 		return
 	}
 	if out.IsError {

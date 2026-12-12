@@ -6,7 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 )
+
+var settingsSaveMu sync.Mutex
 
 // Merge only the requested fields, preserving unknown keys, permissions and
 // config symlinks. Atomic replacement also protects the first settings save.
@@ -15,6 +19,27 @@ func saveSettings(path string, changes map[string]any) error {
 }
 
 func saveSettingsMode(path string, changes map[string]any, private bool) error {
+	return updateSettingsMode(path, private, func(settings map[string]json.RawMessage) error {
+		for key, value := range changes {
+			encoded, err := json.Marshal(value)
+			if err != nil {
+				return err
+			}
+			for existing := range settings {
+				if existing != key && strings.EqualFold(existing, key) {
+					delete(settings, existing)
+				}
+			}
+			settings[key] = encoded
+		}
+		return nil
+	})
+}
+
+func updateSettingsMode(path string, private bool, mutate func(settings map[string]json.RawMessage) error) error {
+	settingsSaveMu.Lock()
+	defer settingsSaveMu.Unlock()
+
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
 	}
@@ -23,7 +48,14 @@ func saveSettingsMode(path string, changes map[string]any, private bool) error {
 	data, err := os.ReadFile(path)
 	if err == nil {
 		if err = json.Unmarshal(data, &settings); err != nil {
-			return fmt.Errorf("read config: %w", err)
+			if private {
+				// Back up a corrupted secrets sidecar so /apikey can self-heal instead of staying bricked.
+				backup := fmt.Sprintf("%s.corrupt-%d", path, time.Now().Unix())
+				_ = os.WriteFile(backup, data, 0600)
+				settings = map[string]json.RawMessage{}
+			} else {
+				return fmt.Errorf("read config: %w", err)
+			}
 		}
 		if info, err := os.Stat(path); err == nil {
 			mode = info.Mode().Perm()
@@ -37,17 +69,8 @@ func saveSettingsMode(path string, changes map[string]any, private bool) error {
 	if settings == nil {
 		settings = map[string]json.RawMessage{}
 	}
-	for key, value := range changes {
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			return err
-		}
-		for existing := range settings {
-			if existing != key && strings.EqualFold(existing, key) {
-				delete(settings, existing)
-			}
-		}
-		settings[key] = encoded
+	if err := mutate(settings); err != nil {
+		return err
 	}
 	data, err = json.MarshalIndent(settings, "", "  ")
 	if err != nil {

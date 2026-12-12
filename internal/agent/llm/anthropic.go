@@ -69,10 +69,16 @@ func (p *AnthropicProvider) Stream(ctx context.Context, req StreamRequest, onEve
 	if len(req.Tools) > 0 {
 		payload["tools"] = encodeAnthropicTools(req.Tools)
 	}
-	if budget := anthropicThinkingBudget(req.ReasoningEffort, maxOut, modelInfo.SupportsThinking); budget > 0 {
-		payload["thinking"] = map[string]any{
-			"type":          "enabled",
-			"budget_tokens": budget,
+	effort := strings.ToLower(strings.TrimSpace(req.ReasoningEffort))
+	if effort != "" && effort != "off" && modelInfo.SupportsThinking {
+		if isAnthropicAdaptiveModel(req.Model) {
+			payload["thinking"] = map[string]any{"type": "adaptive"}
+			payload["output_config"] = map[string]any{"effort": effort}
+		} else if budget := anthropicThinkingBudget(effort, maxOut, modelInfo.SupportsThinking); budget > 0 {
+			payload["thinking"] = map[string]any{
+				"type":          "enabled",
+				"budget_tokens": budget,
+			}
 		}
 	} else if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature
@@ -211,6 +217,12 @@ func (p *AnthropicProvider) Stream(ctx context.Context, req StreamRequest, onEve
 				}
 				ab.thinking.WriteString(cbs.ContentBlock.Thinking)
 				blocks[cbs.Index] = ab
+				if ab.kind == "thinking" && onEvent != nil {
+					onEvent(StreamEvent{Kind: EventThinkingStart})
+					if cbs.ContentBlock.Thinking != "" {
+						onEvent(StreamEvent{Kind: EventThinkingDelta, Text: cbs.ContentBlock.Thinking})
+					}
+				}
 				if ab.kind == "tool_use" && onEvent != nil {
 					onEvent(StreamEvent{
 						Kind:       EventToolCallStart,
@@ -399,7 +411,7 @@ func encodeAnthropicMessages(msgs []Message) []map[string]any {
 				}
 				blk = map[string]any{"type": "text", "text": p.Text}
 			case "thinking":
-				if p.Text == "" || p.Signature == "" {
+				if p.Signature == "" {
 					continue
 				}
 				blk = map[string]any{
@@ -443,6 +455,14 @@ func encodeAnthropicMessages(msgs []Message) []map[string]any {
 		appendRole(role, blocks)
 	}
 	return out
+}
+
+func isAnthropicAdaptiveModel(model string) bool {
+	lower := strings.ToLower(strings.TrimSpace(model))
+	if i := strings.LastIndex(lower, "/"); i >= 0 {
+		lower = lower[i+1:]
+	}
+	return strings.HasPrefix(lower, "claude-opus-4-6") || strings.HasPrefix(lower, "claude-sonnet-4-6")
 }
 
 func anthropicThinkingBudget(effort string, maxOut int, supported bool) int {

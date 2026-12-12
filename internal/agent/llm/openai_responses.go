@@ -66,11 +66,11 @@ func (p *OpenAIResponsesProvider) Stream(ctx context.Context, req StreamRequest,
 	if len(req.Tools) > 0 {
 		payload["tools"] = encodeOpenAIResponsesTools(req.Tools)
 	}
-	if req.SessionAffinity != "" {
+	if req.SessionAffinity != "" && isOfficialOpenAIEndpoint(p.baseURL) {
 		payload["prompt_cache_key"] = req.SessionAffinity
 	}
-	if req.ReasoningEffort != "" && modelInfo.SupportsThinking {
-		effort := req.ReasoningEffort
+	effort := strings.ToLower(strings.TrimSpace(req.ReasoningEffort))
+	if effort != "" && effort != "off" && modelInfo.SupportsThinking {
 		if effort == "max" {
 			effort = "high"
 		}
@@ -78,7 +78,8 @@ func (p *OpenAIResponsesProvider) Stream(ctx context.Context, req StreamRequest,
 			"effort":  effort,
 			"summary": "auto",
 		}
-	} else if req.Temperature != nil {
+		payload["include"] = []string{"reasoning.encrypted_content"}
+	} else if req.Temperature != nil && !isOpenAIReasoningModel(req.Model) {
 		payload["temperature"] = *req.Temperature
 	}
 
@@ -143,7 +144,7 @@ func (p *OpenAIResponsesProvider) Stream(ctx context.Context, req StreamRequest,
 			if json.Unmarshal([]byte(data), &d) == nil && d.Delta != "" && onEvent != nil {
 				onEvent(StreamEvent{Kind: EventTextDelta, Text: d.Delta})
 			}
-		case "response.reasoning_summary_text.delta", "response.reasoning.delta":
+		case "response.reasoning_summary_text.delta", "response.reasoning.delta", "response.reasoning_text.delta":
 			var d struct {
 				Delta string `json:"delta"`
 			}
@@ -214,14 +215,35 @@ func (p *OpenAIResponsesProvider) Stream(ctx context.Context, req StreamRequest,
 		case "response.output_item.done":
 			var d struct {
 				Item struct {
-					ID        string `json:"id"`
-					Type      string `json:"type"`
-					CallID    string `json:"call_id"`
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
+					ID               string `json:"id"`
+					Type             string `json:"type"`
+					CallID           string `json:"call_id"`
+					Name             string `json:"name"`
+					Arguments        string `json:"arguments"`
+					EncryptedContent string `json:"encrypted_content"`
+					Summary          []struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+					} `json:"summary"`
 				} `json:"item"`
 			}
-			if json.Unmarshal([]byte(data), &d) == nil && d.Item.Type == "function_call" {
+			if json.Unmarshal([]byte(data), &d) == nil && d.Item.Type == "reasoning" {
+				var sumParts []string
+				for _, s := range d.Item.Summary {
+					if strings.TrimSpace(s.Text) != "" {
+						sumParts = append(sumParts, s.Text)
+					}
+				}
+				blk := ContentPart{
+					Type:             "thinking",
+					Text:             strings.Join(sumParts, "\n"),
+					ItemID:           d.Item.ID,
+					EncryptedContent: d.Item.EncryptedContent,
+				}
+				if onEvent != nil && (blk.Text != "" || blk.EncryptedContent != "") {
+					onEvent(StreamEvent{Kind: EventThinkingBlockDone, Block: &blk})
+				}
+			} else if json.Unmarshal([]byte(data), &d) == nil && d.Item.Type == "function_call" {
 				it := byItemID[d.Item.ID]
 				if it == nil {
 					callID := d.Item.CallID
@@ -356,19 +378,40 @@ func encodeOpenAIResponsesInput(msgs []Message) []map[string]any {
 			}
 		case RoleAssistant:
 			var sb strings.Builder
+			flushText := func() {
+				if sb.Len() > 0 {
+					items = append(items, map[string]any{
+						"type":    "message",
+						"role":    "assistant",
+						"content": sb.String(),
+					})
+					sb.Reset()
+				}
+			}
 			for _, p := range m.Parts {
 				switch p.Type {
 				case "text":
 					sb.WriteString(p.Text)
-				case "tool_use":
-					if sb.Len() > 0 {
-						items = append(items, map[string]any{
-							"type":    "message",
-							"role":    "assistant",
-							"content": sb.String(),
-						})
-						sb.Reset()
+				case "thinking":
+					if p.EncryptedContent == "" {
+						continue
 					}
+					flushText()
+					summary := []map[string]any{}
+					if strings.TrimSpace(p.Text) != "" {
+						summary = append(summary, map[string]any{"type": "summary_text", "text": p.Text})
+					}
+					rItem := map[string]any{
+						"type":              "reasoning",
+						"summary":           summary,
+						"encrypted_content": p.EncryptedContent,
+					}
+					if p.ItemID != "" {
+						rItem["id"] = p.ItemID
+					}
+					items = append(items, rItem)
+				case "tool_use":
+					flushText()
 					args := strings.TrimSpace(string(p.Input))
 					if args == "" {
 						args = "{}"
@@ -381,13 +424,7 @@ func encodeOpenAIResponsesInput(msgs []Message) []map[string]any {
 					})
 				}
 			}
-			if sb.Len() > 0 {
-				items = append(items, map[string]any{
-					"type":    "message",
-					"role":    "assistant",
-					"content": sb.String(),
-				})
-			}
+			flushText()
 		case RoleTool:
 			for _, p := range m.Parts {
 				if p.Type != "tool_result" {

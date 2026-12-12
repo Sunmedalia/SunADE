@@ -63,9 +63,11 @@ make build
 ## 原生 Agent 对话
 
 - 执行中按 `Enter` 调整当前任务，尚未启动的工具会跳过。按 `Ctrl+G` 把消息排到当前任务结束后执行。`Ctrl+C` 中断任务，尚未送达的消息恢复到输入框。
+- **思考链展示与推理强度**：`/effort [off|low|medium|high|max]` 控制推理强度；`/thinking [stream_collapse|expanded|collapsed|hidden]` 控制展示策略（默认流式 6 行紧凑预览 + 正文开始即自动折叠为带摘要单行）；随时按 `Ctrl+O` 一键展开/折叠最近思考块（浏览模式下按 `t` 切换全部）。
+- **配置中心与热重载**：`/config` 打开 Native Agent 设置中心（模型/Effort/Thinking/API Key/BaseURL 与局域网 `allowInsecureHTTP`/安全与预算/历史会话），偏好改动默认持久化到 `config.json` 并热同步至运行中会话；支持命令面板 **Reload Config** 与 Unix `SIGHUP` 热重载。
 - 输入 `@main.go:L10-L30` 或 `@"my file.go":L12` 引用文件。点击输入框上的引用标签可删除。每条消息最多读取 8 个引用、每个最多 300 行，正文总预算 32 KiB，仍受路径和敏感文件策略约束。
-- `Esc` 进入记录浏览，`[` 和 `]` 选择工具或思考记录，`Space` 展开或折叠，`G` 回到底部。也可以点击记录标题。
-- `Tab` 循环切换 auto、plan、ask、review。需要跳过交互审批时显式使用 `/mode bypass`。空闲时用 `/model` 切换原生模型并保留会话。
+- `Esc` 进入记录浏览，`[` 和 `]` 选择工具或思考记录，`Space` 展开或折叠，`G` 回到底部。也可以点击记录标题（原地展开不跳屏）。
+- `Tab` 循环切换 auto、plan、ask、review。需要跳过交互审批时显式使用 `/mode bypass`。空闲时用 `/model` 切换原生模型并保留会话（支持动态拉取 `/models` 或输入自定义模型 ID）。
 - 内置编辑工具改动文件后，若没有识别到后续测试、构建或静态检查，工作台会提醒模型一次。验证状态只反映识别到的直接命令及其退出结果。复合命令、子代理报告和自定义脚本可能显示为未验证。
 
 ## 常用命令
