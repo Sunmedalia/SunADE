@@ -144,6 +144,7 @@ func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfg
 			ReadMCPResource: func(c context.Context, serverID, uri string) (string, string, error) {
 				return s.ReadMCPResource(c, serverID, uri)
 			},
+			InboxHandler: s.inboxHandler,
 		}
 
 		outputs[i] = s.runToolGated(ctx, t, call, ec, func() {

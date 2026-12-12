@@ -10,6 +10,7 @@ import (
 	"dodo/internal/agent/harness"
 	"dodo/internal/config"
 	"dodo/internal/daemon"
+	"dodo/internal/inbox"
 )
 
 // ExternalAgentStatus tracks live lifecycle telemetry reported by an external
@@ -27,9 +28,12 @@ type ExternalAgentStatus struct {
 // ExternalHookClassification maps a raw external agent event name + optional
 // payload into dodo's canonical state, internal hook event, and side effects.
 type ExternalHookClassification struct {
-	State       string // "running" | "permission" | "completed" | "idle" | "error" | "clear"
-	DodoEvent   string // optional "PreToolUse" | "PostToolUse" | "PostEdit" | "Stop"
-	RefreshDiff bool
+	State         string // "running" | "permission" | "completed" | "idle" | "error" | "clear"
+	DodoEvent     string // optional "PreToolUse" | "PostToolUse" | "PostEdit" | "Stop"
+	RefreshDiff   bool
+	PostInbox     bool
+	InboxKind     string // "permission" | "done" | "error" | "hook"
+	InjectContext bool   // true on turn-start hooks (UserPromptSubmit / BeforeAgent) to deliver direct unread inbox context
 }
 
 // ClassifyExternalHookEvent normalizes event names from Claude Code, Codex,
@@ -62,10 +66,10 @@ func ClassifyExternalHookEvent(event, tool, message string, payload map[string]a
 		return c
 
 	case "posttoolusefailure", "post_tool_use_failure", "tool_error", "error", "failed", "failure":
-		return ExternalHookClassification{State: "error"}
+		return ExternalHookClassification{State: "error", PostInbox: true, InboxKind: "error"}
 
 	case "permissionrequest", "permission_request", "permission", "ask", "waiting_permission", "approval":
-		return ExternalHookClassification{State: "permission"}
+		return ExternalHookClassification{State: "permission", PostInbox: true, InboxKind: "permission"}
 
 	case "notification", "notify":
 		nt := ""
@@ -82,37 +86,39 @@ func ClassifyExternalHookEvent(event, tool, message string, payload map[string]a
 		switch {
 		case strings.Contains(nt, "permission") || strings.Contains(nt, "approval") ||
 			strings.Contains(lowMsg, "permission") || strings.Contains(lowMsg, "approval"):
-			return ExternalHookClassification{State: "permission"}
+			return ExternalHookClassification{State: "permission", PostInbox: true, InboxKind: "permission"}
 		case strings.Contains(nt, "idle") || strings.Contains(nt, "complete"):
-			return ExternalHookClassification{State: "idle"}
+			return ExternalHookClassification{State: "idle", PostInbox: true, InboxKind: "hook"}
 		case strings.Contains(nt, "error") || strings.Contains(nt, "fail"):
-			return ExternalHookClassification{State: "error"}
+			return ExternalHookClassification{State: "error", PostInbox: true, InboxKind: "error"}
 		default:
-			return ExternalHookClassification{State: "completed"}
+			return ExternalHookClassification{State: "completed", PostInbox: true, InboxKind: "hook"}
 		}
 
 	case "stop", "subagentstop", "subagent_stop", "afteragent", "after_agent",
 		"agent_turn_complete", "turn_complete", "complete", "completed", "done":
-		return ExternalHookClassification{State: "completed", DodoEvent: "Stop", RefreshDiff: true}
+		return ExternalHookClassification{State: "completed", DodoEvent: "Stop", RefreshDiff: true, PostInbox: true, InboxKind: "done"}
 
 	case "idle", "ready", "waiting_input":
 		return ExternalHookClassification{State: "idle"}
 
-	case "userpromptsubmit", "user_prompt_submit", "beforeagent", "before_agent",
-		"beforemodel", "before_model", "aftermodel", "after_model",
+	case "userpromptsubmit", "user_prompt_submit", "beforeagent", "before_agent":
+		return ExternalHookClassification{State: "running", InjectContext: true}
+
+	case "beforemodel", "before_model", "aftermodel", "after_model",
 		"subagentstart", "subagent_start", "sessionstart", "session_start",
 		"start", "running", "thinking", "turn_start", "exec", "working":
 		return ExternalHookClassification{State: "running"}
 
 	default:
 		if strings.Contains(ev, "perm") || strings.Contains(ev, "approv") {
-			return ExternalHookClassification{State: "permission"}
+			return ExternalHookClassification{State: "permission", PostInbox: true, InboxKind: "permission"}
 		}
 		if strings.Contains(ev, "err") || strings.Contains(ev, "fail") {
-			return ExternalHookClassification{State: "error"}
+			return ExternalHookClassification{State: "error", PostInbox: true, InboxKind: "error"}
 		}
 		if strings.Contains(ev, "stop") || strings.Contains(ev, "done") || strings.Contains(ev, "complete") {
-			return ExternalHookClassification{State: "completed", DodoEvent: "Stop"}
+			return ExternalHookClassification{State: "completed", DodoEvent: "Stop", PostInbox: true, InboxKind: "done"}
 		}
 		return ExternalHookClassification{State: "running"}
 	}
@@ -214,6 +220,7 @@ func (m *WorkspaceManager) muxHook(ctx context.Context, req daemon.MuxHookReques
 		return daemon.MuxHookResponse{}, notFoundControl("no matching workspace or pane for hook")
 	}
 	wsID := ws.ID
+	wsTitle := ws.DisplayTitle()
 	wsRoot := ws.Root
 	tabID := 0
 	if p.tab != nil {
@@ -311,6 +318,52 @@ func (m *WorkspaceManager) muxHook(ctx context.Context, req daemon.MuxHookReques
 		State:       cls.State,
 	}
 
+	// Deliver high-signal hook events (or explicit --inbox requests) into the shared inbox.
+	deliverInbox := cls.PostInbox
+	if req.DeliverInbox != nil {
+		deliverInbox = *req.DeliverInbox
+	}
+	if deliverInbox && m.inbox != nil {
+		kind := cls.InboxKind
+		if kind == "" {
+			kind = "hook"
+		}
+		title := buildHookInboxTitle(agentName, kind, req.Event, req.Tool, req.Message, req.FilePath)
+		saved := m.PostInbox(inbox.Message{
+			WorkspaceID: wsID,
+			Workspace:   wsTitle,
+			PaneID:      paneID,
+			From:        agentName,
+			To:          "*",
+			Kind:        kind,
+			Event:       req.Event,
+			Title:       title,
+			Body:        strings.TrimSpace(req.Message),
+			FilePath:    req.FilePath,
+		})
+		resp.InboxID = saved.ID
+	}
+
+	// On turn-start hooks (UserPromptSubmit / BeforeAgent), deliver only unread
+	// messages explicitly addressed to this harness (to == @<agent>) so other
+	// harnesses can hand off tasks without spamming unrelated turns.
+	if cls.InjectContext && m.inbox != nil && agentName != "" && agentName != "external" {
+		directUnread := m.inbox.List(inbox.Filter{
+			WorkspaceID: wsID,
+			DirectTo:    agentName,
+			UnreadFor:   agentName,
+			Limit:       5,
+		})
+		if len(directUnread) > 0 {
+			resp.AdditionalContext = inbox.FormatDirectContext(agentName, directUnread)
+			ids := make([]uint64, len(directUnread))
+			for i, msg := range directUnread {
+				ids[i] = msg.ID
+			}
+			_, _ = m.inbox.Ack(agentName, 0, ids)
+		}
+	}
+
 	// Optionally evaluate dodo's configured hooks for this agent (with recursion guard).
 	if cls.DodoEvent != "" && os.Getenv("DODO_HOOK_ACTIVE") != "1" {
 		if hooks := hooksForExternalAgent(cfg, agentName); len(hooks) > 0 {
@@ -374,5 +427,49 @@ func normalizeExternalHookTool(tool string) string {
 		return "Grep"
 	default:
 		return strings.TrimSpace(tool)
+	}
+}
+
+func buildHookInboxTitle(agent, kind, event, tool, message, filePath string) string {
+	msg := strings.TrimSpace(message)
+	if nl := strings.IndexByte(msg, '\n'); nl >= 0 {
+		msg = strings.TrimSpace(msg[:nl])
+	}
+	if len(msg) > 96 {
+		msg = strings.ToValidUTF8(msg[:96], "") + "…"
+	}
+	switch kind {
+	case "permission":
+		if msg != "" {
+			return "Permission: " + msg
+		}
+		if tool != "" {
+			return "Permission requested for " + tool
+		}
+		return "Waiting for approval"
+	case "done":
+		if msg != "" {
+			return "Done: " + msg
+		}
+		return "Turn completed"
+	case "error":
+		if msg != "" {
+			return "Error: " + msg
+		}
+		if tool != "" {
+			return tool + " failed"
+		}
+		return "Hook reported an error"
+	default:
+		if msg != "" {
+			return msg
+		}
+		if filePath != "" {
+			return event + ": " + filepath.Base(filePath)
+		}
+		if tool != "" {
+			return event + " (" + tool + ")"
+		}
+		return event
 	}
 }

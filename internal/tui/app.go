@@ -135,9 +135,10 @@ type App struct {
 	clicks         []clickTarget
 
 	// Transient toast notification & animation
-	toast      string
-	toastUntil time.Time
-	animFrame  int
+	toast             string
+	toastUntil        time.Time
+	animFrame         int
+	lastInboxNoticeID uint64
 
 	// Event loop channels
 	notifyCh  chan struct{}
@@ -186,6 +187,11 @@ func New(opts AppOptions) *App {
 	if len(cfg.LoadWarnings) > 0 {
 		a.toast = "Config warning: " + cfg.LoadWarnings[0]
 		a.toastUntil = time.Now().Add(6 * time.Second)
+	}
+	if opts.Manager != nil {
+		if latestID, _ := opts.Manager.LatestInboxNotice(); latestID > 0 {
+			a.lastInboxNoticeID = latestID
+		}
 	}
 	return a
 }
@@ -736,6 +742,7 @@ func (a *App) Draw() {
 	if a.screen == nil {
 		return
 	}
+	a.syncInboxNotice()
 	a.reconcileFocus()
 	w, h := a.screen.Size()
 	a.clicks = a.clicks[:0]

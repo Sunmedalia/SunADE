@@ -29,6 +29,7 @@ var builtinSlashCmds = []slashCmd{
 	{"/thinking", "Set thinking display (stream_collapse / expanded / collapsed / hidden)"},
 	{"/config", "Open Settings pane (Esc steps back one level)"},
 	{"/hooks", "Detect installed harnesses & install/uninstall Agent hooks"},
+	{"/inbox", "Open shared Agent Inbox (or /inbox [@agent] <msg> to send)"},
 	{"/agent", "Switch agent (dodo / Claude Code / Codex / Gemini)"},
 	{"/model", "Select LLM provider & model"},
 	{"/apikey", "Configure LLM provider API key (0600 secrets)"},
@@ -1226,6 +1227,13 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 			return
 		case "/hooks", "/hook":
 			a.openHooksConfigPane()
+			return
+		case "/inbox":
+			if strings.TrimSpace(arg) != "" {
+				a.postHumanInboxText(arg)
+			} else {
+				a.openInboxModal()
+			}
 			return
 		case "/sessions", "/resume":
 			if arg != "" {

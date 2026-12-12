@@ -62,6 +62,7 @@ func (a *AgentController) initNativeRunnerWithSession(sessionID string) (nativeR
 	overrideModel := a.model
 	factory := a.providerFactory
 	muxEnv := append([]string(nil), a.muxEnv...)
+	inboxHandler := a.inboxHandler
 	a.mu.RUnlock()
 
 	na := cfg.NativeAgent
@@ -129,6 +130,7 @@ func (a *AgentController) initNativeRunnerWithSession(sessionID string) (nativeR
 		SubagentProvider:    subProv,
 		SubagentModel:       subModel,
 		Host:                bridge,
+		InboxHandler:        inboxHandler,
 		OnEvent:             a.handleHarnessEvent,
 	})
 	if err != nil {

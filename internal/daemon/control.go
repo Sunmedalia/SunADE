@@ -8,6 +8,8 @@ import (
 	"io"
 	"net"
 	"time"
+
+	"dodo/internal/inbox"
 )
 
 const (
@@ -44,6 +46,7 @@ const (
 	ActionMuxApplyLayout     = "mux.apply_layout"
 	ActionMuxBatch           = "mux.batch"
 	ActionMuxHook            = "mux.hook"
+	ActionMuxInbox           = "mux.inbox"
 )
 
 // ControlError is returned by Control handlers and clients to carry a machine
@@ -587,28 +590,64 @@ type MuxOKResponse struct {
 // MuxHookRequest carries an external CLI agent lifecycle event (e.g. Claude Code,
 // Codex, Gemini CLI, OpenCode) forwarded via `dodo hook` / `dodo mux hook`.
 type MuxHookRequest struct {
-	Target    string         `json:"target,omitempty"`
-	Agent     string         `json:"agent,omitempty"`
-	Event     string         `json:"event"`
-	Tool      string         `json:"tool,omitempty"`
-	Message   string         `json:"message,omitempty"`
-	FilePath  string         `json:"filePath,omitempty"`
-	SessionID string         `json:"sessionId,omitempty"`
-	CWD       string         `json:"cwd,omitempty"`
-	Payload   map[string]any `json:"payload,omitempty"`
+	Target       string         `json:"target,omitempty"`
+	Agent        string         `json:"agent,omitempty"`
+	Event        string         `json:"event"`
+	Tool         string         `json:"tool,omitempty"`
+	Message      string         `json:"message,omitempty"`
+	FilePath     string         `json:"filePath,omitempty"`
+	SessionID    string         `json:"sessionId,omitempty"`
+	CWD          string         `json:"cwd,omitempty"`
+	DeliverInbox *bool          `json:"deliverInbox,omitempty"`
+	Payload      map[string]any `json:"payload,omitempty"`
 }
 
 // MuxHookResponse acknowledges an external agent hook event and optionally
-// returns a policy decision when configured dodo hooks evaluated the event.
+// returns a policy decision when configured dodo hooks evaluated the event,
+// plus optional targeted unread inbox context for the calling harness.
 type MuxHookResponse struct {
-	OK          bool   `json:"ok"`
-	WorkspaceID int    `json:"workspaceId,omitempty"`
-	PaneID      int    `json:"paneId,omitempty"`
-	Agent       string `json:"agent,omitempty"`
-	State       string `json:"state,omitempty"`
-	Decision    string `json:"decision,omitempty"` // "allow" | "deny" | "ask"
-	Reason      string `json:"reason,omitempty"`
-	Feedback    string `json:"feedback,omitempty"`
+	OK                bool   `json:"ok"`
+	WorkspaceID       int    `json:"workspaceId,omitempty"`
+	PaneID            int    `json:"paneId,omitempty"`
+	Agent             string `json:"agent,omitempty"`
+	State             string `json:"state,omitempty"`
+	Decision          string `json:"decision,omitempty"` // "allow" | "deny" | "ask"
+	Reason            string `json:"reason,omitempty"`
+	Feedback          string `json:"feedback,omitempty"`
+	InboxID           uint64 `json:"inboxId,omitempty"`
+	AdditionalContext string `json:"additionalContext,omitempty"`
+}
+
+// MuxInboxRequest operates on Dodo's shared multi-harness inbox.
+type MuxInboxRequest struct {
+	Action        string   `json:"action"` // "list" | "send" | "ack" | "clear" | "path"
+	Target        string   `json:"target,omitempty"`
+	WorkspaceID   int      `json:"workspaceId,omitempty"`
+	AllWorkspaces bool     `json:"allWorkspaces,omitempty"`
+	From          string   `json:"from,omitempty"`
+	To            string   `json:"to,omitempty"`
+	DirectOnly    bool     `json:"directOnly,omitempty"`
+	Kind          string   `json:"kind,omitempty"`
+	Event         string   `json:"event,omitempty"`
+	Title         string   `json:"title,omitempty"`
+	Body          string   `json:"body,omitempty"`
+	FilePath      string   `json:"filePath,omitempty"`
+	Reader        string   `json:"reader,omitempty"`
+	UnreadOnly    bool     `json:"unreadOnly,omitempty"`
+	SinceID       uint64   `json:"sinceId,omitempty"`
+	UpToID        uint64   `json:"upToId,omitempty"`
+	IDs           []uint64 `json:"ids,omitempty"`
+	Limit         int      `json:"limit,omitempty"`
+}
+
+// MuxInboxResponse returns inbox items, mutation counts, or the backing JSONL path.
+type MuxInboxResponse struct {
+	OK       bool            `json:"ok"`
+	Path     string          `json:"path,omitempty"`
+	Message  *inbox.Message  `json:"message,omitempty"`
+	Messages []inbox.Message `json:"messages,omitempty"`
+	Unread   int             `json:"unread,omitempty"`
+	Affected int             `json:"affected,omitempty"`
 }
 
 // Control sends a single ModeControl RPC to a running Dodo daemon socket and

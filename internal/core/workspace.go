@@ -9,9 +9,11 @@ import (
 	"strings"
 	"sync"
 
+	"dodo/internal/agent/tools"
 	"dodo/internal/config"
 	"dodo/internal/daemon"
 	gitservice "dodo/internal/git"
+	"dodo/internal/inbox"
 	"dodo/internal/terminal"
 	"dodo/internal/workspace"
 )
@@ -202,6 +204,7 @@ type GlobalStats struct {
 	Terminals          int
 	PendingPermissions int
 	PendingReviews     int
+	UnreadInbox        int
 }
 
 // ManagerOptions configures a WorkspaceManager.
@@ -211,6 +214,7 @@ type ManagerOptions struct {
 	Backend     workspace.Backend
 	DaemonID    string
 	DaemonSock  string
+	InboxPath   string // optional override for shared inbox JSONL persistence
 	OnChange    func()
 	SkipTermPTY bool // for lightweight unit tests that don't spawn a shell
 }
@@ -234,6 +238,7 @@ type WorkspaceManager struct {
 	nextWSID   int
 	nextPaneID int
 	events     *muxEventBus
+	inbox      *inbox.Store
 }
 
 func NewWorkspaceManager(opts ManagerOptions) *WorkspaceManager {
@@ -253,6 +258,18 @@ func NewWorkspaceManager(opts ManagerOptions) *WorkspaceManager {
 	if cfg.Shell == "" {
 		cfg = config.Default()
 	}
+	inboxPath := strings.TrimSpace(opts.InboxPath)
+	if inboxPath == "" && !opts.SkipTermPTY {
+		cfgDir := ""
+		if cfg.FilePath != "" {
+			cfgDir = filepath.Dir(cfg.FilePath)
+		}
+		inboxPath = inbox.DefaultPath(cfgDir, root)
+	}
+	inboxStore, err := inbox.Open(inboxPath, inbox.DefaultMaxMessages)
+	if err != nil {
+		inboxStore, _ = inbox.Open("", inbox.DefaultMaxMessages)
+	}
 	m := &WorkspaceManager{
 		root:        root,
 		cfg:         cfg,
@@ -264,6 +281,7 @@ func NewWorkspaceManager(opts ManagerOptions) *WorkspaceManager {
 		nextWSID:    1,
 		nextPaneID:  1,
 		events:      newMuxEventBus(),
+		inbox:       inboxStore,
 	}
 	// Initialize workspace #1 on main repo root with a primary Agent pane.
 	branch := ""
@@ -347,6 +365,9 @@ func (m *WorkspaceManager) paneMuxEnvLocked(wsID, paneID int) []string {
 	if m.daemonSock != "" {
 		env = append(env, "DODO_DAEMON_SOCK="+m.daemonSock)
 	}
+	if m.inbox != nil && m.inbox.Path() != "" {
+		env = append(env, "DODO_INBOX_FILE="+m.inbox.Path())
+	}
 	return env
 }
 
@@ -369,6 +390,13 @@ func (m *WorkspaceManager) newPaneWithOptsLocked(ws *Workspace, tab *WorkspaceTa
 		wsID := ws.ID
 		tabID := tab.ID
 		paneID := id
+		p.Agent.SetInboxHandler(func(ctx context.Context, req tools.InboxRequest) (string, error) {
+			agName := config.NativeAgentID
+			if snap := p.Agent.summary(); snap.AgentID != "" {
+				agName = snap.AgentID
+			}
+			return m.handleAgentInboxTool(ctx, wsID, paneID, agName, req)
+		})
 		p.Agent.SetMuxHooks(m.paneMuxEnvLocked(wsID, paneID), func(evType, detail string) {
 			m.publishEvent(daemon.MuxEvent{
 				Type:        evType,
@@ -377,6 +405,46 @@ func (m *WorkspaceManager) newPaneWithOptsLocked(ws *Workspace, tab *WorkspaceTa
 				PaneID:      paneID,
 				Detail:      detail,
 			})
+			switch evType {
+			case "agent.permission":
+				agID := config.NativeAgentID
+				if snap := p.Agent.summary(); snap.AgentID != "" {
+					agID = snap.AgentID
+				}
+				title := "Permission requested"
+				if strings.TrimSpace(detail) != "" {
+					title = "Permission: " + strings.TrimSpace(detail)
+				}
+				m.PostInbox(inbox.Message{
+					WorkspaceID: wsID,
+					PaneID:      paneID,
+					From:        agID,
+					To:          "*",
+					Kind:        "permission",
+					Event:       "PermissionRequest",
+					Title:       title,
+					Body:        strings.TrimSpace(detail),
+				})
+			case "agent.error":
+				agID := config.NativeAgentID
+				if snap := p.Agent.summary(); snap.AgentID != "" {
+					agID = snap.AgentID
+				}
+				title := "Agent error"
+				if strings.TrimSpace(detail) != "" {
+					title = "Error: " + strings.TrimSpace(detail)
+				}
+				m.PostInbox(inbox.Message{
+					WorkspaceID: wsID,
+					PaneID:      paneID,
+					From:        agID,
+					To:          "*",
+					Kind:        "error",
+					Event:       "Error",
+					Title:       title,
+					Body:        strings.TrimSpace(detail),
+				})
+			}
 		})
 	case PaneTerminal:
 		m.spawnTerminalTabWithOptsLocked(ws, p, termOpts)
@@ -809,6 +877,9 @@ func (m *WorkspaceManager) GlobalStats() GlobalStats {
 				g.Terminals += len(p.Terms)
 			}
 		}
+	}
+	if m.inbox != nil {
+		g.UnreadInbox = m.inbox.UnreadCount("human", 0)
 	}
 	return g
 }

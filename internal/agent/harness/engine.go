@@ -132,6 +132,7 @@ type Options struct {
 	SubagentModel       string
 	Host                agent.HostEnv
 	Registry            *tools.Registry
+	InboxHandler        func(ctx context.Context, req tools.InboxRequest) (string, error)
 	OnEvent             func(Event)
 }
 
@@ -181,6 +182,7 @@ type Session struct {
 	hooks               *HookRunner
 	mcpMgr              *tools.MCPManager
 	skillsCatalog       *skills.Catalog
+	inboxHandler        func(ctx context.Context, req tools.InboxRequest) (string, error)
 	onEvent             func(Event)
 
 	symbols            map[string]symbolFile
@@ -290,6 +292,7 @@ func NewSession(opts Options) (*Session, error) {
 		store:               store,
 		checkpoints:         cpStore,
 		hooks:               NewHookRunner(opts.Host.WorkspaceRoot(), opts.Host.ReadOnly(), opts.Host.IsRemote(), opts.Config.Hooks),
+		inboxHandler:        opts.InboxHandler,
 		onEvent:             opts.OnEvent,
 	}
 	s.mcpMgr = tools.NewMCPManager(reg, agent.ProviderSecretEnvNames(opts.Config), func(statuses []tools.MCPServerStatus) {

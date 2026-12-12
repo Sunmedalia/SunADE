@@ -521,6 +521,8 @@ func (a *App) openCommandPalette() {
 		}},
 		{Label: "Native Agent Settings…", Detail: "Open Settings pane (model, mode, effort, endpoints, safety & budgets)", Badge: "/config", Action: a.openConfigPane},
 		{Label: "Manage Agent Hooks (Harnesses)…", Detail: "Detect installed harnesses (Claude/Gemini/Codex/Cursor) & install/uninstall hooks", Badge: "Hooks", Action: a.openHooksConfigPane},
+		{Label: "Open Agent Inbox…", Detail: "View shared hook alerts & cross-harness messages", Badge: "Alt+I", Action: a.openInboxModal},
+		{Label: "Send Message to Agent Inbox…", Detail: "Post a broadcast or direct @agent message to all harnesses", Badge: "/inbox", Action: a.openSendInboxModal},
 		{Label: "Switch Agent", Detail: "Choose built-in dodo or an external ACP Agent (Claude/Codex/Gemini)", Action: func() {
 			a.openAgentPickerModal()
 		}},

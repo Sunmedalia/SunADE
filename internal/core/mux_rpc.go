@@ -348,6 +348,17 @@ func (m *WorkspaceManager) HandleControlRPC(ctx context.Context, action string, 
 		}
 		return marshalControl(res)
 
+	case daemon.ActionMuxInbox:
+		var req daemon.MuxInboxRequest
+		if err := decodeOptionalJSON(payload, &req); err != nil {
+			return nil, invalidControl(err.Error())
+		}
+		res, err := m.muxInbox(req)
+		if err != nil {
+			return nil, err
+		}
+		return marshalControl(res)
+
 	case daemon.ActionMuxDumpLayout:
 		var req daemon.MuxTargetRequest
 		if err := decodeOptionalJSON(payload, &req); err != nil {

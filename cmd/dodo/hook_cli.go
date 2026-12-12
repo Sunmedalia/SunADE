@@ -113,6 +113,8 @@ func hookCmdEmit(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	cfgPath := fs.String("config", g.ConfigPath, "dodo config path")
 	jsonOut := fs.Bool("json", g.JSON, "json output")
 	strict := fs.Bool("strict", false, "fail if no dodo daemon is running")
+	forceInbox := fs.Bool("inbox", false, "always deliver this hook event to the shared inbox")
+	noInbox := fs.Bool("no-inbox", false, "suppress delivering this hook event to the shared inbox")
 
 	pos, err := parseInterspersedFlags(fs, args)
 	if err != nil {
@@ -128,6 +130,13 @@ func hookCmdEmit(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 		FilePath:  strings.TrimSpace(*filePath),
 		SessionID: strings.TrimSpace(*sessionID),
 		CWD:       strings.TrimSpace(*cwd),
+	}
+	if *forceInbox {
+		v := true
+		req.DeliverInbox = &v
+	} else if *noInbox {
+		v := false
+		req.DeliverInbox = &v
 	}
 
 	var rawPayload []byte
@@ -226,6 +235,29 @@ func hookCmdEmit(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 					"hookEventName":            "PreToolUse",
 					"permissionDecision":       "ask",
 					"permissionDecisionReason": resp.Reason,
+				},
+			}
+			_ = json.NewEncoder(env.Stdout).Encode(out)
+			return 0, nil
+		}
+	}
+
+	if strings.TrimSpace(resp.AdditionalContext) != "" && !*jsonOut {
+		switch strings.ToLower(strings.TrimSpace(req.Agent)) {
+		case "claude":
+			out := map[string]any{
+				"hookSpecificOutput": map[string]any{
+					"hookEventName":     "UserPromptSubmit",
+					"additionalContext": resp.AdditionalContext,
+				},
+			}
+			_ = json.NewEncoder(env.Stdout).Encode(out)
+			return 0, nil
+		case "gemini":
+			out := map[string]any{
+				"hookSpecificOutput": map[string]any{
+					"hookEventName":     "BeforeAgent",
+					"additionalContext": resp.AdditionalContext,
 				},
 			}
 			_ = json.NewEncoder(env.Stdout).Encode(out)

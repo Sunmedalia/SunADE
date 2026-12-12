@@ -61,6 +61,13 @@ func (a *App) drawTopBar() {
 		}
 		pill(fmt.Sprintf(" %s %d perm ", mark, stats.PendingPermissions), a.styles.WarningPill, a.jumpToPermission)
 	}
+	if stats.UnreadInbox > 0 {
+		mark := "✉"
+		if a.ascii {
+			mark = "M"
+		}
+		pill(fmt.Sprintf(" %s %d ", mark, stats.UnreadInbox), a.styles.Chrome.Foreground(a.palette.Accent).Bold(true), a.openInboxModal)
+	}
 	if stats.PendingReviews > 0 {
 		mark := "Δ"
 		if a.ascii {

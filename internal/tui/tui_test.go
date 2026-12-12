@@ -9,6 +9,7 @@ import (
 
 	"dodo/internal/config"
 	"dodo/internal/core"
+	"dodo/internal/inbox"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
 )
@@ -993,5 +994,78 @@ func TestExternalAgentHookBadgeAndJumpToPermission(t *testing.T) {
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "p", tcell.ModAlt))
 	if app.focus != FocusTerminal {
 		t.Fatalf("expected Alt+P to jump focus to FocusTerminal for external agent permission, got %v", app.focus)
+	}
+}
+
+func TestInboxToastTopBadgeModalAndJumpToPane(t *testing.T) {
+	app, scr, _, _ := newTestApp(t, 140, 40)
+	tp := app.mgr.FocusKind(core.PaneTerminal)
+	if tp == nil {
+		t.Fatal("expected terminal pane")
+	}
+	// Focus back on Agent pane so we can verify jumping back to Terminal pane from Inbox.
+	app.mgr.FocusKind(core.PaneAgent)
+	app.SyncFocusWithActivePane()
+	app.Draw()
+
+	// 1. Deliver an external hook message into the shared inbox -> triggers toast + top-bar ✉ 1 badge.
+	ws := app.mgr.ActiveWorkspace()
+	app.mgr.PostInbox(inbox.Message{
+		WorkspaceID: ws.ID,
+		PaneID:      tp.ID,
+		From:        "claude",
+		To:          "*",
+		Kind:        "done",
+		Event:       "Stop",
+		Title:       "Done: Auth tests passed",
+	})
+	app.Draw()
+	txt := screenText(scr)
+	if !strings.Contains(app.toast, "[claude]") || !strings.Contains(app.toast, "Auth tests passed") {
+		t.Fatalf("expected automatic hook toast in bottom bar, got %q", app.toast)
+	}
+	topRow := strings.Split(txt, "\n")[0]
+	if !strings.Contains(topRow, "✉ 1") {
+		t.Fatalf("expected unread inbox badge ✉ 1 in top bar: %s", topRow)
+	}
+
+	// 2. Press Alt+I -> opens Agent Inbox modal with the unread message.
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "i", tcell.ModAlt))
+	app.Draw()
+	if app.modal == nil || !strings.Contains(app.modal.Title, "Agent Inbox (1 unread)") {
+		t.Fatalf("expected Agent Inbox modal with 1 unread, got %+v", app.modal)
+	}
+
+	// Activate the message item -> marks read (badge gone) and jumps focus to source Terminal pane.
+	msgIdx := -1
+	for i, it := range app.modal.Visible {
+		if strings.Contains(it.Label, "Auth tests passed") {
+			msgIdx = i
+			break
+		}
+	}
+	if msgIdx < 0 {
+		t.Fatalf("missing inbox message item in modal: %+v", app.modal.Visible)
+	}
+	app.activateModalItem(msgIdx)
+	app.Draw()
+	if app.focus != FocusTerminal || ws.ActivePaneID != tp.ID {
+		t.Fatalf("expected activating inbox item to focus source terminal pane %d, got focus=%v active=%d", tp.ID, app.focus, ws.ActivePaneID)
+	}
+	if app.mgr.UnreadInboxCount("human", 0) != 0 {
+		t.Fatalf("expected unread count 0 after opening message, got %d", app.mgr.UnreadInboxCount("human", 0))
+	}
+
+	// 3. Slash command `/inbox @codex please review` posts a direct message from human to codex.
+	app.mgr.FocusKind(core.PaneAgent)
+	app.SyncFocusWithActivePane()
+	ap := ws.ActivePane()
+	av := app.agentView(ap.ID)
+	av.input = []rune("/inbox @codex please review")
+	av.cursor = len(av.input)
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	direct := app.mgr.ListInbox(inbox.Filter{DirectTo: "codex"})
+	if len(direct) != 1 || direct[0].From != "human" || direct[0].Body != "please review" {
+		t.Fatalf("expected direct message to codex via /inbox slash command, got %+v", direct)
 	}
 }
