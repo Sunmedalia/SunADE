@@ -77,7 +77,7 @@ func TestAppUpdaterSettingsEntryAndTwoPaneModal(t *testing.T) {
 			switch r.URL.String() {
 			case updater.DefaultRepoURL + "/releases/latest/download/SHA256SUMS":
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(sums)), Header: make(http.Header), Request: r}, nil
-			case "https://raw.githubusercontent.com/Sunmedalia/Dodo/v0.5.6/docs/releases/v0.5.6.md":
+			case "https://raw.githubusercontent.com/Sunmedalia/dodo/v0.5.6/docs/releases/v0.5.6.md":
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(notes)), Header: make(http.Header), Request: r}, nil
 			default:
 				return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header), Request: r}, nil

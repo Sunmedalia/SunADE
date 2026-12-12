@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	releaseBaseURL = "https://github.com/Sunmedalia/Dodo/releases/download"
+	releaseBaseURL = "https://github.com/Sunmedalia/dodo/releases/download"
 	ghProxyPrefix  = "https://gh-proxy.com/"
 )
 

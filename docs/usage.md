@@ -454,7 +454,7 @@ Use the same `--config` path to manage daemons started with a custom config.
 
 ## Online updates (GitHub Releases)
 
-Dodo can check and apply updates directly from GitHub Releases (`Sunmedalia/Dodo`) using the same security model as the Plugin Store:
+Dodo can check and apply updates directly from GitHub Releases (`Sunmedalia/dodo`) using the same security model as the Plugin Store:
 
 - **TUI**: open **⚙ Settings → Check for Updates…** or `F1 → Dodo: Check for Updates…`. The two-pane dialog shows your current version, latest release, platform asset, active network route, SHA-256 digest, and release notes. Press `Ctrl+D` to update, `Ctrl+G` to toggle `gh-proxy.com` (persisted as `updateUseGHProxy`, which inherits `pluginUseGHProxy` when unset), and `Ctrl+R` to refresh.
 - **CLI**:
@@ -471,7 +471,7 @@ dodo --update --force                # reinstall matching release (e.g. switch a
 - **Release key rotation & manual recovery**: Rotating from key `K1` to `K2` preserves automatic single-hop upgrades even for offline clients that skip a transition release:
   1. *Transition release*: add `K2` to `additionalPublicKeysHex` in `scripts/release_signing.json` while keeping `publicKeyHex` and `DODO_RELEASE_SIGNING_KEY` on `K1`.
   2. *Dual-signed rotation window*: switch `publicKeyHex` and `DODO_RELEASE_SIGNING_KEY` to `K2`, keep `K1` in `coSignPublicKeyHex`, and store `K1` in `DODO_RELEASE_COSIGN_KEY`. The `publish` job writes both signatures into `SHA256SUMS.sig` and verifies both independently, so clients still pinning only `K1` (having skipped the transition release) can verify and upgrade directly to `latest`.
-  3. *Key retirement or emergency revocation*: once `K1` is retired (or immediately upon compromise), clear `coSignPublicKeyHex` and remove `DODO_RELEASE_COSIGN_KEY`. Any older client that remained offline past `K1`'s retirement—or across an emergency revocation—will refuse the `K2`-only signature; upgrade it manually by downloading the matching `dodo_<ver>_<os>_<arch>.tar.gz` and `SHA256SUMS` directly from `https://github.com/Sunmedalia/Dodo/releases/latest`, verifying `sha256sum --check SHA256SUMS` (or `shasum -a 256 -c SHA256SUMS`), and replacing the installed `dodo` binary.
+  3. *Key retirement or emergency revocation*: once `K1` is retired (or immediately upon compromise), clear `coSignPublicKeyHex` and remove `DODO_RELEASE_COSIGN_KEY`. Any older client that remained offline past `K1`'s retirement—or across an emergency revocation—will refuse the `K2`-only signature; upgrade it manually by downloading the matching `dodo_<ver>_<os>_<arch>.tar.gz` and `SHA256SUMS` directly from `https://github.com/Sunmedalia/dodo/releases/latest`, verifying `sha256sum --check SHA256SUMS` (or `shasum -a 256 -c SHA256SUMS`), and replacing the installed `dodo` binary.
 - **Daemon restart guidance**: replacing the binary on disk is atomic and safe while daemons are running. After updating, TUI and CLI (`--stop-daemons`) filter candidates to older versions only and refuse to stop any daemon with an attached client, running terminal(s), or unsaved edits (verified atomically on the daemon event loop before committing shutdown).
 
 ## Remote-SSH workspaces
