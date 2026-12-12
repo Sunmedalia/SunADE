@@ -131,11 +131,16 @@ func extractMuxGlobals(args []string) (muxGlobalOpts, []string, error) {
 }
 
 func bindCommonMuxFlags(fs *flag.FlagSet, g *muxGlobalOpts) {
-	fs.StringVar(&g.ConfigPath, "config", g.ConfigPath, "configuration file")
-	fs.StringVar(&g.DaemonID, "daemon", g.DaemonID, "target daemon ID")
-	fs.StringVar(&g.SocketPath, "socket", g.SocketPath, "target daemon socket path")
-	fs.StringVar(&g.Dir, "dir", g.Dir, "target project directory")
-	fs.BoolVar(&g.JSON, "json", g.JSON, "emit structured JSON output")
+	bindOnce := func(name string, fn func()) {
+		if fs.Lookup(name) == nil {
+			fn()
+		}
+	}
+	bindOnce("config", func() { fs.StringVar(&g.ConfigPath, "config", g.ConfigPath, "configuration file") })
+	bindOnce("daemon", func() { fs.StringVar(&g.DaemonID, "daemon", g.DaemonID, "target daemon ID") })
+	bindOnce("socket", func() { fs.StringVar(&g.SocketPath, "socket", g.SocketPath, "target daemon socket path") })
+	bindOnce("dir", func() { fs.StringVar(&g.Dir, "dir", g.Dir, "target project directory") })
+	bindOnce("json", func() { fs.BoolVar(&g.JSON, "json", g.JSON, "emit structured JSON output") })
 }
 
 func bindTargetMuxFlag(fs *flag.FlagSet, g *muxGlobalOpts) {
@@ -1257,7 +1262,7 @@ func muxCmdResize(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	fs.BoolVar(&up, "U", false, "resize up")
 	fs.BoolVar(&down, "D", false, "resize down")
 	fs.BoolVar(&zoomToggle, "Z", false, "toggle pane zoom (tmux resize-pane -Z compatibility)")
-	fs.StringVar(&dir, "dir", "", "direction: left|right|up|down")
+	fs.StringVar(&dir, "direction", "", "direction: left|right|up|down")
 	fs.Float64Var(&step, "step", 0.05, "ratio step (default 0.05)")
 	posArgs, err := parseInterspersedFlags(fs, args)
 	if err != nil {

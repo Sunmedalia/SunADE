@@ -1632,8 +1632,8 @@ func invalidArgsOutput(toolName, reason string) tools.ToolOutput {
 	}
 }
 
-func (s *Session) recordBeforeWrite(c context.Context, absPath string) error {
-	return s.cps().RecordBeforeWrite(c, s.host, absPath)
+func (s *Session) recordBeforeWrite(absPath string, prev agent.DiskText) error {
+	return s.cps().RecordBeforeWrite(absPath, prev)
 }
 
 // runToolGated executes one tool call through the shared deterministic gate

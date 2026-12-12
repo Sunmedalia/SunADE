@@ -213,3 +213,44 @@ func TestSymlinkedRootShowsRelativePaths(t *testing.T) {
 		t.Fatalf("Grep = %q", out.Text)
 	}
 }
+
+func TestReadPageBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		text          string
+		offset, limit int
+		want          string
+	}{
+		{"\n\nend", 2, 1, "     2\t\n\n(showing lines 2-2 of 3; continue with offset=3)"},
+		{"a\n\n", 2, 1, "     2\t\n"},
+		{"a\n\n", 3, 1, "(offset 3 is past end of file; file has 2 lines)"},
+		{"a\nlast", 2, 1, "     2\tlast\n"},
+		{strings.Repeat("中", 700), 1, 1, "     1\t" + strings.Repeat("中", 666) + "…\n"},
+	} {
+		if got, _ := formatLines(tc.text, tc.offset, tc.limit); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+	line := strings.Repeat("x", maxLineChars) + "\n"
+	got, _ := formatLines(strings.Repeat(line, 40), 1, 40)
+	if !strings.HasSuffix(got, "(showing lines 1-32 of 40; continue with offset=33)") {
+		t.Errorf("bad byte limit: %q", got[len(got)-60:])
+	}
+}
+
+func TestWriteCheckpointUsesGuardedBaseline(t *testing.T) {
+	root, ec := newFSEnv(t, map[string]string{"a": "old\r\n"})
+	run(t, ReadTool{}, ec, map[string]any{"file_path": "a"})
+	ec.RecordBeforeWrite = func(path string, prev agent.DiskText) error {
+		if path != filepath.Join(root, "a") || !prev.Exists || prev.Text != "old\n" {
+			t.Fatalf("unexpected baseline %q %+v", path, prev)
+		}
+		return os.WriteFile(path, []byte("external"), 0644)
+	}
+	out := run(t, WriteTool{}, ec, map[string]any{"file_path": "a", "content": "new"})
+	if !out.IsError || !strings.Contains(out.Title, "conflict") {
+		t.Fatalf("expected write conflict, got %+v", out)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "a")); string(got) != "external" {
+		t.Fatalf("external change lost: %q", got)
+	}
+}

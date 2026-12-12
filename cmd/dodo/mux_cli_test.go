@@ -131,3 +131,40 @@ func TestEffectivePaneTargetEnvFallback(t *testing.T) {
 		t.Fatalf("different daemon should not inherit DODO_PANE_ID, got %q", got)
 	}
 }
+
+func TestMuxSubcommandsDoNotPanicOnFlagRegistration(t *testing.T) {
+	cmds := []struct {
+		name string
+		fn   func(muxGlobalOpts, []string, muxCLIEnv) (int, error)
+	}{
+		{"start", muxCmdStart},
+		{"attach", muxCmdAttach},
+		{"ls", func(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
+			return muxCmdList(g, args, env, "all")
+		}},
+		{"capture", muxCmdCapture},
+		{"send", muxCmdSend},
+		{"wait", muxCmdWait},
+		{"exec", muxCmdExec},
+		{"split", muxCmdSplit},
+		{"new-workspace", muxCmdNewWorkspace},
+		{"focus", muxCmdFocus},
+		{"zoom", muxCmdZoom},
+		{"resize", muxCmdResize},
+		{"layout", muxCmdLayout},
+		{"kill-pane", muxCmdKillPane},
+		{"kill-workspace", muxCmdKillWorkspace},
+	}
+	for _, c := range cmds {
+		t.Run(c.name, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			env := muxCLIEnv{Stdout: &out, Stderr: &errb}
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("mux %s panicked during flag registration: %v", c.name, r)
+				}
+			}()
+			_, _ = c.fn(muxGlobalOpts{}, []string{"-h"}, env)
+		})
+	}
+}

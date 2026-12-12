@@ -1,23 +1,12 @@
 package config
 
 import (
-	"dodo/internal/toolmgr"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 )
-
-func SaveIcons(path, files, activity string) error {
-	if !ValidFileIconMode(files) {
-		return fmt.Errorf("fileIcons must be auto, nerd, expressive, or classic")
-	}
-	if !ValidActivityIconMode(activity) {
-		return fmt.Errorf("activityIcons must be auto, nerd, unicode, or ascii")
-	}
-	return saveSettings(path, map[string]any{"fileIcons": files, "activityIcons": activity})
-}
 
 // Merge only the requested fields, preserving unknown keys, permissions and
 // config symlinks. Atomic replacement also protects the first settings save.
@@ -88,26 +77,11 @@ func saveSettingsMode(path string, changes map[string]any, private bool) error {
 	return os.Rename(f.Name(), path)
 }
 
-func SaveUpdateProxy(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"updateUseGHProxy": enabled})
-}
-
-func SaveWordWrap(path, mode string) error {
-	if mode != "on" && mode != "off" {
-		return fmt.Errorf("wordWrap must be on or off")
+func SaveActivityIcons(path, mode string) error {
+	if !ValidActivityIconMode(mode) {
+		return fmt.Errorf("activityIcons must be auto, nerd, unicode, or ascii")
 	}
-	return saveSettings(path, map[string]any{"wordWrap": mode})
-}
-
-func SaveTabSize(path string, size int) error {
-	if size < 1 || size > 16 {
-		return fmt.Errorf("tabSize must be between 1 and 16")
-	}
-	return saveSettings(path, map[string]any{"tabSize": size})
-}
-
-func SaveInsertSpaces(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"insertSpaces": enabled})
+	return saveSettings(path, map[string]any{"activityIcons": mode})
 }
 
 func SaveTerminalScrollback(path string, lines int) error {
@@ -117,108 +91,8 @@ func SaveTerminalScrollback(path string, lines int) error {
 	return saveSettings(path, map[string]any{"terminalScrollback": lines})
 }
 
-func SaveAutoPairs(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"autoPairs": enabled})
-}
-
-func SaveRestoreSession(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"restoreSession": enabled})
-}
-
-func SaveCompletionAutoTrigger(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"completionAutoTrigger": enabled})
-}
-
-func SaveCompletionLocalFallback(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"completionLocalFallback": enabled})
-}
-
-func SaveInlayHints(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"inlayHints": enabled})
-}
-
-func SaveOverviewRuler(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"overviewRuler": enabled})
-}
-
-func SaveStickyScroll(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"stickyScroll": enabled})
-}
-
-func SaveStickyScrollMaxLines(path string, lines int) error {
-	if lines < 1 || lines > 8 {
-		return fmt.Errorf("stickyScrollMaxLines must be between 1 and 8")
-	}
-	return saveSettings(path, map[string]any{"stickyScrollMaxLines": lines})
-}
-
-func SaveMarkdownPreviewSyncScroll(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"markdownPreviewSyncScroll": enabled})
-}
-
-// SaveMouseCapture records whether Dodo captures the mouse. Turning it off
-// lets the host terminal (for example a browser terminal without OSC 52) do
-// its own text selection and copy.
 func SaveMouseCapture(path string, enabled bool) error {
 	return saveSettings(path, map[string]any{"mouseCapture": enabled})
-}
-
-// SaveCopyModeNativeSheet records when Content Copy Mode (Alt+M) automatically
-// opens the full-screen borderless Native Copy Sheet ("off", "unconfirmed", or "always").
-func SaveCopyModeNativeSheet(path, mode string) error {
-	mode = strings.ToLower(strings.TrimSpace(mode))
-	if !ValidCopyModeNativeSheet(mode) {
-		return fmt.Errorf("copyModeNativeSheet must be off, unconfirmed, or always")
-	}
-	return saveSettings(path, map[string]any{"copyModeNativeSheet": mode})
-}
-
-// ParseMouseCapture reads only the mouseCapture setting from raw config.json
-// bytes, matching Load's case-insensitive key matching and null semantics while
-// rejecting non-object top-level JSON values.
-func ParseMouseCapture(data []byte) (bool, error) {
-	defaultVal := Default().MouseCapture
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return defaultVal, fmt.Errorf("config: %w", err)
-	}
-	if raw == nil {
-		return defaultVal, fmt.Errorf("config: expected JSON object")
-	}
-	partial := struct {
-		MouseCapture bool `json:"mouseCapture"`
-	}{
-		MouseCapture: defaultVal,
-	}
-	if err := json.Unmarshal(data, &partial); err != nil {
-		return defaultVal, fmt.Errorf("config: %w", err)
-	}
-	return partial.MouseCapture, nil
-}
-
-// LoadMouseCapture reads only the mouseCapture setting from path, falling back
-// to Default().MouseCapture when the file or field is absent. Invalid JSON or
-// non-boolean values return an error so callers can keep their current state
-// while the file is being edited.
-func LoadMouseCapture(path string) (bool, error) {
-	defaultVal := Default().MouseCapture
-	if path == "" {
-		return defaultVal, nil
-	}
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return defaultVal, nil
-	}
-	if err != nil {
-		return defaultVal, err
-	}
-	return ParseMouseCapture(data)
-}
-
-// SaveCompactUI records whether Dodo uses compact icon-only toolbar/panel
-// labels and abbreviated terminal session titles.
-func SaveCompactUI(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"compactUI": enabled})
 }
 
 func SaveTrustedFolders(path string, folders []string) error {
@@ -241,63 +115,4 @@ func SaveAgents(path string, agents map[string]AgentConfig) error {
 
 func SaveAgentReview(path string, review AgentReviewConfig) error {
 	return saveSettings(path, map[string]any{"agentReview": review})
-}
-
-// SaveADEConfig validates and atomically persists ADE configuration under
-// the top-level "ade" key, replacing the stored "ade" object (callers should
-// pass a complete ADEConfig, such as one loaded via Load).
-func SaveADEConfig(path string, cfg ADEConfig) error {
-	cleaned, err := validateADEConfigForSave(cfg)
-	if err != nil {
-		return err
-	}
-	return saveSettings(path, map[string]any{"ade": cleaned})
-}
-
-func SaveExtraPaths(path string, paths []string) error {
-	if paths == nil {
-		paths = []string{}
-	}
-	return saveSettings(path, map[string]any{"extraPaths": paths})
-}
-
-func SaveTools(path string, tools map[string]string) error {
-	if tools == nil {
-		tools = map[string]string{}
-	}
-	return saveSettings(path, map[string]any{"tools": tools})
-}
-
-func SaveToolRecipes(path string, recipes map[string]toolmgr.RecipeConfig) error {
-	if recipes == nil {
-		recipes = map[string]toolmgr.RecipeConfig{}
-	}
-	return saveSettings(path, map[string]any{"toolRecipes": recipes})
-}
-
-func SaveToolCatalogDisableBuiltin(path string, disabled bool) error {
-	return saveSettings(path, map[string]any{"toolCatalogDisableBuiltin": disabled})
-}
-
-func SaveToolsUseGHProxy(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"toolsUseGHProxy": enabled})
-}
-
-func SaveToolProbeShell(path, mode string) error {
-	if !ValidToolProbeShell(mode) {
-		return fmt.Errorf("toolProbeShell must be login, interactive, or off")
-	}
-	return saveSettings(path, map[string]any{"toolProbeShell": mode})
-}
-
-func SaveToolDetectMason(path string, enabled bool) error {
-	return saveSettings(path, map[string]any{"toolDetectMason": enabled})
-}
-
-// SaveServers persists the top-level servers map atomically.
-func SaveServers(path string, servers map[string]Server) error {
-	if servers == nil {
-		servers = map[string]Server{}
-	}
-	return saveSettings(path, map[string]any{"servers": servers})
 }

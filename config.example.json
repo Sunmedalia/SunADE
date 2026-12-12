@@ -1,76 +1,12 @@
 {
-  "tabSize": 4,
   "activityIcons": "auto",
-  "fileIcons": "auto",
-  "fontDisplay": "default",
-  "compactUI": true,
-  "insertSpaces": true,
   "mouseCapture": true,
   "terminalScrollback": 10000,
   "theme": {
     "name": "dodo"
   },
-  "keybindings": {
-    "ctrl+s": "file.save",
-    "f8": "language.format",
-    "ctrl+k ctrl+o": "view.other"
-  },
   "extraPaths": [],
   "tools": {},
-  "toolProbeShell": "login",
-  "toolDetectMason": true,
-  "toolCatalogDisableBuiltin": false,
-  "toolRecipes": {},
-  "servers": {
-    "go": {
-      "command": "gopls",
-      "args": []
-    },
-    "python": {
-      "command": "pyright-langserver",
-      "args": [
-        "--stdio"
-      ],
-      "fallbacks": [
-        {
-          "command": "basedpyright-langserver",
-          "args": [
-            "--stdio"
-          ]
-        },
-        {
-          "command": "pylsp"
-        }
-      ]
-    },
-    "typescript": {
-      "command": "typescript-language-server",
-      "args": [
-        "--stdio"
-      ]
-    }
-  },
-  "formatters": {
-    "ruff": {
-      "command": "ruff",
-      "args": [
-        "format",
-        "--stdin-filename",
-        "${file}",
-        "-"
-      ],
-      "timeoutSec": 8
-    }
-  },
-  "formatByLanguage": {
-    "python": {
-      "formatters": [
-        "ruff"
-      ],
-      "mode": "first_available",
-      "lspFallback": "fallback"
-    }
-  },
   "defaultAgent": "dodo-native",
   "agents": {
     "claude": {
@@ -97,15 +33,6 @@
     "autoSaveOnReject": true,
     "autoAttachContext": true,
     "defaultViewMode": "unified"
-  },
-  "ade": {
-    "defaultStage": "review",
-    "autoSwitchReview": "badge",
-    "agentRatio": 0.52,
-    "defaultMuxLayout": "focused",
-    "maxActiveLanes": 6,
-    "showSessionsSidebar": true,
-    "worktreeBaseDir": ".worktrees"
   },
   "nativeAgent": {
     "defaultProvider": "anthropic",
@@ -153,15 +80,5 @@
         "defaultModel": "qwen2.5-coder:14b"
       }
     }
-  },
-  "ssh": {
-    "binary": "ssh",
-    "serverDownload": "auto",
-    "useControlMaster": true,
-    "connectTimeoutSec": 20,
-    "serverIdleTimeoutSec": 1800,
-    "remoteWatcher": true,
-    "autoForwardPorts": "notify",
-    "hosts": {}
   }
 }

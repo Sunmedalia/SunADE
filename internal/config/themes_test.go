@@ -114,7 +114,7 @@ func TestThemeSelectionPersistsWithoutChangingOtherSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := Load(path)
-	if err != nil || cfg.Theme.Name != "github-light" || cfg.Theme.Background != "#ffffff" || cfg.TabSize != 2 || cfg.Servers["go"].Command != "custom-gopls" || cfg.Keybindings["f8"] != "language.format" {
+	if err != nil || cfg.Theme.Name != "github-light" || cfg.Theme.Background != "#ffffff" || cfg.Shell != "/bin/sh" || cfg.Keybindings["f8"] != "language.format" {
 		t.Fatal("theme save changed unrelated settings or retained overrides", cfg, err)
 	}
 	data, _ := os.ReadFile(path)
@@ -132,7 +132,7 @@ func TestThemeSelectionPersistsWithoutChangingOtherSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err = Load(missing)
-	if err != nil || cfg.Theme.Name != "nord" || cfg.TabSize != Default().TabSize {
+	if err != nil || cfg.Theme.Name != "nord" || cfg.TerminalScrollback != Default().TerminalScrollback {
 		t.Fatal("first theme selection did not create a usable config", err)
 	}
 }

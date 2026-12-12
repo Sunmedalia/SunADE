@@ -276,6 +276,7 @@ const subagentWrapUpPrompt = "Your step budget for this delegated task is exhaus
 // subagentDeniedTools are never exposed to subagents even if they report ReadOnly.
 var subagentDeniedTools = map[string]bool{
 	"Edit":           true,
+	"MultiEdit":      true,
 	"Write":          true,
 	"spawn_subagent": true,
 	"update_plan":    true,

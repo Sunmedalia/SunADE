@@ -155,7 +155,8 @@ func BuildSystemSections(mode string, host agent.HostEnv, pm ProjectMemory, repo
 Core Operating Rules:
 1. Verify before claiming: inspect real code with tools before proposing changes, and run tests/build checks after edits whenever possible.
 2. Tools: Read (line-numbered, page with offset/limit), Edit (exact old_string -> new_string; Read the file first; old_string must be unique or use replace_all), Write (create or fully overwrite; Read first when overwriting), Glob (find files), Grep (regex search), Bash (shell).
-   - Prefer Glob/Grep over Bash for finding files and code. Batch independent read-only calls together.
+   - Use ListDir for one directory, Glob/Grep for recursive searches, and Outline to locate declarations before a targeted Read. Batch independent read-only calls together.
+   - Prefer MultiEdit for several exact replacements in one previously Read file. Edits run in order and save once if all match.
    - If Edit reports the file changed or old_string was not found, Read the file again before retrying.
 3. After editing, verify with Bash (build/tests/linters) when possible.
 4. Use update_plan for multi-step work, keeping one step in_progress at a time.
@@ -192,7 +193,7 @@ Core Operating Rules:
 	case "bypass":
 		modeDirective = "CURRENT MODE: BYPASS (AUTONOMOUS — PERMISSION PROMPTS BYPASSED). You have direct authorization to read, edit files, and run workspace commands without interactive confirmation prompts. Work methodically, verify edits with diagnostics/tests, stay strictly inside the workspace boundary, and conclude with a concise summary of changes and verification results."
 	case "ask":
-		modeDirective = "CURRENT MODE: ASK (STRICTLY READ-ONLY). Answer questions accurately grounded in workspace code without modifying files or running shell commands. Batch parallel read-only tool calls (Read, Glob, Grep, and explore subagents) to inspect code quickly in minimal turns."
+		modeDirective = "CURRENT MODE: ASK (STRICTLY READ-ONLY). Answer questions accurately grounded in workspace code without modifying files or running shell commands. Batch parallel read-only tool calls (ListDir, Outline, Read, Glob, Grep, and explore subagents) to inspect code quickly in minimal turns."
 	case "review":
 		modeDirective = "CURRENT MODE: REVIEW (READ-ONLY). Inspect diffs and code critically for bugs, regressions, security issues, and missing tests without modifying files."
 	default: // "auto"

@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"dodo/internal/acp"
-	"dodo/internal/editor"
 	"dodo/internal/workspace"
 )
 
@@ -74,7 +73,7 @@ func ReadDiskText(host HostEnv, absPath string) (DiskText, error) {
 	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
 		return DiskText{}, acp.ErrInvalidTextContent
 	}
-	text, _, _ := editor.DecodeText(data)
+	text, _, _ := workspace.DecodeText(data)
 	return DiskText{Text: text, Hash: st.Hash, Exists: true}, nil
 }
 

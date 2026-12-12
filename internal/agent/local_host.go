@@ -15,7 +15,6 @@ import (
 
 	"dodo/internal/acp"
 	"dodo/internal/config"
-	"dodo/internal/editor"
 	"dodo/internal/review"
 	"dodo/internal/workspace"
 )
@@ -80,7 +79,7 @@ func (h *LocalHostEnv) WriteWorkspaceText(ctx context.Context, absPath, content,
 	}
 	var oldText string
 	var oldExists, oldBOM, oldCRLF bool
-	var diskState editor.DiskState
+	var diskState workspace.DiskState
 	_, data, exists, st, err := h.backend.FileStore().OpenData(resolved)
 	if err != nil {
 		return WriteOutcome{}, err
@@ -94,13 +93,13 @@ func (h *LocalHostEnv) WriteWorkspaceText(ctx context.Context, absPath, content,
 		oldExists = true
 		diskState = st
 		if bytes.IndexByte(data, 0) < 0 && utf8.Valid(data) {
-			oldText, oldBOM, oldCRLF = editor.DecodeText(data)
+			oldText, oldBOM, oldCRLF = workspace.DecodeText(data)
 		}
 	}
 	normalized := strings.ReplaceAll(content, "\r\n", "\n")
 	saved, err := h.backend.FileStore().SaveData(resolved, EncodeTextLike(normalized, oldBOM, oldCRLF), diskState.Hash, oldExists, false)
 	if err != nil {
-		if errors.Is(err, editor.ErrConflict) {
+		if errors.Is(err, workspace.ErrConflict) {
 			return WriteOutcome{}, fmt.Errorf("%w: %s", ErrWriteConflict, absPath)
 		}
 		return WriteOutcome{}, err
@@ -108,15 +107,15 @@ func (h *LocalHostEnv) WriteWorkspaceText(ctx context.Context, absPath, content,
 	if inv, ok := h.backend.(workspace.SearchCacheInvalidator); ok {
 		inv.InvalidateSearchCache([]string{resolved}, !oldExists)
 	}
-	diffRes := review.ComputeDiff(oldText, normalized, 1)
+	added, removed := review.CountChanges(oldText, normalized)
 	return WriteOutcome{
 		AbsPath:   resolved,
 		OldText:   oldText,
 		OldExists: oldExists,
 		NewText:   normalized,
 		NewHash:   saved.Hash,
-		Added:     diffRes.Added,
-		Removed:   diffRes.Removed,
+		Added:     added,
+		Removed:   removed,
 	}, nil
 }
 

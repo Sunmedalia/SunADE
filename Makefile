@@ -1,4 +1,4 @@
-.PHONY: build build-windows test check run smoke bench clean
+.PHONY: build build-windows test check run bench clean
 
 LDFLAGS ?= -s -w
 
@@ -21,13 +21,8 @@ check:
 	go test -race ./...
 	go vet ./...
 
-smoke: build
-	python3 -m unittest discover -s scripts -p 'test_*.py'
-	python3 scripts/smoke_tui.py ./dodo
-	python3 scripts/smoke_daemon.py ./dodo
-
 bench:
-	go test ./internal/text ./internal/ui ./internal/editor -run '^$$' -bench 'Benchmark(EditLargeDocument|EditMaterializedSnapshot|DiagnosticRendering|MultiCursorRendering|SyntaxHighlight|ExplorerFilterTyping|QuickOpenTyping|TerminalOutput|DiskChecks|MetadataDiskChecks|MultiCursorTyping|ScatteredEditHistory|TypingLargeFile|BuiltinSearch)$$' -benchmem -count=5
+	go test ./internal/text ./internal/agent/tools -run '^$$' -bench . -benchmem -count=3
 
 clean:
 	rm -f dodo dodo.exe cmd/dodo/rsrc_windows_*.syso coverage.out

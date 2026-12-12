@@ -72,6 +72,51 @@ type rawSpan struct {
 	ops          []lineOp
 }
 
+func lineCount(text string) int {
+	n := strings.Count(text, "\n")
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		n++
+	}
+	return n
+}
+
+// CountChanges returns ComputeDiff's line totals without building display
+// rows, word spans, or hunk fingerprints for a write acknowledgement.
+func CountChanges(oldText, newText string) (added, removed int) {
+	if oldText == newText {
+		return 0, 0
+	}
+	oldN, newN := lineCount(oldText), lineCount(newText)
+	if oldN == 0 || newN == 0 || oldN > MaxDiffLines || newN > MaxDiffLines || len(oldText) > MaxDiffBytes || len(newText) > MaxDiffBytes {
+		return newN, oldN
+	}
+	// Discard shared bytes only at complete line boundaries. This keeps
+	// allocations proportional to the changed region for localized edits.
+	start := 0
+	for i := 0; i < len(oldText) && i < len(newText) && oldText[i] == newText[i]; i++ {
+		if oldText[i] == '\n' {
+			start = i + 1
+		}
+	}
+	oldEnd, newEnd := len(oldText), len(newText)
+	for i, j := oldEnd-1, newEnd-1; i >= start && j >= start && oldText[i] == newText[j]; i, j = i-1, j-1 {
+		if oldText[i] == '\n' {
+			oldEnd, newEnd = i+1, j+1
+		}
+	}
+	oldLines := splitLinesKeepLF(oldText[start:oldEnd])
+	newLines := splitLinesKeepLF(newText[start:newEnd])
+	for _, op := range myersDiff(oldLines, newLines, 0, 0) {
+		switch op.kind {
+		case opInsert:
+			added++
+		case opDelete:
+			removed++
+		}
+	}
+	return added, removed
+}
+
 // ComputeDiff computes exact byte-anchored review hunks transforming oldText into newText
 // using linear-space Myers (divide-and-conquer middle-snake) diffing over lines.
 func ComputeDiff(oldText, newText string, contextLines int) DiffResult {
@@ -247,14 +292,7 @@ func ComputeDiff(oldText, newText string, contextLines int) DiffResult {
 }
 
 func tooLargeFallback(oldText, newText string) DiffResult {
-	oldLines := strings.Count(oldText, "\n")
-	if oldText != "" && !strings.HasSuffix(oldText, "\n") {
-		oldLines++
-	}
-	newLines := strings.Count(newText, "\n")
-	if newText != "" && !strings.HasSuffix(newText, "\n") {
-		newLines++
-	}
+	oldLines, newLines := lineCount(oldText), lineCount(newText)
 	h := Hunk{
 		ID:            hunkFingerprint(fmt.Sprintf("%d", len(oldText)), fmt.Sprintf("%d", len(newText)), 0, 0),
 		BaseStartLine: 0,

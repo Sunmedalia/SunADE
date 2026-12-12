@@ -182,7 +182,7 @@ func runScenario(ctx context.Context, sc Scenario) ScenarioResult {
 				if ev.IsError {
 					res.ToolErrors++
 				}
-				if ev.ToolName == "Edit" || ev.ToolName == "Write" {
+				if ev.ToolName == "Edit" || ev.ToolName == "MultiEdit" || ev.ToolName == "Write" {
 					res.EditCalls++
 					if !ev.IsError {
 						res.EditSuccesses++

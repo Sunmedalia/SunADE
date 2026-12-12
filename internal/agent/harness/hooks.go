@@ -49,7 +49,11 @@ func (r *HookRunner) RunEvent(ctx context.Context, event, toolName string, paylo
 		if h.Disabled || h.Event != event {
 			continue
 		}
-		if h.MatchTool != "" && h.MatchTool != "*" && h.MatchTool != toolName {
+		// Keep existing file access policies active for derived tools.
+		inherited := (toolName == "MultiEdit" && h.MatchTool == "Edit") ||
+			(toolName == "Outline" && h.MatchTool == "Read") ||
+			(toolName == "ListDir" && h.MatchTool == "Glob")
+		if h.MatchTool != "" && h.MatchTool != "*" && h.MatchTool != toolName && !inherited {
 			continue
 		}
 		dec := r.execOne(ctx, h, event, toolName, payload)
