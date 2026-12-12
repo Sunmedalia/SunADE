@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -77,7 +78,7 @@ func TestSetLeafPersistenceFailurePreservesMemoryAndRewindReportsError(t *testin
 		t.Fatal(err)
 	}
 	sess.cps().BeginTurn("turn-1", "edit app.txt", n1.ID)
-	if err := sess.cps().RecordBeforeWrite(filePath, agent.DiskText{Text: "before\n", Exists: true}); err != nil {
+	if err := sess.cps().RecordWritten(filePath, agent.DiskText{Text: "before\n", Exists: true}, sha256.Sum256([]byte("after\n"))); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filePath, []byte("after\n"), 0644); err != nil {

@@ -224,7 +224,8 @@ Diff 审阅基线绑定到当时的 checkout（HEAD 与分支）。如果在终�
 | `/apikey` | 配置 API Key |
 | `/worktree` | 新建 Git Worktree Workspace |
 | `/theme` | 切换主题 |
-| `/rewind` | 回滚 dodo 最近一次检查点的文件改动 |
+| `/rewind [ID]` | 默认回滚最近的检查点。发现外部修改时停止，若中断则用同一 ID 重试 |
+| `/rewind --confirm-legacy ID` | 仅用于缺少写入后哈希的旧检查点。先备份有价值的修改，确认后可能覆盖或删除文件 |
 | `/compact` | 压缩对话上下文 |
 | `/clear` | 清空对话，开始新会话 |
 | `/help` | 在对话中列出快捷键 |
@@ -321,6 +322,7 @@ dodo --acp-serve                                # 以 ACP v1 stdio 服务端暴�
 | `nativeAgent.providers.<id>` | Provider 定义：`kind`（`anthropic` / `openai-chat` / `openai-responses` / `gemini`）、`baseURL`、`apiKeyEnv`、`defaultModel`、`models`、`headers` |
 | `nativeAgent.maxStepsPerTurn` / `maxCostUSDPerTurn` | 每轮步数与费用上限，`0` 表示不限 |
 | `nativeAgent.autoCompact` / `compactionThreshold` | 上下文达到阈值时自动压缩 |
+| `nativeAgent.backgroundCompaction` | 默认关闭。开启自动压缩且未设置单轮费用上限时，在接近阈值时提前生成摘要。未使用的摘要也可能计费 |
 | `nativeAgent.sensitiveFilePolicy` | 访问 `.env*`、`*.pem`、`*.key` 等敏感文件时的策略 |
 | `nativeAgent.requireCommandPermission` | `false`（默认）时 auto 模式只对高危命令弹审批；`true` 时构建、测试等普通命令也需审批 |
 | `nativeAgent.mcpServers` | MCP 服务器（`stdio` 或 `http`） |

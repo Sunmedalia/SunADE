@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -18,9 +19,12 @@ import (
 
 // FileBaseline captures a file's state right before a turn modifies it.
 type FileBaseline struct {
-	AbsPath  string `json:"absPath"`
-	Existed  bool   `json:"existed"`
-	BlobHash string `json:"blobHash,omitempty"`
+	AbsPath        string `json:"absPath"`
+	Existed        bool   `json:"existed"`
+	BeforeHash     string `json:"beforeHash,omitempty"`
+	AfterHash      string `json:"afterHash,omitempty"`
+	ExternalChange bool   `json:"externalChange,omitempty"`
+	BlobHash       string `json:"blobHash,omitempty"`
 }
 
 // Checkpoint records the exact pre-turn workspace file baselines and session
@@ -33,6 +37,7 @@ type Checkpoint struct {
 	Label        string                  `json:"label"`
 	BeforeNodeID string                  `json:"beforeNodeId,omitempty"`
 	CreatedAt    time.Time               `json:"createdAt"`
+	Rewinding    bool                    `json:"rewinding,omitempty"`
 	Files        map[string]FileBaseline `json:"files"`
 }
 
@@ -85,7 +90,9 @@ func NewCheckpointStore(baseDir, workspaceKey, sessionID string) (*CheckpointSto
 		indexPath: checkpointSessionIndexPath(baseDir, workspaceKey, sessionID),
 		sessionID: sessionID,
 	}
-	_ = cs.loadIndex()
+	if err := cs.loadIndex(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	return cs, nil
 }
 
@@ -121,6 +128,9 @@ func (c *CheckpointStore) RecordBeforeWrite(absPath string, dt agent.DiskText) e
 
 	fb := FileBaseline{AbsPath: absPath, Existed: dt.Exists}
 	if dt.Exists {
+		fb.BeforeHash = hex.EncodeToString(dt.Hash[:])
+	}
+	if dt.Exists {
 		hash, werr := c.writeBlob([]byte(dt.Text))
 		if werr != nil {
 			return werr
@@ -136,6 +146,36 @@ func (c *CheckpointStore) RecordBeforeWrite(absPath string, dt agent.DiskText) e
 	}
 	c.mu.Unlock()
 	return nil
+}
+
+// RecordWritten uses the preimage of the successful conditional write.
+func (c *CheckpointStore) RecordWritten(path string, prev agent.DiskText, hash [32]byte) error {
+	if err := c.RecordBeforeWrite(path, prev); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.active == nil {
+		return nil
+	}
+	fb := c.active.Files[path]
+	if fb.AfterHash != "" && (!prev.Exists || fb.AfterHash != hex.EncodeToString(prev.Hash[:])) {
+		fb.ExternalChange = true
+	}
+	fb.AfterHash = hex.EncodeToString(hash[:])
+	c.active.Files[path] = fb
+	return nil
+}
+
+func (c *CheckpointStore) PendingRewind() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, cp := range c.checkpoints {
+		if cp.Rewinding {
+			return cp.ID
+		}
+	}
+	return ""
 }
 
 // CommitTurn finalizes the active checkpoint if any file was modified.
@@ -177,6 +217,7 @@ type rewindOp struct {
 	resolved string
 	existed  bool
 	blob     []byte
+	expected agent.DiskText
 }
 
 // Rewind restores all files modified in checkpointID and any subsequent
@@ -188,6 +229,17 @@ type rewindOp struct {
 // must resolve inside the workspace via PathGuard.ResolveWrite, and every
 // referenced blob must be readable.
 func (c *CheckpointStore) Rewind(ctx context.Context, host agent.HostEnv, checkpointID, agentName string, nodeExists func(string) bool) (beforeNodeID string, restored []string, err error) {
+	return c.rewind(ctx, host, checkpointID, agentName, nodeExists, nil)
+}
+
+func (c *CheckpointStore) rewind(ctx context.Context, host agent.HostEnv, checkpointID, agentName string, nodeExists func(string) bool, setLeaf func(string) error) (beforeNodeID string, restored []string, err error) {
+	checkpointID, confirmLegacy := strings.CutPrefix(checkpointID, "--confirm-legacy ")
+	if confirmLegacy && checkpointID == "" {
+		return "", nil, errors.New("specify a legacy checkpoint ID")
+	}
+	if pending := c.PendingRewind(); pending != "" && checkpointID != pending {
+		return "", nil, fmt.Errorf("finish the interrupted rewind with /rewind %s", pending)
+	}
 	if host.ReadOnly() {
 		return "", nil, errors.New("cannot rewind in a read-only workspace")
 	}
@@ -217,11 +269,17 @@ func (c *CheckpointStore) Rewind(ctx context.Context, host agent.HostEnv, checkp
 	// Earliest baseline across [targetIdx .. end] wins for each path.
 	toRestore := make(map[string]FileBaseline)
 	var order []string
+	latest := make(map[string]string)
+	var conflicts, legacy []string
 	for i := targetIdx; i < len(c.checkpoints); i++ {
 		if c.checkpoints[i].SessionID != c.sessionID {
 			continue
 		}
 		for p, fb := range c.checkpoints[i].Files {
+			if fb.ExternalChange || (latest[p] != "" && latest[p] != fb.BeforeHash) {
+				conflicts = append(conflicts, p)
+			}
+			latest[p] = fb.AfterHash
 			if _, exists := toRestore[p]; !exists {
 				toRestore[p] = fb
 				order = append(order, p)
@@ -238,6 +296,7 @@ func (c *CheckpointStore) Rewind(ctx context.Context, host agent.HostEnv, checkp
 	guard := host.PathGuard()
 	root := host.WorkspaceRoot()
 	ops := make([]rewindOp, 0, len(order))
+	sort.Strings(order)
 	for _, absPath := range order {
 		fb := toRestore[absPath]
 		resolved, rerr := guard.ResolveWrite(ctx, root, absPath)
@@ -252,32 +311,90 @@ func (c *CheckpointStore) Rewind(ctx context.Context, host agent.HostEnv, checkp
 			}
 			op.blob = blob
 		}
+		expectedPath := absPath
+		if rel, err := filepath.Rel(root, absPath); err == nil && filepath.IsLocal(rel) {
+			if canonical, err := host.Backend().EvalSymlinks(ctx, root); err == nil {
+				expectedPath = filepath.Join(canonical, rel)
+			}
+		}
+		if resolved != expectedPath {
+			return "", nil, fmt.Errorf("rewind path changed: %s", absPath)
+		}
+		disk, err := agent.ReadDiskText(host, resolved)
+		if err != nil {
+			return "", nil, err
+		}
+		if disk.Exists == fb.Existed && (!disk.Exists || disk.Text == string(op.blob)) {
+			continue
+		}
+		if latest[absPath] == "" {
+			if !confirmLegacy {
+				legacy = append(legacy, absPath)
+			}
+		} else if !disk.Exists || latest[absPath] != hex.EncodeToString(disk.Hash[:]) {
+			conflicts = append(conflicts, absPath)
+		}
+		op.expected = disk
 		ops = append(ops, op)
 	}
 
+	if len(conflicts) > 0 {
+		sort.Strings(conflicts)
+		return "", nil, fmt.Errorf("%w: files changed outside this checkpoint: %s", agent.ErrWriteConflict, strings.Join(conflicts, ", "))
+	}
+	if len(legacy) > 0 {
+		return "", nil, fmt.Errorf("legacy checkpoint lacks write hashes for %s. To confirm overwrite or deletion use /rewind --confirm-legacy %s", strings.Join(legacy, ", "), target.ID)
+	}
+	// Persist intent first. On retry, files already at their baseline are skipped.
+	if !target.Rewinding {
+		c.mu.Lock()
+		c.checkpoints[targetIdx].Rewinding = true
+		err := c.saveIndexLocked()
+		if err != nil {
+			c.checkpoints[targetIdx].Rewinding = false
+		}
+		c.mu.Unlock()
+		if err != nil {
+			return "", nil, err
+		}
+	}
 	// Phase 2: apply.
 	for _, op := range ops {
+		if err := ctx.Err(); err != nil {
+			return "", restored, err
+		}
 		if op.existed {
-			if _, werr := host.WriteWorkspaceText(ctx, op.resolved, string(op.blob), agentName+" (rewind)", agent.WriteCondition{}); werr != nil {
+			if _, werr := host.WriteWorkspaceText(ctx, op.resolved, string(op.blob), agentName+" (rewind)", agent.WriteCondition{RequireOldState: true, ExpectedOldExist: op.expected.Exists, HasExpectedHash: op.expected.Exists, ExpectedOldHash: op.expected.Hash}); werr != nil {
 				return "", restored, fmt.Errorf("restore %s: %w", op.origPath, werr)
 			}
 		} else {
-			if rerr := host.Backend().Remove(ctx, op.resolved, nil); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			info, err := host.Backend().Lstat(ctx, op.resolved)
+			if err != nil {
+				return "", restored, err
+			}
+			cur, err := agent.ReadDiskText(host, op.resolved)
+			if err != nil || !cur.Exists || cur.Hash != op.expected.Hash || info.IsSymlink {
+				return "", restored, fmt.Errorf("%w before removing %s", agent.ErrWriteConflict, op.origPath)
+			}
+			if rerr := host.Backend().Remove(ctx, op.resolved, &info); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
 				return "", restored, fmt.Errorf("remove newly created %s: %w", op.origPath, rerr)
 			}
 		}
 		restored = append(restored, op.origPath)
 	}
 
-	c.mu.Lock()
-	// Drop the target and every later checkpoint (all belong to this session's index).
-	for i := range c.checkpoints {
-		if c.checkpoints[i].ID == target.ID {
-			c.checkpoints = c.checkpoints[:i]
-			break
+	if setLeaf != nil {
+		if err := setLeaf(beforeNodeID); err != nil {
+			return beforeNodeID, restored, fmt.Errorf("failed to persist conversation branch pointer after restoring files: %w", err)
 		}
 	}
+	c.mu.Lock()
+	previous := c.checkpoints
+	c.checkpoints = previous[:targetIdx]
 	serr := c.saveIndexLocked()
+	if serr != nil {
+		c.checkpoints = previous
+	}
 	c.mu.Unlock()
 	if serr != nil {
 		return beforeNodeID, restored, fmt.Errorf("files restored but checkpoint index update failed: %w", serr)

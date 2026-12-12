@@ -137,6 +137,10 @@ func (SpawnSubagentTool) Execute(ctx context.Context, ec *ExecContext, raw json.
 		Prompt:   strings.TrimSpace(in.Prompt),
 		MaxSteps: maxSteps,
 	})
+	var result struct{ Status string }
+	if json.Unmarshal([]byte(report), &result) == nil && result.Status != "" {
+		return ToolOutput{IsError: err != nil || result.Status == "failed" || result.Status == "cancelled", Title: fmt.Sprintf("Subagent[%s] %s", role, result.Status), Text: report}
+	}
 	if err != nil {
 		return ToolOutput{
 			IsError: true,

@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -20,14 +21,24 @@ import (
 // never gain capabilities its parent does not have (verify, which may run
 // commands, requires a writable workspace and a parent in code mode).
 func (s *Session) runSubagent(ctx context.Context, parentMode string, req tools.SubagentRequest) (string, error) {
-	return s.runSubagentTurn(ctx, "", parentMode, s.runtimeConfigSnapshot(), req)
+	return s.runSubagentTurn(ctx, "", parentMode, s.runtimeConfigSnapshot(), req, nil)
 }
 
 func (s *Session) runSubagentWithConfig(ctx context.Context, parentMode string, cfgSnap config.NativeAgentConfig, req tools.SubagentRequest) (string, error) {
-	return s.runSubagentTurn(ctx, "", parentMode, cfgSnap, req)
+	return s.runSubagentTurn(ctx, "", parentMode, cfgSnap, req, nil)
 }
 
-func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string, cfgSnap config.NativeAgentConfig, req tools.SubagentRequest) (string, error) {
+type SubagentResult struct {
+	Status     string    `json:"status"`
+	StopReason string    `json:"stopReason"`
+	Report     string    `json:"report"`
+	Evidence   []string  `json:"evidence,omitempty"`
+	Files      []string  `json:"files,omitempty"`
+	Diagnostic string    `json:"diagnostic,omitempty"`
+	Usage      llm.Usage `json:"usage"`
+}
+
+func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string, cfgSnap config.NativeAgentConfig, req tools.SubagentRequest, result *SubagentResult) (report string, retErr error) {
 	role := strings.ToLower(strings.TrimSpace(req.Role))
 	if role == "" {
 		role = "explore"
@@ -62,6 +73,16 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 		return "", fmt.Errorf("no LLM provider/model configured for subagent")
 	}
 
+	if s.childSlots != nil {
+		select {
+		case s.childSlots <- struct{}{}:
+			defer func() { <-s.childSlots }()
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	info := llm.ResolveModelInfoWithOverrides(subModel, cfgSnap.Providers[subProvider.ID()], cfgSnap.ContextWindow, cfgSnap.MaxOutputTokens)
+	inputBudget, maxOutput := effectiveBudgets(info)
 	subID := fmt.Sprintf("sub-%s-%s", role, randomHex(3))
 	s.emit(Event{
 		Kind:         EventSubagentStart,
@@ -101,8 +122,41 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 
 	var finalText strings.Builder
 	var subUsage llm.Usage
+	if result == nil {
+		result = &SubagentResult{}
+	}
+	result.Status, result.StopReason = "partial", "step_limit"
+	defer func() {
+		if ctx.Err() != nil {
+			retErr = ctx.Err()
+		}
+		if retErr != nil {
+			result.Status, result.StopReason = "failed", "error"
+			report = retErr.Error()
+			if errors.Is(retErr, context.Canceled) || errors.Is(retErr, context.DeadlineExceeded) {
+				result.Status, result.StopReason = "cancelled", "cancelled"
+			}
+		}
+		result.Report = limitCompactionTranscript(report, 8192)
+		result.Usage = subUsage
+		s.emit(Event{Kind: EventSubagentDone, TurnID: turnID, SubagentID: subID, SubagentRole: role, Subagent: result, IsError: retErr != nil || result.Status == "failed", Title: fmt.Sprintf("Subagent[%s] %s (%d in / %d out)", role, result.Status, subUsage.TotalPromptTokens(), subUsage.OutputTokens), Text: report, Usage: &subUsage})
+	}()
 	toolSpecs := subReg.SpecsForMode(mode, false)
 
+	request := func(specs []llm.ToolSpec) llm.StreamRequest {
+		r := llm.StreamRequest{Model: subModel, SystemSections: sysSections, Messages: messages, Tools: specs, MaxOutputTokens: maxOutput, ReasoningEffort: "low"}
+		if len(messages) > 2 && llm.EstimateMessagesTokens(r) > inputBudget {
+			r.Messages, _ = MicroCompactUpTo(messages, len(messages)-1)
+			if llm.EstimateMessagesTokens(r) > inputBudget {
+				split := SelectCompactionSplit(messages, inputBudget/3)
+				if split > 1 {
+					summary := limitCompactionTranscript(BuildExtractiveFallbackSummary(messages[1:split], ""), max(64, inputBudget/2))
+					r.Messages = append([]llm.Message{messages[0], {Role: llm.RoleUser, Parts: []llm.ContentPart{{Type: "text", Text: summary}}}}, messages[split:]...)
+				}
+			}
+		}
+		return r
+	}
 	streamRetries := 0
 	overflowTrimmed := false
 	doom := &DoomLoopDetector{}
@@ -113,7 +167,6 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 	}
 	for step := 1; step <= maxSteps; step++ {
 		if err := ctx.Err(); err != nil {
-			s.emit(Event{Kind: EventSubagentDone, TurnID: turnID, SubagentID: subID, SubagentRole: role, IsError: true, Text: "cancelled"})
 			return "", err
 		}
 		if s.costBudgetExceeded(maxCostUSD()) {
@@ -121,24 +174,30 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 			break
 		}
 		var assistantText strings.Builder
-		var thinkingParts, pendingCalls []llm.ContentPart
+		var aParts, pendingCalls []llm.ContentPart
+		var text strings.Builder
+		flush := func() {
+			if text.Len() > 0 {
+				aParts = append(aParts, llm.ContentPart{Type: "text", Text: text.String()})
+				text.Reset()
+			}
+		}
 		var argErrs []string
-		u, stopReason, err := subProvider.Stream(ctx, llm.StreamRequest{
-			Model:           subModel,
-			SystemSections:  sysSections,
-			Messages:        messages,
-			Tools:           toolSpecs,
-			ReasoningEffort: "low",
-		}, func(ev llm.StreamEvent) {
+		u, stopReason, err := subProvider.Stream(ctx, request(toolSpecs), func(ev llm.StreamEvent) {
 			switch ev.Kind {
 			case llm.EventTextDelta:
 				assistantText.WriteString(ev.Text)
+				text.WriteString(ev.Text)
 			case llm.EventThinkingBlockDone:
 				if b := thinkingBlockPart(ev); b != nil {
-					thinkingParts = append(thinkingParts, *b)
+					flush()
+					aParts = append(aParts, *b)
 				}
 			case llm.EventToolCallDone:
-				pendingCalls = append(pendingCalls, toolUsePart(ev))
+				flush()
+				call := toolUsePart(ev)
+				aParts = append(aParts, call)
+				pendingCalls = append(pendingCalls, call)
 				argErrs = append(argErrs, invalidArgsReason(ev))
 			}
 		})
@@ -146,8 +205,11 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 		s.recordSubagentUsage(u)
 		if err != nil && ctx.Err() == nil && errors.Is(err, llm.ErrContextOverflow) && !overflowTrimmed && len(messages) > 3 {
 			overflowTrimmed = true
-			summary := BuildExtractiveFallbackSummary(messages, "")
-			tailStart := max(1, len(messages)-2)
+			tailStart := SelectCompactionSplit(messages, inputBudget/6)
+			if tailStart < 2 {
+				tailStart = len(messages)
+			}
+			summary := limitCompactionTranscript(BuildExtractiveFallbackSummary(messages[1:tailStart], ""), inputBudget/2)
 			trimmed := []llm.Message{
 				messages[0],
 				{Role: llm.RoleUser, Parts: []llm.ContentPart{{Type: "text", Text: "[Subagent Context Compacted]\n" + summary}}},
@@ -165,20 +227,21 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 			}
 		}
 		if err != nil {
-			s.emit(Event{Kind: EventSubagentDone, TurnID: turnID, SubagentID: subID, SubagentRole: role, IsError: true, Text: err.Error()})
 			return "", err
 		}
 		streamRetries = 0
 
-		aParts := append([]llm.ContentPart(nil), thinkingParts...)
-		if assistantText.Len() > 0 {
-			aParts = append(aParts, llm.ContentPart{Type: "text", Text: assistantText.String()})
-		}
-		aParts = append(aParts, pendingCalls...)
+		flush()
 		messages = append(messages, llm.Message{Role: llm.RoleAssistant, Parts: aParts})
 
 		if len(pendingCalls) == 0 || stopReason != "tool_use" {
 			finalText.WriteString(assistantText.String())
+			result.StopReason = stopReason
+			if len(pendingCalls) == 0 && stopReason == "end_turn" && strings.TrimSpace(assistantText.String()) != "" {
+				result.Status = "completed"
+			} else if stopReason == "refusal" || assistantText.Len() == 0 {
+				result.Status = "failed"
+			}
 			finished = true
 			break
 		}
@@ -225,6 +288,19 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 		doomHalt := false
 		for ci, call := range pendingCalls {
 			out := outputs[ci]
+			if out.IsError {
+				result.Diagnostic = safeUTF8Suffix(out.Text, 512)
+			}
+			if len(result.Evidence) < 12 {
+				var arg struct {
+					Path string `json:"file_path"`
+				}
+				_ = json.Unmarshal(call.Input, &arg)
+				if arg.Path != "" {
+					result.Files = append(result.Files, safeUTF8Prefix(arg.Path, 128))
+				}
+				result.Evidence = append(result.Evidence, fmt.Sprintf("%s error=%t %s", call.ToolName, out.IsError, safeUTF8Prefix(out.Text, 100)))
+			}
 			t, ok := subReg.Get(call.ToolName)
 			nudge, halt := doom.ObserveCall(call.ToolName, call.Input, ok && t.ReadOnly(), len(out.Diffs) > 0, out.IsError, out.Text)
 			if nudge != "" {
@@ -243,6 +319,7 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 		}
 		messages = append(messages, llm.Message{Role: llm.RoleTool, Parts: resultParts})
 		if doomHalt {
+			result.StopReason = "loop_guard"
 			break
 		}
 	}
@@ -254,24 +331,25 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 	if !finished && !budgetPaused && strings.TrimSpace(finalText.String()) == "" && ctx.Err() == nil && !s.costBudgetExceeded(maxCostUSD()) {
 		messages = append(messages, llm.Message{Role: llm.RoleUser, Parts: []llm.ContentPart{{Type: "text", Text: subagentWrapUpPrompt}}})
 		var wrapText strings.Builder
-		u, _, err := subProvider.Stream(ctx, llm.StreamRequest{
-			Model:           subModel,
-			SystemSections:  sysSections,
-			Messages:        messages,
-			ReasoningEffort: "low",
-		}, func(ev llm.StreamEvent) {
+		u, _, err := subProvider.Stream(ctx, request(nil), func(ev llm.StreamEvent) {
 			if ev.Kind == llm.EventTextDelta {
 				wrapText.WriteString(ev.Text)
 			}
 		})
 		subUsage.Add(u)
 		s.recordSubagentUsage(u)
-		if err == nil {
+		if err != nil {
+			result.Diagnostic = safeUTF8Prefix(err.Error(), 512)
+			result.StopReason = "wrap_error"
+		} else {
 			finalText.WriteString(wrapText.String())
 		}
 	}
 
-	report := strings.TrimSpace(finalText.String())
+	if budgetPaused || (!finished && finalText.Len() == 0 && s.costBudgetExceeded(maxCostUSD())) {
+		result.Status, result.StopReason = "budget_exceeded", "cost_limit"
+	}
+	report = strings.TrimSpace(finalText.String())
 	if report == "" {
 		if budgetPaused || s.costBudgetExceeded(maxCostUSD()) {
 			report = fmt.Sprintf("Subagent[%s] paused: reached maxCostUSDPerTurn budget ($%.2f).", role, maxCostUSD())
@@ -279,15 +357,6 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 			report = fmt.Sprintf("Subagent[%s] reached its step limit (%d) without a final summary.", role, maxSteps)
 		}
 	}
-	s.emit(Event{
-		Kind:         EventSubagentDone,
-		TurnID:       turnID,
-		SubagentID:   subID,
-		SubagentRole: role,
-		Title:        fmt.Sprintf("Subagent[%s] finished (%d in / %d out)", role, subUsage.TotalPromptTokens(), subUsage.OutputTokens),
-		Text:         report,
-		Usage:        &subUsage,
-	})
 	return report, nil
 }
 
@@ -336,6 +405,7 @@ func buildSubagentRegistry(parent *tools.Registry, role string) *tools.Registry 
 // recordSubagentUsage records subagent token usage in session telemetry and
 // charges its estimated cost to the shared parent turn budget.
 func (s *Session) recordSubagentUsage(u llm.Usage) {
+	s.persistAdditionalUsage("subagent", u)
 	s.recordUsage(u, 0)
 	s.turnCostNano.Add(u.EstimatedCostNano)
 }

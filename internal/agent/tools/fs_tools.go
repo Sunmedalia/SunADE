@@ -406,6 +406,11 @@ func commitWrite(ctx context.Context, ec *ExecContext, resolved, rel, content st
 		}
 		return ToolOutput{IsError: true, Title: verb + " " + rel, Text: fmt.Sprintf("%s %s failed: %v", verb, rel, err)}, false
 	}
+	if ec.RecordWritten != nil {
+		if err := ec.RecordWritten(resolved, prev, outcome.NewHash); err != nil {
+			warn += fmt.Sprintf("Checkpoint unavailable for %s: %v", rel, err)
+		}
+	}
 	ec.Reads.set(resolved, outcome.NewHash)
 	return ToolOutput{
 		Title:     fmt.Sprintf("%s %s (+%d -%d)", verb, rel, outcome.Added, outcome.Removed),

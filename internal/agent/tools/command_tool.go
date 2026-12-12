@@ -105,9 +105,10 @@ func (BashTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 		})
 		if perr != nil || perm.Outcome.Outcome != acp.OutcomeSelected || strings.HasPrefix(perm.Outcome.OptionID, "reject") {
 			return ToolOutput{
-				IsError: true,
-				Title:   "Command rejected: " + in.Command,
-				Text:    "Command execution was rejected by the user. Do not retry the same command without modifying your approach or asking the user.",
+				IsError:  true,
+				Metadata: map[string]any{"rejectedCommand": in.Command},
+				Title:    "Command rejected: " + in.Command,
+				Text:     "Command execution was rejected by the user. Do not retry the same command without modifying your approach or asking the user.",
 			}
 		}
 	}
@@ -161,7 +162,7 @@ func (BashTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 		sb.WriteString("\n(no output)")
 	}
 	return ToolOutput{
-		Metadata:  map[string]any{"executedCommand": in.Command},
+		Metadata:  map[string]any{"executedCommand": in.Command, "cwd": cwd, "exitCode": res.ExitCode, "timedOut": res.TimedOut},
 		IsError:   res.ExitCode != 0 || res.TimedOut,
 		Title:     fmt.Sprintf("Run: %s (exit %d)", in.Command, res.ExitCode),
 		Text:      sb.String(),

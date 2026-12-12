@@ -33,6 +33,7 @@ const (
 // SessionNode is one immutable record in the workspace session tree (inspired by Pi).
 // Branching is represented via ParentID so /fork and /rewind never destroy prior work.
 type SessionNode struct {
+	Task          *TaskState      `json:"task,omitempty"`
 	ID            string          `json:"id"`
 	ParentID      string          `json:"parentId,omitempty"`
 	Kind          SessionNodeKind `json:"kind"`
@@ -79,6 +80,8 @@ type SessionPreviewEntry struct {
 
 // SessionStore persists append-only JSONL branching session trees per workspace.
 type SessionStore struct {
+	active    []llm.Message
+	projected bool
 	mu        sync.Mutex
 	dir       string
 	sessionID string
@@ -202,6 +205,8 @@ func (s *SessionStore) SetLeaf(nodeID string) error {
 			return fmt.Errorf("persist branch pointer: %w", err)
 		}
 	}
+	s.projected = false
+	s.active = nil
 	s.leafID = nodeID
 	return nil
 }
@@ -223,6 +228,15 @@ func (s *SessionStore) Append(node SessionNode) (SessionNode, error) {
 	}
 	s.byID[node.ID] = len(s.nodes)
 	s.nodes = append(s.nodes, node)
+	if node.Kind == NodeMeta && strings.HasPrefix(node.MetaKind, "usage:") {
+		return node, nil
+	}
+	if node.ParentID != s.leafID || node.Kind == NodeCompaction {
+		s.projected = false
+		s.active = nil
+	} else if s.projected && node.Kind == NodeMessage && node.Message != nil {
+		s.active = append(s.active, cloneMessage(*node.Message))
+	}
 	s.leafID = node.ID
 	return node, nil
 }
@@ -276,6 +290,9 @@ func (s *SessionStore) Nodes() []SessionNode {
 func (s *SessionStore) ActiveLineageNodes() []SessionNode {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.lineageLocked()
+}
+func (s *SessionStore) lineageLocked() []SessionNode {
 	if s.leafID == "" {
 		return nil
 	}
@@ -319,7 +336,21 @@ func (s *SessionStore) ActiveLineageNodes() []SessionNode {
 // ActiveMessages reconstructs the active branch from the latest Compaction node
 // (or root) through leafID into normalized llm.Message slices ready for inference.
 func (s *SessionStore) ActiveMessages() []llm.Message {
-	chain := s.ActiveLineageNodes()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.projected {
+		s.active = s.projectLocked()
+		s.projected = true
+	}
+	out := make([]llm.Message, len(s.active))
+	for i, m := range s.active {
+		out[i] = cloneMessage(m)
+	}
+	return recoverToolResults(out)
+}
+
+func (s *SessionStore) projectLocked() []llm.Message {
+	chain := s.lineageLocked()
 	if len(chain) == 0 {
 		return nil
 	}
@@ -332,7 +363,7 @@ func (s *SessionStore) ActiveMessages() []llm.Message {
 					Role: llm.RoleUser,
 					Parts: []llm.ContentPart{{
 						Type: "text",
-						Text: "[Compacted Session Context Handoff]\n" + n.Summary,
+						Text: "[Compacted Session Context Handoff]\n" + n.Summary + n.Task.render(),
 					}},
 				})
 			}
@@ -343,7 +374,7 @@ func (s *SessionStore) ActiveMessages() []llm.Message {
 			}
 		}
 	}
-	return recoverToolResults(out)
+	return out
 }
 
 // recoverToolResults repairs the model projection without changing the journal
@@ -547,7 +578,7 @@ func summarizeSessionNodes(sid, leafID string, nodes []SessionNode) SessionSumma
 					if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
 						line, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
 						if len(line) > 72 {
-							line = line[:72] + "…"
+							line = safeUTF8Prefix(line, 72) + "…"
 						}
 						if firstUserTitle == "" {
 							firstUserTitle = line
@@ -561,7 +592,7 @@ func summarizeSessionNodes(sid, leafID string, nodes []SessionNode) SessionSumma
 					if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
 						line, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
 						if len(line) > 96 {
-							line = line[:96] + "…"
+							line = safeUTF8Prefix(line, 96) + "…"
 						}
 						sum.PreviewSnippet = line
 						break
@@ -697,6 +728,38 @@ func truncatePreview(s string, maxChars int) string {
 	return strings.TrimSpace(s[:cut]) + "…"
 }
 
+// The directory index is disposable. A changed journal is always re-read.
+type indexedSummary struct {
+	info    os.FileInfo
+	summary SessionSummary
+}
+
+var historyIndex = struct {
+	sync.Mutex
+	entries map[string]indexedSummary
+}{entries: make(map[string]indexedSummary)}
+
+func cachedSummary(baseDir, key, sid, path string, info os.FileInfo) (SessionSummary, bool) {
+	historyIndex.Lock()
+	item, ok := historyIndex.entries[path]
+	historyIndex.Unlock()
+	if ok && item.info.Size() == info.Size() && item.info.ModTime() == info.ModTime() && os.SameFile(item.info, info) {
+		return item.summary, true
+	}
+	st, err := OpenSessionStore(baseDir, key, sid)
+	if err != nil || len(st.nodes) == 0 {
+		return SessionSummary{}, false
+	}
+	sum := summarizeSessionNodes(sid, st.leafID, st.nodes)
+	historyIndex.Lock()
+	if len(historyIndex.entries) >= 4096 {
+		clear(historyIndex.entries)
+	}
+	historyIndex.entries[path] = indexedSummary{info, sum}
+	historyIndex.Unlock()
+	return sum, true
+}
+
 // ListWorkspaceSessions scans saved JSONL sessions for workspaceKey sorted newest-first.
 func ListWorkspaceSessions(baseDir, workspaceKey string, limit int) ([]SessionSummary, error) {
 	baseDir = defaultSessionBaseDir(baseDir)
@@ -717,15 +780,13 @@ func ListWorkspaceSessions(baseDir, workspaceKey string, limit int) ([]SessionSu
 		if !ValidSessionID(sid) {
 			continue
 		}
-		st, err := OpenSessionStore(baseDir, workspaceKey, sid)
-		if err != nil {
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		nodes := st.Nodes()
-		if len(nodes) == 0 {
-			continue
+		if sum, ok := cachedSummary(baseDir, workspaceKey, sid, filepath.Join(dir, e.Name()), info); ok {
+			out = append(out, sum)
 		}
-		out = append(out, summarizeSessionNodes(sid, st.LeafID(), nodes))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].UpdatedAt.After(out[j].UpdatedAt)
@@ -757,7 +818,9 @@ func (s *SessionStore) load() error {
 			} else {
 				s.byID[n.ID] = len(s.nodes)
 				s.nodes = append(s.nodes, n)
-				s.leafID = n.ID
+				if n.Kind != NodeMeta || !strings.HasPrefix(n.MetaKind, "usage:") {
+					s.leafID = n.ID
+				}
 			}
 		}
 		if errors.Is(err, io.EOF) {

@@ -64,6 +64,8 @@ func (p *replayProvider) Stream(_ context.Context, _ llm.StreamRequest, onEvent 
 }
 
 func TestDeterministicHarnessEvalSuite(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOPROXY", "off")
 	origGo := "package mathx\n\nfunc Mul(a, b int) int {\n\treturn a + b\n}\n"
 	editArgs, _ := json.Marshal(map[string]any{
 		"file_path":  "mathx.go",
@@ -73,6 +75,7 @@ func TestDeterministicHarnessEvalSuite(t *testing.T) {
 	scenarios := []Scenario{
 		{
 			Name:         "edit-bugfix-and-checkpoint",
+			EditTargets:  []string{"mathx.go"},
 			InitialFiles: map[string]string{"mathx.go": origGo},
 			Prompt:       "Fix Mul in mathx.go",
 			Provider: &replayProvider{
@@ -223,11 +226,18 @@ func TestDeterministicHarnessEvalSuite(t *testing.T) {
 		},
 	})
 
+	scenarios = append(scenarios, engineeringScenarios()...)
 	report := RunSuite(context.Background(), scenarios)
+	if report.Total < 20 {
+		t.Fatal("missing scenarios")
+	}
 	if report.Passed != report.Total {
 		t.Fatalf("eval suite failed (%d/%d):\n%s", report.Passed, report.Total, report.JSON())
 	}
 	for _, result := range report.Results {
+		if result.Name == "plan-mode-blocks-writes" && result.ErrorKinds["permission"] != 1 {
+			t.Fatalf("expected permission rejection: %+v", result)
+		}
 		m := result.RequestMetrics
 		if m.ModelRequests == 0 || m.LastEstimatedInputTokens == 0 || m.EstimatedInputTokens < m.LastEstimatedInputTokens {
 			t.Fatalf("missing model request telemetry for %s: %+v", result.Name, m)
@@ -240,6 +250,9 @@ func TestDeterministicHarnessEvalSuite(t *testing.T) {
 		}
 	}
 	t.Log(report.JSON())
+	if report.EditFirstPassRate != 1 {
+		t.Fatal(report.JSON())
+	}
 	if report.MeanCacheHitRatio <= 0.5 {
 		t.Fatalf("expected mean cache hit ratio > 0.5, got %.2f", report.MeanCacheHitRatio)
 	}
