@@ -352,6 +352,10 @@ func (a *App) handleSidebarKey(_ *tcell.EventKey, name string) {
 		if a.sidebarIdx >= 0 && a.sidebarIdx < len(statuses) {
 			a.closeWorkspace(statuses[a.sidebarIdx].WorkspaceID)
 		}
+	case "r":
+		if a.sidebarIdx >= 0 && a.sidebarIdx < len(statuses) {
+			a.openRenameWorkspaceModal(statuses[a.sidebarIdx].WorkspaceID)
+		}
 	}
 }
 

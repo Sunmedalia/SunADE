@@ -111,7 +111,7 @@ func (m *WorkspaceManager) HideActivePane() error {
 	ws := m.activeWorkspaceLocked()
 	if ws == nil {
 		m.mu.Unlock()
-		return fmt.Errorf("no active task")
+		return fmt.Errorf("no active workspace")
 	}
 	p := ws.Panes[ws.ActivePaneID]
 	if p == nil {

@@ -230,7 +230,7 @@ func (a *App) openCommandPalette() {
 		{Label: "Toggle Files (Read-Only)", Detail: "Open / focus / hide read-only file browser & viewer", Badge: "Alt+F", Action: func() {
 			a.togglePane(core.PaneFiles)
 		}},
-		{Label: "Git: Local Branches…", Detail: "List local branches and switch this task's checkout", Action: a.openBranchModal},
+		{Label: "Git: Local Branches…", Detail: "List local branches and switch this workspace's checkout", Action: a.openBranchModal},
 		{Label: "Git: Pull Request", Detail: "Show the current branch's PR, checks, reviews and open PRs (gh)", Action: a.openPRView},
 		{Label: "Hide Pane", Detail: "Hide the focused pane but keep it running", Action: a.hideActivePane},
 		{Label: "Restore Hidden Pane…", Detail: "Bring back a hidden pane of this tab", Action: a.openHiddenPanesModal},
@@ -238,16 +238,21 @@ func (a *App) openCommandPalette() {
 		{Label: "Quick Open File", Detail: "Fuzzy open a file into Read-Only preview", Badge: "Ctrl+P", Action: func() {
 			a.openQuickOpenModal()
 		}},
-		{Label: "New Tab", Detail: "Open a new tab with its own layout in this task", Badge: "Alt+Shift+N", Action: a.newWorkspaceTab},
-		{Label: "Next Tab", Detail: "Switch to the next tab of this task", Badge: "Alt+.", Action: func() { a.cycleWorkspaceTab(1) }},
-		{Label: "Previous Tab", Detail: "Switch to the previous tab of this task", Badge: "Alt+,", Action: func() { a.cycleWorkspaceTab(-1) }},
-		{Label: "Switch Tab…", Detail: "Choose a tab in this task", Action: a.openWorkspaceTabsModal},
+		{Label: "New Tab", Detail: "Open a new tab with its own layout in this workspace", Badge: "Alt+Shift+N", Action: a.newWorkspaceTab},
+		{Label: "Next Tab", Detail: "Switch to the next tab of this workspace", Badge: "Alt+.", Action: func() { a.cycleWorkspaceTab(1) }},
+		{Label: "Previous Tab", Detail: "Switch to the previous tab of this workspace", Badge: "Alt+,", Action: func() { a.cycleWorkspaceTab(-1) }},
+		{Label: "Switch Tab…", Detail: "Choose a tab in this workspace", Action: a.openWorkspaceTabsModal},
 		{Label: "Rename Tab", Detail: "Name the current tab (empty restores auto name)", Action: a.openRenameTabModal},
 		{Label: "Close Tab", Detail: "Close the current tab and all of its panes", Badge: "Alt+Shift+W", Action: a.closeActiveTab},
-		{Label: "New Task", Detail: "Start an isolated task in a shared root or Git worktree", Badge: "Alt+N", Action: func() {
+		{Label: "New Workspace", Detail: "Start an isolated workspace in a shared root or Git worktree", Badge: "Alt+N", Action: func() {
 			a.openNewWorkspaceModal()
 		}},
-		{Label: "Close Task", Detail: "Close the current task and all of its tabs", Action: func() {
+		{Label: "Rename Workspace", Detail: "Name the current workspace (empty restores auto name)", Action: func() {
+			if ws := a.mgr.ActiveWorkspace(); ws != nil {
+				a.openRenameWorkspaceModal(ws.ID)
+			}
+		}},
+		{Label: "Close Workspace", Detail: "Close the current workspace and all of its tabs", Action: func() {
 			if ws := a.mgr.ActiveWorkspace(); ws != nil {
 				a.closeWorkspace(ws.ID)
 			}
@@ -278,7 +283,7 @@ func (a *App) openCommandPalette() {
 			a.openSplitPickerModal(core.SplitVertical)
 		}},
 		{Label: "Toggle Pane Zoom", Detail: "Maximize or restore active pane", Badge: "Alt+Z", Action: a.toggleZoom},
-		{Label: "Toggle Task Sidebar", Detail: "Show or hide the left task list", Badge: "Ctrl+B", Action: a.toggleSidebar},
+		{Label: "Toggle Workspace Sidebar", Detail: "Show or hide the left workspace list", Badge: "Ctrl+B", Action: a.toggleSidebar},
 	}
 	if ws != nil && ws.PrimaryAgent() != nil {
 		items = append(items,
@@ -305,7 +310,7 @@ func (a *App) openCommandPalette() {
 	}
 	if a.daemon != nil {
 		items = append(items,
-			ModalItem{Label: "Detach from Daemon", Detail: "Leave tasks running in background", Badge: "Ctrl+Q", Action: func() {
+			ModalItem{Label: "Detach from Daemon", Detail: "Leave workspaces running in background", Badge: "Ctrl+Q", Action: func() {
 				a.detachReq = true
 			}},
 			ModalItem{Label: "Shutdown Daemon", Detail: "Stop background daemon and all panes", Action: func() {
@@ -364,6 +369,18 @@ func (a *App) openRenameTabModal() {
 		Placeholder: "Tab name (empty = auto)…",
 		Hint:        "Enter saves · Esc cancels",
 		OnSubmit:    a.mgr.RenameWorkspaceTab,
+	})
+}
+
+// openRenameWorkspaceModal renames a workspace; an empty name restores the auto name.
+func (a *App) openRenameWorkspaceModal(wsID int) {
+	a.openModal(&Modal{
+		Title:       "Rename Workspace",
+		Placeholder: "Workspace name (empty = branch / folder name)…",
+		Hint:        "Enter saves · Esc cancels",
+		OnSubmit: func(name string) {
+			a.mgr.RenameWorkspace(wsID, name)
+		},
 	})
 }
 
@@ -453,7 +470,7 @@ func (a *App) openQuickOpenModal() {
 	}
 	a.openModal(&Modal{
 		Title:       "Quick Open File (Read-Only)",
-		Placeholder: "Filter task files…",
+		Placeholder: "Filter workspace files…",
 		Hint:        "Enter opens file in Read-Only preview · Esc cancels",
 		Filterable:  true,
 		Items:       items,
@@ -472,7 +489,7 @@ func (a *App) openSplitPickerModal(axis core.SplitAxis) {
 		Filterable:  true,
 		mouseSelect: true,
 		Items: []ModalItem{
-			{Label: "Terminal Pane", Detail: "Live PTY shell in current task", Badge: "term", Action: func() {
+			{Label: "Terminal Pane", Detail: "Live PTY shell in current workspace", Badge: "term", Action: func() {
 				_, _ = a.mgr.SplitActive(axis, core.PaneTerminal)
 				a.SyncFocusWithActivePane()
 			}},
@@ -494,19 +511,19 @@ func (a *App) openSplitPickerModal(axis core.SplitAxis) {
 
 func (a *App) openNewWorkspaceModal() {
 	a.openModal(&Modal{
-		Title:       "New Task",
+		Title:       "New Workspace",
 		Placeholder: "Choose isolation mode…",
 		Hint:        "Git Worktree isolates branch, files, terminal cwd & diff review",
 		Filterable:  true,
 		Items: []ModalItem{
 			{
-				Label:  "New Git Worktree Task",
+				Label:  "New Git Worktree Workspace",
 				Detail: "Create an isolated branch & directory under .worktrees/",
 				Badge:  "Recommended",
 				Action: func() {
 					a.openModal(&Modal{
 						Title:       "Create Git Worktree",
-						Placeholder: "Branch / task name (e.g. fix-auth)…",
+						Placeholder: "Branch / workspace name (e.g. fix-auth)…",
 						Hint:        "Enter creates worktree & opens Agent · Esc cancels",
 						OnSubmit: func(name string) {
 							name = strings.TrimSpace(name)
@@ -529,12 +546,12 @@ func (a *App) openNewWorkspaceModal() {
 				},
 			},
 			{
-				Label:  "New Shared Task",
+				Label:  "New Shared Workspace",
 				Detail: "Share the current repository root with a fresh Agent & Terminal",
 				Action: func() {
 					ws, _ := a.mgr.CreateSharedWorkspace("", core.PaneAgent)
 					a.SyncFocusWithActivePane()
-					a.Toast("Created task: " + ws.DisplayTitle())
+					a.Toast("Created workspace: " + ws.DisplayTitle())
 				},
 			},
 		},
@@ -586,7 +603,7 @@ func (a *App) openAgentPickerModal() {
 	a.openModal(&Modal{
 		Title:       "Switch Agent",
 		Placeholder: "Filter agents…",
-		Hint:        "Enter switches the active agent of this task",
+		Hint:        "Enter switches the active agent of this workspace",
 		Filterable:  true,
 		Items:       items,
 	})
@@ -664,7 +681,7 @@ func (a *App) openModelPickerModal() {
 	a.openModal(&Modal{
 		Title:       "Select LLM Provider & Model",
 		Placeholder: "Filter models…",
-		Hint:        "* Current model · Enter selects for current task",
+		Hint:        "* Current model · Enter selects for current workspace",
 		Filterable:  true,
 		Items:       items,
 	})

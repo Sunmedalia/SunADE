@@ -108,7 +108,7 @@ func TestWorkspaceTabsKeepPaneOperationsInTheirLayouts(t *testing.T) {
 		t.Fatalf("closing a tab should remove only its panes, got %v", err)
 	}
 	if err := mgr.CloseWorkspaceTab(ws.ID, second.ID); err == nil {
-		t.Fatal("expected the last tab in the task to stay open")
+		t.Fatal("expected the last tab in the workspace to stay open")
 	}
 }
 
