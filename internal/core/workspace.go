@@ -65,7 +65,7 @@ func (p *Pane) ActiveTerminal() *TerminalTab {
 	return p.Terms[p.ActiveTab]
 }
 
-// Workspace represents one isolated development task (either sharing the main
+// Workspace represents one isolated development workspace (either sharing the main
 // repository root or running in its own Git Worktree & branch).
 type Workspace struct {
 	ID         int
@@ -516,7 +516,7 @@ func (m *WorkspaceManager) CreateSharedWorkspace(title string, initialKind PaneK
 		branch = st.Branch
 	}
 	if strings.TrimSpace(title) == "" {
-		title = fmt.Sprintf("task-%d", m.nextWSID)
+		title = fmt.Sprintf("workspace-%d", m.nextWSID)
 	}
 	ws, p := m.newWorkspaceLocked(title, m.root, false, branch, "", initialKind)
 	m.workspaces = append(m.workspaces, ws)

@@ -7,7 +7,7 @@ import (
 
 type WorkspaceTabStatus struct {
 	ID     int
-	Index  int    // 1-based position in the task
+	Index  int    // 1-based position in the workspace
 	Title  string // user title, or auto "<primary pane>"
 	Active bool
 	Hidden int // number of hidden (kept-alive) panes
@@ -104,7 +104,7 @@ func (m *WorkspaceManager) CycleWorkspaceTab(delta int) bool {
 	return true
 }
 
-// ActiveWorkspaceTabID returns the active task and tab IDs.
+// ActiveWorkspaceTabID returns the active workspace and tab IDs.
 func (m *WorkspaceManager) ActiveWorkspaceTabID() (workspaceID, tabID int) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -136,7 +136,7 @@ func (m *WorkspaceManager) TabActivity(workspaceID, tabID int) (busy bool) {
 	return false
 }
 
-// WorkspaceActivity reports whether closing the task would stop a running agent or live shell.
+// WorkspaceActivity reports whether closing the workspace would stop a running agent or live shell.
 func (m *WorkspaceManager) WorkspaceActivity(workspaceID int) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -233,11 +233,11 @@ func (m *WorkspaceManager) CloseWorkspaceTab(workspaceID, tabID int) error {
 	ws, idx := m.findActiveWorkspaceTabLocked(workspaceID, tabID)
 	if idx < 0 {
 		m.mu.Unlock()
-		return fmt.Errorf("tab %d not found in the current task", tabID)
+		return fmt.Errorf("tab %d not found in the current workspace", tabID)
 	}
 	if len(ws.tabs) == 1 {
 		m.mu.Unlock()
-		return fmt.Errorf("cannot close the last tab in a task")
+		return fmt.Errorf("cannot close the last tab in a workspace")
 	}
 	tab := ws.tabs[idx]
 	ids := tab.allPaneIDs()

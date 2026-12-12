@@ -80,7 +80,7 @@ func (a *App) closeWorkspaceTab(wsID, tabID int) {
 	a.openConfirmModal("Close Tab?", "Running shells / agent turns in this tab will be stopped", "Close tab", doClose)
 }
 
-// closeWorkspace closes a task after confirmation; worktree tasks can also drop the worktree.
+// closeWorkspace closes a workspace after confirmation; worktree workspaces can also drop the worktree.
 func (a *App) closeWorkspace(wsID int) {
 	workspaces := a.mgr.Workspaces()
 	var target *core.Workspace
@@ -100,16 +100,16 @@ func (a *App) closeWorkspace(wsID int) {
 				return
 			}
 			a.SyncFocusWithActivePane()
-			a.Toast("Closed task " + title)
+			a.Toast("Closed workspace " + title)
 		}
 	}
 	if len(workspaces) <= 1 {
 		doClose(false)()
 		return
 	}
-	detail := "All tabs, shells and agents of this task will be stopped"
+	detail := "All tabs, shells and agents of this workspace will be stopped"
 	if !a.mgr.WorkspaceActivity(wsID) {
-		detail = "All tabs of this task will be closed"
+		detail = "All tabs of this workspace will be closed"
 	}
 	var extra []ModalItem
 	if target.IsWorktree {
@@ -119,7 +119,7 @@ func (a *App) closeWorkspace(wsID int) {
 			Action: doClose(true),
 		})
 	}
-	a.openConfirmModal(fmt.Sprintf("Close Task %q?", title), detail, "Close task", doClose(false), extra...)
+	a.openConfirmModal(fmt.Sprintf("Close Workspace %q?", title), detail, "Close workspace", doClose(false), extra...)
 }
 
 func (a *App) cycleWorkspaceTab(delta int) {

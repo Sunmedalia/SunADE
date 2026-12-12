@@ -68,23 +68,23 @@ func screenText(scr tcell.Screen) string {
 func TestInitialRenderWideAndNarrow(t *testing.T) {
 	app, scr, mt, _ := newTestApp(t, 140, 40)
 	txt := screenText(scr)
-	if !strings.Contains(txt, "dodo") || !strings.Contains(txt, "TASKS") {
-		t.Fatalf("expected brand and TASKS rail on wide screen:\n%s", txt)
+	if !strings.Contains(txt, "dodo") || !strings.Contains(txt, "WORKSPACES") {
+		t.Fatalf("expected brand and WORKSPACES rail on wide screen:\n%s", txt)
 	}
 	header := strings.SplitN(txt, "\n", 2)[0]
 	if controls := strings.Join(strings.Fields(header), " "); !strings.HasPrefix(controls, "◧ Files Diff Term │ Cmd + Tab ") {
 		t.Fatalf("expected pane actions grouped at the left edge: %s", header)
 	}
 	if app.canvasRect.Y != 1 {
-		t.Fatalf("a single-tab task should not reserve a tab strip row, canvas starts at %d", app.canvasRect.Y)
+		t.Fatalf("a single-tab workspace should not reserve a tab strip row, canvas starts at %d", app.canvasRect.Y)
 	}
 	// Narrow screen auto-hides sidebar without panicking
 	mt.SetSize(vt.Coord{X: 72, Y: 20})
 	scr.Sync()
 	app.Draw()
 	narrow := screenText(scr)
-	if strings.Contains(narrow, "TASKS") {
-		t.Fatalf("expected TASKS rail auto-hidden on narrow screen")
+	if strings.Contains(narrow, "WORKSPACES") {
+		t.Fatalf("expected WORKSPACES rail auto-hidden on narrow screen")
 	}
 }
 
@@ -120,7 +120,7 @@ func TestCompactTopActionsRemainClickable(t *testing.T) {
 	}
 }
 
-func TestTaskSidebarAndWorkspaceTabButtons(t *testing.T) {
+func TestWorkspaceSidebarAndTabButtons(t *testing.T) {
 	app, scr, mt, _ := newTestApp(t, 140, 40)
 	clickLabel := func(y int, label string) {
 		t.Helper()
@@ -141,11 +141,11 @@ func TestTaskSidebarAndWorkspaceTabButtons(t *testing.T) {
 	}
 	clickLabel(0, "◧")
 	if app.sidebarRect.W != 0 {
-		t.Fatal("expected Tasks button to hide the sidebar")
+		t.Fatal("expected Workspaces button to hide the sidebar")
 	}
 	clickLabel(0, "◧")
 	if app.sidebarRect.W == 0 {
-		t.Fatal("expected Tasks button to show the sidebar")
+		t.Fatal("expected Workspaces button to show the sidebar")
 	}
 
 	ws := app.mgr.ActiveWorkspace()
@@ -156,7 +156,7 @@ func TestTaskSidebarAndWorkspaceTabButtons(t *testing.T) {
 		t.Fatal("expected a new tab with its own panes and mouse hitboxes")
 	}
 	if app.canvasRect.Y != 2 {
-		t.Fatal("expected the tab strip to appear once the task has two tabs")
+		t.Fatal("expected the tab strip to appear once the workspace has two tabs")
 	}
 	_, tabs := app.mgr.WorkspaceTabs()
 	first, second := " "+fitLabel(tabs[0].Label(), tabLabelMax)+" ", " "+fitLabel(tabs[1].Label(), tabLabelMax)+" "
@@ -230,7 +230,7 @@ func TestTabShortcutsAndPrefixParity(t *testing.T) {
 	}
 }
 
-func TestCloseTaskAsksForConfirmation(t *testing.T) {
+func TestCloseWorkspaceAsksForConfirmation(t *testing.T) {
 	app, _, _, _ := newTestApp(t, 140, 40)
 	app.mgr.CreateSharedWorkspace("scratch", core.PaneAgent)
 	app.Draw()
@@ -238,18 +238,18 @@ func TestCloseTaskAsksForConfirmation(t *testing.T) {
 	app.sidebarIdx = 1
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone))
 	if app.modal == nil || !app.modal.Confirm {
-		t.Fatal("expected closing a task to ask first")
+		t.Fatal("expected closing a workspace to ask first")
 	}
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
 	if len(app.mgr.Workspaces()) != 2 {
-		t.Fatal("Esc must keep the task")
+		t.Fatal("Esc must keep the workspace")
 	}
 	app.focus = FocusSidebar
 	app.sidebarIdx = 1
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone))
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "y", tcell.ModNone))
 	if app.modal != nil || len(app.mgr.Workspaces()) != 1 {
-		t.Fatal("y should confirm closing the task")
+		t.Fatal("y should confirm closing the workspace")
 	}
 }
 
@@ -700,15 +700,15 @@ func TestUppercaseLocalKeysReachTheirHandlers(t *testing.T) {
 	}
 }
 
-func TestCloseLastTaskAndPaneSkipConfirm(t *testing.T) {
+func TestCloseLastWorkspaceAndPaneSkipConfirm(t *testing.T) {
 	app, _, _, _ := newTestApp(t, 140, 40)
 	ws := app.mgr.ActiveWorkspace()
 	app.closeWorkspace(ws.ID)
 	if app.modal != nil {
-		t.Fatal("expected closing the only task to skip confirmation modal")
+		t.Fatal("expected closing the only workspace to skip confirmation modal")
 	}
 	if !strings.Contains(app.toast, "cannot close") {
-		t.Fatalf("expected error toast for closing last task, got %q", app.toast)
+		t.Fatalf("expected error toast for closing last workspace, got %q", app.toast)
 	}
 	app.toast = ""
 	app.closePane(ws.ActivePaneID)
