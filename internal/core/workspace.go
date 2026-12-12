@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -510,11 +511,13 @@ func (m *WorkspaceManager) CreateSharedWorkspace(title string, initialKind PaneK
 	if initialKind == "" {
 		initialKind = PaneAgent
 	}
-	m.mu.Lock()
+	// Read git status before taking the lock: it spawns a subprocess and
+	// every render path needs m.mu.
 	branch := ""
 	if st, err := m.backend.GitReadStatus(context.Background(), m.root); err == nil {
 		branch = st.Branch
 	}
+	m.mu.Lock()
 	if strings.TrimSpace(title) == "" {
 		title = fmt.Sprintf("workspace-%d", m.nextWSID)
 	}
@@ -551,7 +554,11 @@ func (m *WorkspaceManager) CreateWorktreeWorkspace(ctx context.Context, name, ba
 }
 
 // CloseWorkspace closes a workspace (refuses closing the last remaining workspace).
-func (m *WorkspaceManager) CloseWorkspace(wsID int, removeWorktree bool) error {
+// When removeWorktree is set for a worktree workspace, the worktree directory is
+// removed afterwards (force discards uncommitted changes; the branch is always
+// kept). If that removal fails the workspace stays closed and the returned error
+// wraps ErrWorktreeKept.
+func (m *WorkspaceManager) CloseWorkspace(wsID int, removeWorktree, force bool) error {
 	m.mu.Lock()
 	if len(m.workspaces) <= 1 {
 		m.mu.Unlock()
@@ -584,12 +591,17 @@ func (m *WorkspaceManager) CloseWorkspace(wsID int, removeWorktree bool) error {
 	for _, p := range panes {
 		closePaneResources(p)
 	}
-	if removeWorktree && ws.IsWorktree {
-		_ = gitservice.RemoveWorktree(context.Background(), m.root, ws.Root, false, false)
-	}
 	m.emitChange()
+	if removeWorktree && ws.IsWorktree {
+		if err := gitservice.RemoveWorktree(context.Background(), m.root, ws.Root, force, false); err != nil {
+			return fmt.Errorf("%w: %w", ErrWorktreeKept, err)
+		}
+	}
 	return nil
 }
+
+// ErrWorktreeKept reports that a workspace was closed but its worktree could not be removed.
+var ErrWorktreeKept = errors.New("workspace closed, but worktree kept")
 
 func closePaneResources(p *Pane) {
 	if p == nil {

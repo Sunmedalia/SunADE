@@ -21,7 +21,7 @@ dodo 是终端原生的 AI Agent 工作台。本文按“先建立概念 → 再
 
 | 层级 | 含义 | 典型操作 |
 |---|---|---|
-| **Workspace** | 一项独立的工作，绑定一个目录：共享仓库根目录，或独立的 Git Worktree（独立分支）。每个 Workspace 有自己的 Diff 审阅基线。与命令行、`dodo mux` 中的 *workspace* 一致。 | `Alt+N` 新建，`Alt+1..9` 切换，侧栏 `x` 关闭 |
+| **Workspace** | 一项独立的工作，绑定一个目录：共享仓库根目录，或独立的 Git Worktree（独立分支）。每个 Workspace 有自己的 Diff 审阅基线。与命令行、`dodo mux` 中的 *workspace* 一致。 | `Alt+N` 新建，`Alt+1..9` 切换，侧栏 `r` 重命名、`x` 关闭 |
 | **Tab** | Workspace 内的一个布局页。每个 Tab 有独立的分屏、焦点与缩放状态，适合把“写代码”和“跑测试”分开摆放。 | `Alt+Shift+N` 新建，`Alt+,` / `Alt+.` 切换 |
 | **Pane** | Tab 中的一个面板，共四种：**Agent**、**Terminal**、**Diff**、**Files**（只读）。 | `Alt+A/T/D/F` 打开或聚焦，`Alt+V/S` 自由分屏 |
 
@@ -160,7 +160,7 @@ Diff 面板汇总当前 Workspace 中 Agent 的改动以及 Git 工作区的改�
 
 ### Workspace 列表（侧栏）
 
-`Alt+h` 从最左侧的面板进入侧栏。`j/k` 选择，`Enter` 切换，`n` 新建，`x` 关闭（会先确认），`Esc` / `l` 返回面板。
+`Alt+h` 从最左侧的面板进入侧栏。`j/k` 选择，`Enter` 切换，`n` 新建，`r` 重命名（留空恢复为分支名 / 目录名），`x` 关闭（会先确认），`Esc` / `l` 返回面板。命令面板中也有 “Rename Workspace”。
 
 ### 弹窗
 
@@ -224,7 +224,7 @@ Agent 写入的文件会进入当前 Workspace 的 Diff 审阅列表，顶栏和
 - **Git Worktree Workspace**（推荐）：在 `<仓库>/.worktrees/<名称>` 下创建独立工作树和 `dodo/<名称>` 分支。终端工作目录、Files 预览与 Diff 基线都限定在这个工作树内，多个 Agent 可以并行修改而互不干扰。
 - **Shared Workspace**：与主仓库共享同一目录，适合不需要隔离的辅助工作。
 
-关闭 Worktree Workspace 时，确认框中可以选择 **Close & remove worktree** 同时删除工作树目录（分支保留）。
+关闭 Worktree Workspace 时，确认框中可以选择 **Close & remove worktree** 同时删除工作树目录（分支保留）。若工作树有未提交改动，该选项变为 **Close & force-remove worktree** 并注明将丢弃的改动数；删除失败时 Workspace 照常关闭，底栏提示工作树被保留的原因。
 
 ## 后台守护进程
 

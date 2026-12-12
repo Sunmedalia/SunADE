@@ -396,7 +396,7 @@ func (a *App) focusHints() string {
 	case FocusFiles:
 		return "l/Enter Open · h/Esc Back · / Filter · v Select · @ Agent"
 	case FocusSidebar:
-		return "j/k Select · Enter Switch · n New · x Close · Esc Back"
+		return "j/k Select · Enter Switch · n New · r Rename · x Close · Esc Back"
 	}
 	return ""
 }

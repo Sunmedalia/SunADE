@@ -245,6 +245,11 @@ func (a *App) openCommandPalette() {
 		{Label: "New Workspace", Detail: "Start an isolated workspace in a shared root or Git worktree", Badge: "Alt+N", Action: func() {
 			a.openNewWorkspaceModal()
 		}},
+		{Label: "Rename Workspace", Detail: "Name the current workspace (empty restores auto name)", Action: func() {
+			if ws := a.mgr.ActiveWorkspace(); ws != nil {
+				a.openRenameWorkspaceModal(ws.ID)
+			}
+		}},
 		{Label: "Close Workspace", Detail: "Close the current workspace and all of its tabs", Action: func() {
 			if ws := a.mgr.ActiveWorkspace(); ws != nil {
 				a.closeWorkspace(ws.ID)
@@ -362,6 +367,18 @@ func (a *App) openRenameTabModal() {
 		Placeholder: "Tab name (empty = auto)…",
 		Hint:        "Enter saves · Esc cancels",
 		OnSubmit:    a.mgr.RenameWorkspaceTab,
+	})
+}
+
+// openRenameWorkspaceModal renames a workspace; an empty name restores the auto name.
+func (a *App) openRenameWorkspaceModal(wsID int) {
+	a.openModal(&Modal{
+		Title:       "Rename Workspace",
+		Placeholder: "Workspace name (empty = branch / folder name)…",
+		Hint:        "Enter saves · Esc cancels",
+		OnSubmit: func(name string) {
+			a.mgr.RenameWorkspace(wsID, name)
+		},
 	})
 }
 

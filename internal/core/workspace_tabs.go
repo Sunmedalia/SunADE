@@ -269,3 +269,22 @@ func (m *WorkspaceManager) findActiveWorkspaceTabLocked(workspaceID, tabID int) 
 	}
 	return nil, -1
 }
+
+// RenameWorkspace sets a workspace's title; an empty title restores the auto
+// name (branch, then root directory name).
+func (m *WorkspaceManager) RenameWorkspace(wsID int, title string) bool {
+	m.mu.Lock()
+	var found bool
+	for _, ws := range m.workspaces {
+		if ws.ID == wsID {
+			ws.Title = strings.TrimSpace(title)
+			found = true
+			break
+		}
+	}
+	m.mu.Unlock()
+	if found {
+		m.emitChange()
+	}
+	return found
+}

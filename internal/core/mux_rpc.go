@@ -910,7 +910,7 @@ func (m *WorkspaceManager) muxKillWorkspace(req daemon.MuxTargetRequest) (daemon
 	}
 	wsID := ws.ID
 	m.mu.Unlock()
-	if err := m.CloseWorkspace(wsID, false); err != nil {
+	if err := m.CloseWorkspace(wsID, false, false); err != nil {
 		return daemon.MuxOKResponse{}, invalidControl(err.Error())
 	}
 	return daemon.MuxOKResponse{OK: true, WorkspaceID: wsID}, nil
