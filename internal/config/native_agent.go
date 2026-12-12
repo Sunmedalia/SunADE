@@ -14,11 +14,25 @@ import (
 )
 
 // NativeAgentID is the reserved agent identifier for Dodo's built-in Go agent harness.
-const NativeAgentID = "dodo-native"
+const NativeAgentID = "dodo"
 
-// IsNativeAgentID reports whether id refers to Dodo's built-in Go agent harness.
+// legacyNativeAgentIDs are older identifiers for the built-in agent that are
+// still accepted (and normalized to NativeAgentID) so existing configs keep working.
+var legacyNativeAgentIDs = []string{"dodo-native", "native"}
+
+// IsNativeAgentID reports whether id refers to Dodo's built-in Go agent harness
+// (current ID "dodo" or a legacy alias such as "dodo-native").
 func IsNativeAgentID(id string) bool {
-	return strings.EqualFold(strings.TrimSpace(id), NativeAgentID)
+	id = strings.TrimSpace(id)
+	if strings.EqualFold(id, NativeAgentID) {
+		return true
+	}
+	for _, legacy := range legacyNativeAgentIDs {
+		if strings.EqualFold(id, legacy) {
+			return true
+		}
+	}
+	return false
 }
 
 // ModelConfig optionally describes context limits and pricing overrides for a model.

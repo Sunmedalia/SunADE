@@ -130,8 +130,8 @@ func (s *Server) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.
 				},
 			},
 			AgentInfo: &acp.ClientInfo{
-				Name:    "dodo-native",
-				Title:   "Dodo Native Agent",
+				Name:    config.NativeAgentID,
+				Title:   "dodo",
 				Version: s.opts.Version,
 			},
 		}
@@ -346,7 +346,7 @@ func (s *Server) createSession(ctx context.Context, conn *jsonrpc2.Conn, cwd, se
 		}
 	}
 	if provider == nil {
-		return nil, errors.New("no LLM provider configured for Dodo Native Agent")
+		return nil, errors.New("no LLM provider configured for dodo")
 	}
 
 	host := agent.NewLocalHostEnv(cwd, false, s.opts.AutoApprove)
@@ -371,7 +371,7 @@ func (s *Server) createSession(ctx context.Context, conn *jsonrpc2.Conn, cwd, se
 	}
 
 	sess, err := harness.NewSession(harness.Options{
-		AgentName:        "Dodo Native",
+		AgentName:        config.NativeAgentID,
 		WorkspaceKey:     cwd,
 		SessionID:        sessionID,
 		SessionDir:       s.opts.SessionDir,

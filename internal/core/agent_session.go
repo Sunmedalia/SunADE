@@ -112,7 +112,7 @@ type agentRunner interface {
 }
 
 // AgentController provides one unified conversation & tool-execution state machine
-// backed by either Dodo's built-in Native Agent or an external ACP v1 Agent.
+// backed by either Dodo's built-in agent (dodo) or an external ACP v1 Agent.
 type AgentController struct {
 	mu      sync.RWMutex
 	root    string
@@ -156,14 +156,14 @@ func NewAgentController(root string, cfg config.Config, backend workspace.Backen
 		backend:         backend,
 		review:          rev,
 		notify:          notify,
-		agentID:         "dodo-native",
-		agentName:       "dodo-native",
+		agentID:         config.NativeAgentID,
+		agentName:       config.NativeAgentID,
 		isNative:        true,
 		mode:            cfg.NativeAgent.EffectiveMode(),
 		state:           "ready",
 		providerFactory: llm.NewProvider,
 	}
-	if id := strings.TrimSpace(cfg.DefaultAgent); id != "" && id != "dodo-native" && id != "native" {
+	if id := strings.TrimSpace(cfg.DefaultAgent); id != "" && !config.IsNativeAgentID(id) {
 		if ag, ok := cfg.Agents[id]; ok && !ag.Disabled {
 			ac.agentID = id
 			ac.agentName = ag.Name
@@ -256,7 +256,7 @@ func (a *AgentController) Snapshot() AgentSnapshot {
 	}
 }
 
-// SwitchAgent changes the active agent for this workspace ("dodo-native" or an ACP agent ID).
+// SwitchAgent changes the active agent for this workspace ("dodo" or an ACP agent ID).
 func (a *AgentController) SwitchAgent(agentID string) error {
 	agentID = strings.TrimSpace(agentID)
 	a.mu.Lock()
@@ -268,7 +268,7 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 		a.mu.Unlock()
 		return fmt.Errorf("wait for the current turn before switching agents")
 	}
-	if agentID != "" && agentID != "native" && agentID != "dodo-native" {
+	if agentID != "" && !config.IsNativeAgentID(agentID) {
 		if ag, ok := a.cfg.Agents[agentID]; !ok || ag.Disabled {
 			a.mu.Unlock()
 			return fmt.Errorf("unavailable agent %q", agentID)
@@ -282,12 +282,12 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 	a.lastError = ""
 	a.cancelAllPermissionsLocked()
 
-	if agentID == "" || agentID == "dodo-native" || agentID == "native" {
+	if agentID == "" || config.IsNativeAgentID(agentID) {
 		if !a.isNative {
 			a.mode = a.cfg.NativeAgent.EffectiveMode()
 		}
-		a.agentID = "dodo-native"
-		a.agentName = "dodo-native"
+		a.agentID = config.NativeAgentID
+		a.agentName = config.NativeAgentID
 		a.isNative = true
 		pid, _, mod := config.ResolveActiveNativeProvider(a.cfg.NativeAgent, a.cfg.AgentSecrets)
 		a.providerID = pid
@@ -296,7 +296,7 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 			a.mode = "auto"
 		}
 		a.state = "ready"
-		a.appendSystemLocked("Switched to built-in Native Agent (" + a.modelLabelLocked() + ")")
+		a.appendSystemLocked("Switched to dodo (" + a.modelLabelLocked() + ")")
 		a.mu.Unlock()
 		if old != nil {
 			old.Close()
@@ -367,7 +367,7 @@ func (a *AgentController) SetNativeProviderModel(providerID, model string) error
 		a.resetUsageLocked()
 	}
 	a.isNative = true
-	a.agentID, a.agentName = "dodo-native", "dodo-native"
+	a.agentID, a.agentName = config.NativeAgentID, config.NativeAgentID
 	a.providerID, a.model = providerID, model
 	a.cfg.NativeAgent.DefaultProvider, a.cfg.NativeAgent.DefaultModel = providerID, model
 	a.state, a.lastError = "ready", ""

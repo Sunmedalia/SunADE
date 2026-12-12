@@ -111,11 +111,11 @@ func (r *acpRunner) SetMode(mode string) error {
 }
 
 func (r *acpRunner) Rewind(_ context.Context) (string, error) {
-	return "", errors.New("rewind is only supported by the built-in Native Agent")
+	return "", errors.New("rewind is only supported by the built-in dodo agent")
 }
 
 func (r *acpRunner) Compact(_ context.Context) (string, error) {
-	return "", errors.New("compact is only supported by the built-in Native Agent")
+	return "", errors.New("compact is only supported by the built-in dodo agent")
 }
 
 func (r *acpRunner) Close() {

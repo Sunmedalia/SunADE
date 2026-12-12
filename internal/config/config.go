@@ -251,7 +251,7 @@ func DoctorWithOptions(c Config, opts DoctorOptions) string {
 		}
 	}
 
-	out += "\nNative Agent:\n"
+	out += "\ndodo (built-in agent):\n"
 	provID, provCfg, model := ResolveActiveNativeProvider(c.NativeAgent, c.AgentSecrets)
 	if provID != "" {
 		_, keySrc := ResolveProviderAPIKey(provID, provCfg, c.AgentSecrets)

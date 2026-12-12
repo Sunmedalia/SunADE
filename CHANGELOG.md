@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **内置 Agent 更名为 `dodo`**：内置 Go Agent 的 ID、面板标题、系统提示与 ACP/MCP 客户端名称统一由 `dodo-native` / “Dodo Native Agent” 改为 `dodo`；旧 ID `dodo-native`、`native` 仍被识别（`defaultAgent` 加载时自动规范为 `dodo`），`dodo` 作为保留 ID 不可再用作 ACP Agent 的键名。
+
 - **工作台布局与交互逻辑优化（`internal/core` / `internal/tui`）**：
   - **隐藏保活**：`Alt+T/D/F` 与顶栏 Files/Diff/Term 按钮的“收起”改为隐藏面板而非销毁，终端 PTY、Agent 会话与视图状态保留，再次打开时恢复到原来的位置与比例；顶栏按钮三态显示（可见 / `•` 已隐藏 / 未打开），命令面板新增 “Hide Pane” 与 “Restore Hidden Pane…”。`Alt+W` / 面板 `×` 仍为真正关闭；`dodo mux list-panes` 用 `H` 标记隐藏面板。
   - **统一 Task → Tab → Pane 命名与 Tab 键位**：侧栏改名 `TASKS` 并显示多 Tab 计数；Tab 自动以主面板命名（如 `1 dodo-native`、`2 Term`），支持 “Rename Tab”；新增 `Alt+Shift+N` 新建、`Alt+,` / `Alt+.` 切换、`Alt+Shift+W` 关闭 Tab（`Ctrl+Space` 前缀 `+` `,` `.` `&`）。

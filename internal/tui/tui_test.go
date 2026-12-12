@@ -345,7 +345,7 @@ func TestAgentSlashAutocompleteAndDiffReviewFlow(t *testing.T) {
 
 	// Simulate an agent file edit and accept its hunk in Diff Review pane
 	path := filepath.Join(dir, "main.go")
-	ws.Review.RecordAgentWrite(path, "package main\n", true, "package main\n// edited\n", "dodo-native")
+	ws.Review.RecordAgentWrite(path, "package main\n", true, "package main\n// edited\n", "dodo")
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "d", tcell.ModAlt))
 	app.Draw()
 	if ws.Review.Summary().PendingFiles != 1 {
@@ -666,7 +666,7 @@ func TestUppercaseLocalKeysReachTheirHandlers(t *testing.T) {
 	ws := app.mgr.ActiveWorkspace()
 	for _, name := range []string{"a.go", "b.go"} {
 		path := filepath.Join(dir, name)
-		ws.Review.RecordAgentWrite(path, "package main\n", true, "package main\n// edited\n", "dodo-native")
+		ws.Review.RecordAgentWrite(path, "package main\n", true, "package main\n// edited\n", "dodo")
 	}
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "d", tcell.ModAlt))
 	app.Draw()

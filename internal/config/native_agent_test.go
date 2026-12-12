@@ -381,3 +381,34 @@ func TestNativeAgentModesContextWindowAndAutoCompactConfig(t *testing.T) {
 		t.Fatalf("expected contextWindow validation error, got %v", err)
 	}
 }
+
+func TestNativeAgentIDLegacyAliasesNormalizeToDodo(t *testing.T) {
+	if NativeAgentID != "dodo" {
+		t.Fatalf("NativeAgentID = %q, want dodo", NativeAgentID)
+	}
+	for _, id := range []string{"dodo", "DODO", " dodo-native ", "native"} {
+		if !IsNativeAgentID(id) {
+			t.Fatalf("IsNativeAgentID(%q) = false, want true", id)
+		}
+	}
+	for _, id := range []string{"", "claude", "dodo-x"} {
+		if IsNativeAgentID(id) {
+			t.Fatalf("IsNativeAgentID(%q) = true, want false", id)
+		}
+	}
+	for _, legacy := range []string{"dodo-native", "native"} {
+		c := Default()
+		c.DefaultAgent = legacy
+		if err := c.normalizeAgents(); err != nil {
+			t.Fatal(err)
+		}
+		if c.DefaultAgent != NativeAgentID {
+			t.Fatalf("legacy defaultAgent %q normalized to %q, want %q", legacy, c.DefaultAgent, NativeAgentID)
+		}
+	}
+	c := Default()
+	c.Agents["dodo"] = AgentConfig{Command: "x"}
+	if err := c.normalizeAgents(); err == nil {
+		t.Fatal("ACP agent keyed with reserved built-in ID must be rejected")
+	}
+}

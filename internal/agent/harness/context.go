@@ -150,7 +150,7 @@ func joinHostPath(root, rel string, isRemote bool) string {
 //   - Section 2 (dynamic, CachePoint=false): active mode directive so switching between Plan/Auto/Bypass
 //     never invalidates the static prefix above it.
 func BuildSystemSections(mode string, host agent.HostEnv, pm ProjectMemory, repoMap string) []llm.SystemSection {
-	core := strings.TrimSpace(`You are Dodo Native Agent, an autonomous software engineering agent running inside Dodo.
+	core := strings.TrimSpace(`You are dodo, an autonomous software engineering agent running inside Dodo.
 
 Core Operating Rules:
 1. Verify before claiming: inspect real code with tools before proposing changes, and run tests/build checks after edits whenever possible.

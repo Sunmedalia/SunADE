@@ -31,8 +31,8 @@ dodo 是终端原生的 AI Agent 工作台。本文按“先建立概念 → 再
 
 ```
 ◧ Files Diff Term │ Cmd + Tab  ◆ dodo · main  ⎇ main        ZOOM ⠋ 1 active Δ2 ⚠ 1 perm   ← 顶栏
- 1 dodo-native ×  2 Term   + Tab                                                       ← Tab 栏（≥2 个 Tab 时才出现）
-┌ TASKS ──────┐╭─ ◆ dodo-native · claude-sonnet-4-5 [auto] ─ ◫ ⊟ × ╮╭─ ▸ Terminal ─ × ╮
+ 1 dodo ×  2 Term   + Tab                                                              ← Tab 栏（≥2 个 Tab 时才出现）
+┌ TASKS ──────┐╭─ ◆ dodo · claude-sonnet-4-5 [auto] ──────── ◫ ⊟ × ╮╭─ ▸ Terminal ─ × ╮
 │ 1 main    ● ││                                                    ││                 │
 │ 2 fix-auth⠋ ││                 Agent 对话流                       ││                 │
 │   ⎇ fix-auth││                                                    │╰─────────────────╯
@@ -102,8 +102,8 @@ dodo 是终端原生的 AI Agent 工作台。本文按“先建立概念 → 再
 
 | 键 | 功能 |
 |---|---|
-| `Enter` | 发送；Native Agent 执行中时作为引导（Steer）调整当前任务 |
-| `Ctrl+G` | Native Agent 执行中时将消息排入队列，在当前任务结束后继续执行 |
+| `Enter` | 发送；dodo 执行中时作为引导（Steer）调整当前任务 |
+| `Ctrl+G` | dodo 执行中时将消息排入队列，在当前任务结束后继续执行 |
 | `Alt+Enter` / `Shift+Enter` / `Ctrl+J` | 换行 |
 | `Tab` | 切换模式：`auto` → `plan` → `ask` → `review` |
 | `/` | 弹出 slash 命令补全；`@` 弹出文件补全（支持 `@path:L10-L30` 与带空格路径 `@"my file.go":L12`）。补全弹窗中 `↑/↓` 选择，`Tab` / `Enter` 确认，`Esc` 关闭 |
@@ -179,9 +179,9 @@ Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，
 
 ### 切换 Agent、模型与 API Key
 
-- **Native Agent**（`dodo-native`）是内置的纯 Go Agent，支持 Anthropic、OpenAI、Gemini、DeepSeek，以及 Ollama 等 OpenAI 兼容服务。
+- **dodo**（ID `dodo`，旧 ID `dodo-native` 仍兼容）是内置的纯 Go Agent，支持 Anthropic、OpenAI、Gemini、DeepSeek，以及 Ollama 等 OpenAI 兼容服务。
 - **ACP Agent**：Claude Code、Codex、Gemini CLI 等，通过 ACP v1 接入，需要在 `PATH` 中安装对应的适配器（如 `claude-agent-acp`、`codex-acp`）。`dodo --doctor` 会检查它们是否可用。
-- `/agent` 或命令面板 **Switch Agent** 切换 Agent；`/model` 选择 Native Agent 的 Provider 与模型；`/apikey` 保存 API Key。
+- `/agent` 或命令面板 **Switch Agent** 切换 Agent；`/model` 选择 dodo 的 Provider 与模型；`/apikey` 保存 API Key。
 
 ### 模式
 
@@ -204,7 +204,7 @@ Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，
 | `/apikey` | 配置 API Key |
 | `/worktree` | 新建 Git Worktree Task |
 | `/theme` | 切换主题 |
-| `/rewind` | 回滚 Native Agent 最近一次检查点的文件改动 |
+| `/rewind` | 回滚 dodo 最近一次检查点的文件改动 |
 | `/compact` | 压缩对话上下文 |
 | `/clear` | 清空对话，开始新会话 |
 | `/help` | 在对话中列出快捷键 |
@@ -265,12 +265,12 @@ dodo mux kill-pane %4
 ## 无头运行与 ACP 服务端
 
 ```sh
-dodo --doctor                                   # 检查工具链、Native Agent 与 ACP Agent
-dodo --agent-run "explain main.go"              # 无头运行一次 Native Agent
+dodo --doctor                                   # 检查工具链、内置 dodo 与 ACP Agent
+dodo --agent-run "explain main.go"              # 无头运行一次内置 dodo
 dodo --agent-run "fix the failing test" \
      --agent-mode auto --agent-auto-approve \
      --agent-max-steps 50 --agent-max-cost 2 --agent-timeout 30m --agent-json
-dodo --acp-serve                                # 以 ACP v1 stdio 服务端暴露 Native Agent
+dodo --acp-serve                                # 以 ACP v1 stdio 服务端暴露内置 dodo
 ```
 
 `--agent-run` 的退出码：`0` 完成，`1` 出错，`2` 取消、达到步数或预算上限、`max_tokens` 或模型拒绝。`--agent-provider` / `--agent-model` 可临时覆盖模型；`--agent-trust-workspace-mcp` 允许启动工作区里 `.dodo/mcp.json` / `.mcp.json` 声明的 MCP 服务器。
@@ -295,9 +295,9 @@ dodo --acp-serve                                # 以 ACP v1 stdio 服务端暴�
 | `shell` / `shellArgs` | 终端面板使用的 shell |
 | `terminalScrollback` | 终端回滚行数（默认 10000） |
 | `extraPaths` | 查找外部工具（如 ACP 适配器）时额外搜索的目录 |
-| `defaultAgent` | 新 Agent 面板默认使用的 Agent（默认 `dodo-native`） |
+| `defaultAgent` | 新 Agent 面板默认使用的 Agent（默认 `dodo`） |
 | `agents.<id>` | ACP Agent 定义：`command`、`args`、`sensitiveFilePolicy`（`confirm` / `block` / `allow`）、`permissionTimeoutSec` |
-| `nativeAgent.defaultProvider` / `defaultModel` / `defaultMode` | Native Agent 默认的 Provider、模型与模式 |
+| `nativeAgent.defaultProvider` / `defaultModel` / `defaultMode` | dodo 默认的 Provider、模型与模式 |
 | `nativeAgent.providers.<id>` | Provider 定义：`kind`（`anthropic` / `openai-chat` / `openai-responses` / `gemini`）、`baseURL`、`apiKeyEnv`、`defaultModel`、`models`、`headers` |
 | `nativeAgent.maxStepsPerTurn` / `maxCostUSDPerTurn` | 每轮步数与费用上限，`0` 表示不限 |
 | `nativeAgent.autoCompact` / `compactionThreshold` | 上下文达到阈值时自动压缩 |

@@ -182,6 +182,9 @@ func (c *Config) normalizeAgents() error {
 		if strings.TrimSpace(id) == "" {
 			return fmt.Errorf("agents: empty agent key")
 		}
+		if IsNativeAgentID(id) {
+			return fmt.Errorf("agents.%s: agent key is reserved for the built-in %q agent; rename this ACP agent", id, NativeAgentID)
+		}
 		if !ag.Disabled && strings.TrimSpace(ag.Command) == "" {
 			return fmt.Errorf("agents.%s: command is required", id)
 		}
