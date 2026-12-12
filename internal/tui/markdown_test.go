@@ -516,4 +516,76 @@ func TestFilesPaneMarkdownPreviewAndRawToggle(t *testing.T) {
 		app.ascii = themeName == "terminal-default"
 		app.Draw()
 	}
+
+	// 5. Switching to another .md file via OpenFile (e.g. Quick Open) resets mdRawMode/mdScroll
+	// and allows immediate search before the next Draw.
+	mdPath2 := filepath.Join(dir, "SECOND.md")
+	if err := os.WriteFile(mdPath2, []byte("# Second Doc\n\nTarget needle phrase here.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fv.mdRawMode = true
+	fv.mdScroll = 10
+	if err := fc.OpenFile(context.Background(), mdPath2); err != nil {
+		t.Fatal(err)
+	}
+	fv.searchQuery = "needle"
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "n", tcell.ModNone))
+	if fv.mdRawMode {
+		t.Fatal("expected opening a different .md file to reset mdRawMode to Preview")
+	}
+	if fv.mdMatchLine < 0 {
+		t.Fatal("expected search in newly opened .md file to populate cache and find match")
+	}
+}
+
+func TestMarkdownSelfReviewEdgeCases(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 100, 30)
+
+	// 1. Wrapped nested blockquote keeps vertical rail on every continuation line.
+	bqRows := app.renderMarkdown(">> A deeply nested quoted sentence that definitely wraps across lines", 24, mdRenderOpts{})
+	if len(bqRows) < 2 {
+		t.Fatalf("expected wrapped blockquote (>=2 rows), got %d", len(bqRows))
+	}
+	for i, row := range bqRows {
+		if !strings.HasPrefix(row.text, "│ │ ") {
+			t.Fatalf("blockquote line %d lost left rail: %q", i, row.text)
+		}
+	}
+
+	// 2. List item immediately followed by --- must stay list + HR, not a Setext heading.
+	listHR := app.renderMarkdown("- item one\n---", 40, mdRenderOpts{})
+	foundBullet, foundHR := false, false
+	for _, row := range listHR {
+		if strings.HasPrefix(row.text, "• item one") {
+			foundBullet = true
+		}
+		if strings.HasPrefix(row.text, "───") {
+			foundHR = true
+		}
+		if strings.HasPrefix(row.text, "▌ ") {
+			t.Fatalf("list item before --- was misparsed as Setext H2 heading: %+v", listHR)
+		}
+	}
+	if !foundBullet || !foundHR {
+		t.Fatalf("expected bullet + HR, got %+v", listHR)
+	}
+
+	// 3. Double-backtick pipe inside table cell & trailing escaped backslash before closing pipe.
+	cells := splitTableCells("| ``a | b`` | foo\\\\|")
+	if len(cells) != 2 || cells[0] != "``a | b``" || cells[1] != `foo\\` {
+		t.Fatalf("unexpected splitTableCells result: %#v", cells)
+	}
+
+	// 4. Ultra-narrow code block respects width=4 without clipping characters.
+	narrowCode := app.renderMarkdown("```text\nabcd\n```", 4, mdRenderOpts{})
+	var rebuilt strings.Builder
+	for _, row := range narrowCode[1 : len(narrowCode)-1] {
+		if displayWidth(row.text) > 4 {
+			t.Fatalf("ultra-narrow code row exceeded width 4: %q", row.text)
+		}
+		rebuilt.WriteString(strings.TrimPrefix(row.text, "│ "))
+	}
+	if rebuilt.String() != "abcd" {
+		t.Fatalf("ultra-narrow code wrap lost chars: got %q", rebuilt.String())
+	}
 }

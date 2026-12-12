@@ -30,15 +30,36 @@ type filesPaneView struct {
 	codeRect core.Rect
 
 	// Markdown formatted preview state (active by default for .md / .markdown files).
+	lastOpenPath string
 	mdRawMode    bool
 	mdScroll     int
 	mdMatchLine  int
 	mdCachePath  string
-	mdCacheRaw   string
+	mdCacheLines []string
 	mdCacheWidth int
 	mdCachePal   Palette
 	mdCacheASCII bool
 	mdCacheRows  []renderedLine
+}
+
+func sameStringSliceHeader(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	return &a[0] == &b[0]
+}
+
+func (v *filesPaneView) syncOpenedFile(relPath string) {
+	if v.lastOpenPath == relPath {
+		return
+	}
+	v.lastOpenPath = relPath
+	v.mdRawMode = false
+	v.mdScroll = 0
+	v.mdMatchLine = -1
 }
 
 func isMarkdownFile(relPath string) bool {
@@ -220,6 +241,7 @@ func (a *App) drawFilesTree(r core.Rect, fc *core.FilesController, v *filesPaneV
 
 func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, p *core.Pane, _ *core.FilesController, snap core.FilePreviewSnapshot, v *filesPaneView, focused bool, narrow bool) {
 	v.codeRect = r
+	v.syncOpenedFile(snap.RelPath)
 	if r.W < 6 || r.H < 2 {
 		return
 	}
@@ -492,8 +514,9 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 		case "enter":
 			v.searchMode = false
 			snap := fc.Snapshot()
+			v.syncOpenedFile(snap.RelPath)
 			if isMarkdownFile(snap.RelPath) && !v.mdRawMode {
-				a.findNextInMarkdownPreview(v)
+				a.findNextInMarkdownPreview(snap, v)
 			} else {
 				a.findNextInFile(snap, v, true)
 			}
@@ -581,6 +604,7 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 
 	// Code viewer / Markdown preview navigation & back-to-tree controls
 	snap := fc.Snapshot()
+	v.syncOpenedFile(snap.RelPath)
 	inMDPreview := isMarkdownFile(snap.RelPath) && !v.mdRawMode
 	switch name {
 	case "m":
@@ -669,7 +693,7 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 		}
 	case "n":
 		if inMDPreview {
-			a.findNextInMarkdownPreview(v)
+			a.findNextInMarkdownPreview(snap, v)
 		} else {
 			a.findNextInFile(snap, v, true)
 		}
@@ -699,24 +723,30 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 	}
 }
 
+func (a *App) ensureMarkdownPreviewCache(snap core.FilePreviewSnapshot, v *filesPaneView, w int) []renderedLine {
+	if w < 3 {
+		w = 3
+	}
+	if v.mdCachePath != snap.RelPath || !sameStringSliceHeader(v.mdCacheLines, snap.Lines) || v.mdCacheWidth != w || v.mdCachePal != a.palette || v.mdCacheASCII != a.ascii {
+		v.mdCachePath = snap.RelPath
+		v.mdCacheLines = snap.Lines
+		v.mdCacheWidth = w
+		v.mdCachePal = a.palette
+		v.mdCacheASCII = a.ascii
+		v.mdCacheRows = a.renderMarkdown(strings.Join(snap.Lines, "\n"), w, mdRenderOpts{
+			AllowFrontmatter: true,
+			ShowCodeLineNums: true,
+		})
+	}
+	return v.mdCacheRows
+}
+
 func (a *App) drawFilesMarkdownPreview(r core.Rect, snap core.FilePreviewSnapshot, v *filesPaneView, paneID int) {
 	if r.W < 4 || r.H <= 0 {
 		return
 	}
 	w := max(3, r.W-3)
-	raw := strings.Join(snap.Lines, "\n")
-	if v.mdCachePath != snap.RelPath || v.mdCacheRaw != raw || v.mdCacheWidth != w || v.mdCachePal != a.palette || v.mdCacheASCII != a.ascii {
-		v.mdCachePath = snap.RelPath
-		v.mdCacheRaw = raw
-		v.mdCacheWidth = w
-		v.mdCachePal = a.palette
-		v.mdCacheASCII = a.ascii
-		v.mdCacheRows = a.renderMarkdown(raw, w, mdRenderOpts{
-			AllowFrontmatter: true,
-			ShowCodeLineNums: true,
-		})
-	}
-	rows := v.mdCacheRows
+	rows := a.ensureMarkdownPreviewCache(snap, v, w)
 	total := len(rows)
 	maxScroll := max(0, total-r.H)
 	if v.mdScroll > maxScroll {
@@ -752,19 +782,30 @@ func (a *App) drawFilesMarkdownPreview(r core.Rect, snap core.FilePreviewSnapsho
 	a.drawScrollbar(r.X+r.W-1, r.Y, r.H, total, v.mdScroll, r.H)
 }
 
-func (a *App) findNextInMarkdownPreview(v *filesPaneView) {
+func (a *App) findNextInMarkdownPreview(snap core.FilePreviewSnapshot, v *filesPaneView) {
 	q := strings.ToLower(strings.TrimSpace(v.searchQuery))
-	if q == "" || len(v.mdCacheRows) == 0 {
+	if q == "" {
 		return
 	}
-	n := len(v.mdCacheRows)
+	w := v.mdCacheWidth
+	if v.codeRect.W >= 6 {
+		w = max(3, v.codeRect.W-3)
+	}
+	if w < 3 {
+		w = 80
+	}
+	rows := a.ensureMarkdownPreviewCache(snap, v, w)
+	if len(rows) == 0 {
+		return
+	}
+	n := len(rows)
 	start := v.mdMatchLine
 	if start < 0 || start >= n {
 		start = v.mdScroll - 1
 	}
 	for i := 1; i <= n; i++ {
 		idx := (start + i) % n
-		if strings.Contains(strings.ToLower(v.mdCacheRows[idx].text), q) {
+		if strings.Contains(strings.ToLower(rows[idx].text), q) {
 			v.mdMatchLine = idx
 			v.mdScroll = max(0, idx-2)
 			return

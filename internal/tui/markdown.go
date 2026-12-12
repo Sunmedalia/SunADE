@@ -169,15 +169,17 @@ func (a *App) renderMarkdown(md string, w int, opts mdRenderOpts) []renderedLine
 			continue
 		}
 
-		// 4. Setext Heading (next line is === or ---).
+		// 4. Setext Heading (next line is === or ---), excluding list items, blockquotes, and tables.
 		if n+1 < len(lines) && !strings.HasPrefix(t, ">") && !strings.HasPrefix(t, "|") {
-			if level, ok := parseSetextUnderline(lines[n+1]); ok {
-				if len(rows) > 0 {
-					appendBlank()
+			if _, _, _, _, isList := a.parseListItem(raw); !isList {
+				if level, ok := parseSetextUnderline(lines[n+1]); ok {
+					if len(rows) > 0 {
+						appendBlank()
+					}
+					rows = append(rows, a.renderHeading(level, t, w)...)
+					n += 2
+					continue
 				}
-				rows = append(rows, a.renderHeading(level, t, w)...)
-				n += 2
-				continue
 			}
 		}
 
@@ -198,13 +200,14 @@ func (a *App) renderMarkdown(md string, w int, opts mdRenderOpts) []renderedLine
 
 		// 7. Task list, Unordered list, or Ordered list item.
 		if prefixRuns, contW, body, textBase, ok := a.parseListItem(raw); ok {
-			rows = append(rows, a.renderPrefixedInlineLine(prefixRuns, contW, body, textBase, w)...)
+			contPref := []styledRun{{text: strings.Repeat(" ", contW), style: a.styles.Base}}
+			rows = append(rows, a.renderPrefixedInlineLine(prefixRuns, contPref, body, textBase, w)...)
 			n++
 			continue
 		}
 
 		// 8. Normal paragraph line.
-		rows = append(rows, a.renderPrefixedInlineLine(nil, 0, raw, a.styles.Base, w)...)
+		rows = append(rows, a.renderPrefixedInlineLine(nil, nil, raw, a.styles.Base, w)...)
 		n++
 	}
 
@@ -286,7 +289,20 @@ func (a *App) tryRenderFrontmatter(lines []string, w int) ([]renderedLine, int) 
 		}
 		keyStr := p.key + ": "
 		keyW := displayWidth(keyStr)
-		valW := max(4, w-2-keyW)
+		if 2+keyW+4 > w {
+			rows = append(rows, newRunsLine(a.styles.Surface, true,
+				styledRun{text: vBar + " ", style: a.styles.Surface.Foreground(a.palette.Border)},
+				styledRun{text: fitLabel(keyStr, max(1, w-2)), style: a.styles.Surface.Foreground(a.palette.Info).Bold(true)},
+			))
+			for _, wl := range wrapWordText(p.val, max(1, w-4)) {
+				rows = append(rows, newRunsLine(a.styles.Surface, true,
+					styledRun{text: vBar + "   ", style: a.styles.Surface.Foreground(a.palette.Border)},
+					styledRun{text: wl, style: a.styles.Surface.Foreground(a.palette.Muted)},
+				))
+			}
+			continue
+		}
+		valW := max(1, w-2-keyW)
 		wrapped := wrapWordText(p.val, valW)
 		for idx, wl := range wrapped {
 			if idx == 0 {
@@ -434,7 +450,11 @@ func (a *App) renderHeading(level int, body string, w int) []renderedLine {
 		baseSt = a.styles.Base.Bold(true)
 	}
 
-	rows := a.renderPrefixedInlineLine(prefix, contW, body, baseSt, w)
+	var contPrefix []styledRun
+	if contW > 0 {
+		contPrefix = []styledRun{{text: strings.Repeat(" ", contW), style: a.styles.Base}}
+	}
+	rows := a.renderPrefixedInlineLine(prefix, contPrefix, body, baseSt, w)
 	if level == 1 && len(rows) > 0 {
 		ul := "═"
 		if a.ascii {
@@ -471,7 +491,6 @@ func (a *App) renderBlockquoteLine(depth int, body string, w int) []renderedLine
 	}
 	barText := strings.Repeat(bar, depth)
 	prefix := []styledRun{{text: barText, style: a.styles.QuoteBar}}
-	barW := displayWidth(barText)
 
 	t := strings.TrimSpace(body)
 	if t == "" {
@@ -482,13 +501,20 @@ func (a *App) renderBlockquoteLine(depth int, body string, w int) []renderedLine
 		if level >= 3 {
 			hSt = a.styles.Info.Bold(true)
 		}
-		return a.renderPrefixedInlineLine(prefix, barW, hBody, hSt, w)
+		return a.renderPrefixedInlineLine(prefix, prefix, hBody, hSt, w)
 	}
 	if listPref, listContW, listBody, listBase, ok := a.parseListItem(body); ok {
-		combined := append(prefix, listPref...)
-		return a.renderPrefixedInlineLine(combined, barW+listContW, listBody, listBase.Italic(true), w)
+		first := make([]styledRun, 0, len(prefix)+len(listPref))
+		first = append(first, prefix...)
+		first = append(first, listPref...)
+		cont := make([]styledRun, 0, len(prefix)+1)
+		cont = append(cont, prefix...)
+		if listContW > 0 {
+			cont = append(cont, styledRun{text: strings.Repeat(" ", listContW), style: a.styles.Base})
+		}
+		return a.renderPrefixedInlineLine(first, cont, listBody, listBase.Italic(true), w)
 	}
-	return a.renderPrefixedInlineLine(prefix, barW, body, a.styles.Muted.Italic(true), w)
+	return a.renderPrefixedInlineLine(prefix, prefix, body, a.styles.Muted.Italic(true), w)
 }
 
 func (a *App) parseListItem(raw string) (prefix []styledRun, contW int, body string, textBase tcell.Style, ok bool) {
@@ -562,27 +588,21 @@ func (a *App) parseListItem(raw string) (prefix []styledRun, contW int, body str
 	return nil, 0, "", a.styles.Base, false
 }
 
-func (a *App) renderPrefixedInlineLine(prefix []styledRun, contW int, body string, baseSt tcell.Style, w int) []renderedLine {
+func (a *App) renderPrefixedInlineLine(prefix, contPrefix []styledRun, body string, baseSt tcell.Style, w int) []renderedLine {
 	prefW := runsDisplayWidth(prefix)
-	if contW <= 0 && prefW > 0 {
-		contW = prefW
-	}
+	contW := runsDisplayWidth(contPrefix)
 	firstAvail := max(1, w-prefW)
 	contAvail := max(1, w-contW)
 	runs := a.parseInlineMarkdownRuns(body, baseSt)
 	wrapped := wrapStyledRuns(runs, firstAvail, contAvail)
 
-	contPad := ""
-	if contW > 0 {
-		contPad = strings.Repeat(" ", contW)
-	}
 	rows := make([]renderedLine, 0, len(wrapped))
 	for idx, lineRuns := range wrapped {
 		var full []styledRun
 		if idx == 0 {
 			full = append(full, prefix...)
-		} else if contPad != "" {
-			full = append(full, styledRun{text: contPad, style: a.styles.Base})
+		} else if len(contPrefix) > 0 {
+			full = append(full, contPrefix...)
 		}
 		full = append(full, lineRuns...)
 		rows = append(rows, newRunsLine(baseSt, false, full...))
@@ -650,7 +670,7 @@ func (a *App) renderFencedCodeBlock(lang string, codeLines []string, w int, stre
 	if useNums {
 		numGutterW = numDigits + 2 // "<num>  "
 	}
-	codeAvailW := max(4, w-railW-numGutterW)
+	codeAvailW := max(1, w-railW-numGutterW)
 	numSt := codeSt.Foreground(a.palette.Disabled)
 
 	offset := 0
@@ -736,29 +756,47 @@ func splitTableCells(line string) []string {
 	if strings.HasPrefix(t, "|") {
 		t = t[1:]
 	}
-	if strings.HasSuffix(t, "|") && !strings.HasSuffix(t, `\|`) {
-		t = t[:len(t)-1]
+	if strings.HasSuffix(t, "|") {
+		bs := 0
+		for j := len(t) - 2; j >= 0 && t[j] == '\\'; j-- {
+			bs++
+		}
+		if bs%2 == 0 {
+			t = t[:len(t)-1]
+		}
 	}
 	var cells []string
 	var sb strings.Builder
-	inCode := false
-	for i := 0; i < len(t); i++ {
+	codeTicks := 0
+	for i := 0; i < len(t); {
 		if t[i] == '\\' && i+1 < len(t) && t[i+1] == '|' {
 			sb.WriteByte('|')
-			i++
+			i += 2
 			continue
 		}
 		if t[i] == '`' {
-			inCode = !inCode
-			sb.WriteByte('`')
+			j := i
+			for j < len(t) && t[j] == '`' {
+				j++
+			}
+			runLen := j - i
+			if codeTicks == 0 {
+				codeTicks = runLen
+			} else if runLen == codeTicks {
+				codeTicks = 0
+			}
+			sb.WriteString(t[i:j])
+			i = j
 			continue
 		}
-		if t[i] == '|' && !inCode {
+		if t[i] == '|' && codeTicks == 0 {
 			cells = append(cells, strings.TrimSpace(sb.String()))
 			sb.Reset()
+			i++
 			continue
 		}
 		sb.WriteByte(t[i])
+		i++
 	}
 	cells = append(cells, strings.TrimSpace(sb.String()))
 	return cells
@@ -932,14 +970,26 @@ func (a *App) renderMarkdownTable(tbl parsedTable, w int) []renderedLine {
 		if a.ascii {
 			sep = strings.Repeat("-", max(4, min(w-1, 24)))
 		}
+		if len(tbl.rows) == 0 {
+			rows = append(rows, a.renderPrefixedInlineLine(nil, nil, strings.Join(tbl.headers, " · "), a.styles.Accent.Bold(true), w)...)
+			return rows
+		}
+		contIndent := []styledRun{{text: "  ", style: a.styles.Base}}
 		for rIdx, row := range tbl.rows {
 			if rIdx > 0 {
 				rows = append(rows, renderedLine{text: sep, style: a.styles.Border})
 			}
 			for c := 0; c < cols; c++ {
 				key := tbl.headers[c] + ": "
+				if displayWidth(key) > w-4 {
+					rows = append(rows, newRunsLine(a.styles.Accent.Bold(true), false,
+						styledRun{text: fitLabel(key, w), style: a.styles.Accent.Bold(true)},
+					))
+					rows = append(rows, a.renderPrefixedInlineLine(contIndent, contIndent, row[c], a.styles.Base, w)...)
+					continue
+				}
 				pref := []styledRun{{text: key, style: a.styles.Accent.Bold(true)}}
-				rows = append(rows, a.renderPrefixedInlineLine(pref, 2, row[c], a.styles.Base, w)...)
+				rows = append(rows, a.renderPrefixedInlineLine(pref, contIndent, row[c], a.styles.Base, w)...)
 			}
 		}
 		return rows
