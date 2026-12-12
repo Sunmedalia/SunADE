@@ -331,12 +331,15 @@ func (a *App) jumpToPermission() {
 }
 
 func (a *App) handleSidebarKey(_ *tcell.EventKey, name string) {
-	statuses := a.mgr.WorkspaceStatuses()
+	entries := a.sidebarEntries()
+	if a.sidebarIdx >= len(entries) {
+		a.sidebarIdx = max(0, len(entries)-1)
+	}
 	switch name {
 	case "escape", "l", "right":
 		a.SyncFocusWithActivePane()
 	case "j", "down":
-		if a.sidebarIdx+1 < len(statuses) {
+		if a.sidebarIdx+1 < len(entries) {
 			a.sidebarIdx++
 		}
 	case "k", "up":
@@ -344,19 +347,40 @@ func (a *App) handleSidebarKey(_ *tcell.EventKey, name string) {
 			a.sidebarIdx--
 		}
 	case "enter":
-		if a.sidebarIdx >= 0 && a.sidebarIdx < len(statuses) {
-			a.mgr.SwitchWorkspaceByID(statuses[a.sidebarIdx].WorkspaceID)
-			a.SyncFocusWithActivePane()
+		if a.sidebarIdx >= 0 && a.sidebarIdx < len(entries) {
+			e := entries[a.sidebarIdx]
+			if e.isTab {
+				a.switchWorkspaceTab(e.wsID, e.tabID)
+			} else {
+				a.mgr.SwitchWorkspaceByID(e.wsID)
+				a.SyncFocusWithActivePane()
+			}
 		}
+	case "t":
+		if a.sidebarIdx >= 0 && a.sidebarIdx < len(entries) {
+			a.mgr.SwitchWorkspaceByID(entries[a.sidebarIdx].wsID)
+		}
+		a.newWorkspaceTab()
 	case "n":
 		a.openNewWorkspaceModal()
 	case "x", "delete":
-		if a.sidebarIdx >= 0 && a.sidebarIdx < len(statuses) {
-			a.closeWorkspace(statuses[a.sidebarIdx].WorkspaceID)
+		if a.sidebarIdx >= 0 && a.sidebarIdx < len(entries) {
+			e := entries[a.sidebarIdx]
+			if e.isTab {
+				a.closeWorkspaceTab(e.wsID, e.tabID)
+			} else {
+				a.closeWorkspace(e.wsID)
+			}
 		}
 	case "r":
-		if a.sidebarIdx >= 0 && a.sidebarIdx < len(statuses) {
-			a.openRenameWorkspaceModal(statuses[a.sidebarIdx].WorkspaceID)
+		if a.sidebarIdx >= 0 && a.sidebarIdx < len(entries) {
+			e := entries[a.sidebarIdx]
+			if e.isTab {
+				a.mgr.SwitchWorkspaceTab(e.wsID, e.tabID)
+				a.openRenameTabModal()
+			} else {
+				a.openRenameWorkspaceModal(e.wsID)
+			}
 		}
 	}
 }
@@ -367,6 +391,32 @@ func (a *App) handleMouse(e *tcell.EventMouse) {
 	prevBtns := a.lastMouseBtns
 	a.lastMouseBtns = btns
 	pressed := btns&tcell.Button1 != 0 && prevBtns&tcell.Button1 == 0
+
+	// Active sidebar divider drag (resize within [min, max], or drag past hide threshold to collapse)
+	if a.dragSidebar {
+		if btns&tcell.Button1 == 0 {
+			a.dragSidebar = false
+			return
+		}
+		screenW := a.topBarRect.W
+		if screenW <= 0 && a.screen != nil {
+			screenW, _ = a.screen.Size()
+		}
+		if x <= sidebarHideThreshold {
+			a.sidebarOpen = false
+			a.sidebarManual = true
+			if a.focus == FocusSidebar {
+				a.SyncFocusWithActivePane()
+			}
+			return
+		}
+		maxW := sidebarMaxForScreen(screenW)
+		minW := min(sidebarMinWidth, maxW)
+		a.sidebarOpen = true
+		a.sidebarManual = true
+		a.sidebarWidth = max(minW, min(maxW, x))
+		return
+	}
 
 	// Active divider drag
 	if a.dragDivider != nil {
@@ -433,7 +483,13 @@ func (a *App) handleMouse(e *tcell.EventMouse) {
 		return
 	}
 
-	// 1. Check split divider drag start
+	// 1. Check sidebar divider drag start
+	if a.sidebarDivider.Contains(x, y) {
+		a.dragSidebar = true
+		return
+	}
+
+	// 2. Check split divider drag start
 	for _, d := range a.dividers {
 		if d.Rect.Contains(x, y) {
 			a.dragDivider = d.Node

@@ -150,6 +150,7 @@ type WorkspaceStatus struct {
 	PaneCount    int
 	TabCount     int
 	HasError     bool
+	Tabs         []WorkspaceTabStatus
 }
 
 // GlobalStats aggregates live telemetry for the TopBar and daemon StateSnapshot.
@@ -588,21 +589,37 @@ func (m *WorkspaceManager) WorkspaceStatuses() []WorkspaceStatus {
 			Active:      ws.ID == m.activeWSID,
 			PaneCount:   len(ws.Panes),
 			TabCount:    len(ws.tabs),
+			Tabs:        make([]WorkspaceTabStatus, 0, len(ws.tabs)),
 		}
 		if ws.Review != nil {
 			st.ReviewFiles = ws.Review.Summary().PendingFiles
 		}
-		for _, p := range ws.Panes {
-			if p.Agent != nil {
+		for i, tab := range ws.tabs {
+			ts := WorkspaceTabStatus{
+				ID:     tab.ID,
+				Index:  i + 1,
+				Title:  tabTitleLocked(ws, tab),
+				Active: tab == ws.WorkspaceTab,
+				Hidden: len(tab.Hidden),
+			}
+			for _, pid := range tab.allPaneIDs() {
+				p := ws.Panes[pid]
+				if p == nil || p.Agent == nil {
+					continue
+				}
 				as := p.Agent.summary()
 				if as.TurnActive {
+					ts.RunningCount++
 					st.RunningCount++
 				}
+				ts.PermCount += len(as.Permissions)
 				st.PermCount += len(as.Permissions)
 				if as.State == "error" {
+					ts.HasError = true
 					st.HasError = true
 				}
 			}
+			st.Tabs = append(st.Tabs, ts)
 		}
 		out = append(out, st)
 	}

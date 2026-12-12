@@ -6,11 +6,14 @@ import (
 )
 
 type WorkspaceTabStatus struct {
-	ID     int
-	Index  int    // 1-based position in the workspace
-	Title  string // user title, or auto "<primary pane>"
-	Active bool
-	Hidden int // number of hidden (kept-alive) panes
+	ID           int
+	Index        int    // 1-based position in the workspace
+	Title        string // user title, or auto "<primary pane>"
+	Active       bool
+	Hidden       int // number of hidden (kept-alive) panes
+	RunningCount int
+	PermCount    int
+	HasError     bool
 }
 
 // Label is the short display label, e.g. "1 Claude".
@@ -171,7 +174,7 @@ func (m *WorkspaceManager) CanClosePane(paneID int) bool {
 func (m *WorkspaceManager) CanCloseWorkspaceTab(workspaceID, tabID int) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	ws, idx := m.findActiveWorkspaceTabLocked(workspaceID, tabID)
+	ws, idx := m.findWorkspaceTabLocked(workspaceID, tabID)
 	return idx >= 0 && len(ws.tabs) > 1
 }
 
@@ -219,11 +222,12 @@ func (m *WorkspaceManager) NewWorkspaceTab() {
 
 func (m *WorkspaceManager) SwitchWorkspaceTab(workspaceID, tabID int) bool {
 	m.mu.Lock()
-	ws, idx := m.findActiveWorkspaceTabLocked(workspaceID, tabID)
+	ws, idx := m.findWorkspaceTabLocked(workspaceID, tabID)
 	if idx < 0 {
 		m.mu.Unlock()
 		return false
 	}
+	m.activeWSID = ws.ID
 	ws.WorkspaceTab = ws.tabs[idx]
 	m.mu.Unlock()
 	m.emitChange()
@@ -232,10 +236,10 @@ func (m *WorkspaceManager) SwitchWorkspaceTab(workspaceID, tabID int) bool {
 
 func (m *WorkspaceManager) CloseWorkspaceTab(workspaceID, tabID int) error {
 	m.mu.Lock()
-	ws, idx := m.findActiveWorkspaceTabLocked(workspaceID, tabID)
+	ws, idx := m.findWorkspaceTabLocked(workspaceID, tabID)
 	if idx < 0 {
 		m.mu.Unlock()
-		return fmt.Errorf("tab %d not found in the current workspace", tabID)
+		return fmt.Errorf("tab %d not found in workspace %d", tabID, workspaceID)
 	}
 	if len(ws.tabs) == 1 {
 		m.mu.Unlock()
@@ -260,9 +264,11 @@ func (m *WorkspaceManager) CloseWorkspaceTab(workspaceID, tabID int) error {
 	return nil
 }
 
-func (m *WorkspaceManager) findActiveWorkspaceTabLocked(workspaceID, tabID int) (*Workspace, int) {
-	ws := m.activeWorkspaceLocked()
-	if ws != nil && ws.ID == workspaceID {
+func (m *WorkspaceManager) findWorkspaceTabLocked(workspaceID, tabID int) (*Workspace, int) {
+	for _, ws := range m.workspaces {
+		if ws.ID != workspaceID {
+			continue
+		}
 		for idx, tab := range ws.tabs {
 			if tab.ID == tabID {
 				return ws, idx

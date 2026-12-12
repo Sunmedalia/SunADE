@@ -11,6 +11,9 @@ import (
 func (a *App) toggleSidebar() {
 	a.sidebarOpen = a.sidebarRect.W == 0
 	a.sidebarManual = true
+	if a.sidebarOpen && a.sidebarWidth > 0 && a.sidebarWidth < sidebarMinWidth {
+		a.sidebarWidth = sidebarDefaultWidth
+	}
 	if !a.sidebarOpen && a.focus == FocusSidebar {
 		a.SyncFocusWithActivePane()
 	}
@@ -104,69 +107,96 @@ func (a *App) drawTopBar(singleTab bool) {
 	}
 }
 
-// drawTopActions keeps the sidebar toggle and pane switches at the left edge.
-// Pane buttons show three states: visible (accent), hidden but alive (•), absent (plain).
-func (a *App) drawTopActions(r core.Rect, ws *core.Workspace, pendingReviews int, singleTab bool) int {
+// drawTopActions keeps the sidebar toggle and unified actions menu button at the left edge.
+func (a *App) drawTopActions(r core.Rect, ws *core.Workspace, pendingReviews int, _ bool) int {
 	x := r.X + 1
 	compact := r.W < 42
 	muted := a.styles.Chrome.Foreground(a.palette.Muted)
-	button := func(label string, style tcell.Style, action func()) {
+	button := func(label string, style tcell.Style, action func(core.Rect)) {
 		w := a.drawPill(x, r.Y, label, style)
-		a.registerClick(core.Rect{X: x, Y: r.Y, W: w, H: 1}, action)
+		btnR := core.Rect{X: x, Y: r.Y, W: w, H: 1}
+		a.registerClick(btnR, func() { action(btnR) })
 		x += w
 	}
 	sidebarLabel := " ◧ "
 	if a.ascii {
 		sidebarLabel = " [|] "
 	}
-	button(sidebarLabel, muted, a.toggleSidebar)
+	button(sidebarLabel, muted, func(core.Rect) { a.toggleSidebar() })
 
+	menuLabel := " Menu ▾ "
+	if a.ascii {
+		menuLabel = " Menu v "
+	}
+	if compact {
+		menuLabel = " ☰ "
+		if a.ascii {
+			menuLabel = " = "
+		}
+	}
+	button(menuLabel, muted, func(rect core.Rect) {
+		a.openTopActionsDropdown(rect, ws, pendingReviews)
+	})
+	return x + 1
+}
+
+// openTopActionsDropdown opens the unified top-bar actions dropdown containing
+// pane toggles (Files, Diff, Term, Config), Command Palette (Cmd), and + Tab.
+func (a *App) openTopActionsDropdown(anchor core.Rect, ws *core.Workspace, pendingReviews int) {
 	hiddenMark := "•"
+	diffMark := "Δ"
 	if a.ascii {
 		hiddenMark = "*"
+		diffMark = "D"
 	}
-	for _, pane := range []struct {
-		kind  core.PaneKind
-		label string
-	}{
-		{core.PaneFiles, "Files"},
-		{core.PaneDiff, "Diff"},
-		{core.PaneTerminal, "Term"},
-	} {
-		label := pane.label
-		if compact {
-			label = label[:1]
-		}
-		style := a.styles.Chrome
-		switch a.mgr.PaneState(pane.kind) {
+	paneItem := func(kind core.PaneKind, label, shortcut string) ModalItem {
+		lbl := label
+		badge := shortcut
+		switch a.mgr.PaneState(kind) {
 		case core.PaneVisible:
-			style = a.styles.Raised.Foreground(a.palette.Accent).Bold(true)
+			lbl = "* " + lbl
+			badge = "open"
 		case core.PaneHidden:
-			label += hiddenMark
-			style = muted
+			lbl += hiddenMark
+			badge = "hidden"
 		default:
-			if pane.kind == core.PaneDiff && pendingReviews > 0 {
-				style = style.Foreground(a.palette.Info)
+			if kind == core.PaneDiff && pendingReviews > 0 {
+				badge = fmt.Sprintf("%s%d", diffMark, pendingReviews)
 			}
 		}
-		button(" "+label+" ", style, func() { a.togglePaneVisibility(pane.kind) })
-	}
-
-	a.put(x+1, r.Y, 1, a.glyphs().v, muted)
-	x += 3
-	cmdLabel := " Cmd "
-	if compact {
-		cmdLabel = " ^K "
-	}
-	button(cmdLabel, muted, a.openCommandPalette)
-	if singleTab && ws != nil {
-		tabLabel := " + Tab "
-		if compact {
-			tabLabel = " + "
+		return ModalItem{
+			Label:  lbl,
+			Badge:  badge,
+			Action: func() { a.togglePaneVisibility(kind) },
 		}
-		button(tabLabel, muted, a.newWorkspaceTab)
 	}
-	return x + 1
+	items := []ModalItem{
+		paneItem(core.PaneFiles, "Files", "Alt+F"),
+		paneItem(core.PaneDiff, "Diff", "Alt+D"),
+		paneItem(core.PaneTerminal, "Term", "Alt+T"),
+		paneItem(core.PaneConfig, "Config", "/config"),
+		{
+			Label:  "Cmd",
+			Badge:  "Ctrl+K",
+			Action: a.openCommandPalette,
+		},
+	}
+	if ws != nil {
+		items = append(items, ModalItem{
+			Label:  "+ Tab",
+			Badge:  "Alt+Shift+N",
+			Action: a.newWorkspaceTab,
+		})
+	}
+	anchorCopy := anchor
+	a.openModal(&Modal{
+		Title:       "Menu",
+		Hint:        "Enter / click runs action · Esc closes",
+		Items:       items,
+		Dropdown:    true,
+		Anchor:      &anchorCopy,
+		mouseSelect: true,
+	})
 }
 
 func (a *App) newWorkspaceTab() {
@@ -273,7 +303,43 @@ func (a *App) drawWorkspaceTab(x, y, workspaceID int, tab core.WorkspaceTabStatu
 	return w
 }
 
-// drawSidebar renders the left workspace list.
+type sidebarEntry struct {
+	isTab     bool
+	isLastTab bool
+	wsSlot    int // 1-based workspace display index
+	wsID      int
+	tabID     int
+	ws        core.WorkspaceStatus
+	tab       core.WorkspaceTabStatus
+}
+
+func (a *App) sidebarEntries() []sidebarEntry {
+	statuses := a.mgr.WorkspaceStatuses()
+	entries := make([]sidebarEntry, 0, len(statuses)*2)
+	for i, st := range statuses {
+		entries = append(entries, sidebarEntry{
+			wsSlot: i + 1,
+			wsID:   st.WorkspaceID,
+			ws:     st,
+		})
+		if len(st.Tabs) > 1 {
+			for j, tab := range st.Tabs {
+				entries = append(entries, sidebarEntry{
+					isTab:     true,
+					isLastTab: j == len(st.Tabs)-1,
+					wsSlot:    i + 1,
+					wsID:      st.WorkspaceID,
+					tabID:     tab.ID,
+					ws:        st,
+					tab:       tab,
+				})
+			}
+		}
+	}
+	return entries
+}
+
+// drawSidebar renders the left workspace and tab tree.
 func (a *App) drawSidebar() {
 	r := a.sidebarRect
 	a.fill(r, a.styles.Surface)
@@ -288,76 +354,182 @@ func (a *App) drawSidebar() {
 	}
 	a.put(r.X+1, r.Y, r.W-2, "WORKSPACES", hdrSt)
 
-	statuses := a.mgr.WorkspaceStatuses()
-	if a.sidebarIdx >= len(statuses) {
-		a.sidebarIdx = max(0, len(statuses)-1)
+	entries := a.sidebarEntries()
+	if a.sidebarIdx >= len(entries) {
+		a.sidebarIdx = max(0, len(entries)-1)
 	}
 
 	y := r.Y + 2
 	maxY := r.Y + r.H - 2
-	for i, st := range statuses {
+	availRows := max(1, maxY-y)
+
+	// Estimate row heights so the selected entry stays scrolled into view.
+	entryRows := func(e sidebarEntry) int {
+		if !e.isTab && e.ws.IsWorktree && e.ws.Branch != "" {
+			return 2
+		}
+		return 1
+	}
+	startIdx := 0
+	if a.sidebarIdx > 0 {
+		used := 0
+		for i := a.sidebarIdx; i >= 0; i-- {
+			h := entryRows(entries[i])
+			if used+h > availRows && i < a.sidebarIdx {
+				startIdx = i + 1
+				break
+			}
+			used += h
+		}
+	}
+
+	for idx := startIdx; idx < len(entries); idx++ {
 		if y >= maxY {
 			break
 		}
+		e := entries[idx]
 		rowR := core.Rect{X: r.X, Y: y, W: r.W, H: 1}
+		if !e.isTab {
+			st := e.ws
+			rowSt := a.styles.Surface.Foreground(a.palette.Muted)
+			if st.Active {
+				rowSt = a.styles.Raised.Foreground(a.palette.FG).Bold(true)
+				a.fill(rowR, rowSt)
+				if len(st.Tabs) <= 1 {
+					mark := "┃"
+					if a.ascii {
+						mark = ">"
+					}
+					a.put(r.X, y, 1, mark, a.styles.Raised.Foreground(a.palette.Accent).Bold(true))
+				}
+			}
+			if focused && idx == a.sidebarIdx {
+				rowSt = a.styles.Selection
+				a.fill(rowR, rowSt)
+			}
+
+			badge, badgeSt := a.workspaceBadge(st, rowSt)
+			if st.TabCount > 1 {
+				tabMark := "▤"
+				if a.ascii {
+					tabMark = "t"
+				}
+				badge = fmt.Sprintf("%d%s %s", st.TabCount, tabMark, badge)
+			}
+			bw := displayWidth(badge)
+			if bw > 0 && r.W > bw+6 {
+				a.put(r.X+r.W-bw-1, y, bw, badge, badgeSt)
+			} else {
+				bw = 0
+			}
+
+			label := fmt.Sprintf("%d %s", e.wsSlot, st.Title)
+			avail := max(2, r.W-bw-4)
+			a.put(r.X+2, y, avail, fitLabel(label, avail), rowSt)
+
+			wsID := e.wsID
+			entryIdx := idx
+			a.registerClick(rowR, func() {
+				a.mgr.SwitchWorkspaceByID(wsID)
+				a.sidebarIdx = entryIdx
+				a.SyncFocusWithActivePane()
+			})
+			y++
+
+			if st.IsWorktree && st.Branch != "" && y < maxY {
+				sub := "⎇ " + strings.TrimPrefix(st.Branch, "dodo/")
+				if a.ascii {
+					sub = "wt:" + strings.TrimPrefix(st.Branch, "dodo/")
+				}
+				a.put(r.X+4, y, max(0, r.W-5), fitLabel(sub, max(0, r.W-5)), a.styles.Surface.Foreground(a.palette.Disabled))
+				branchRowRect := core.Rect{X: r.X, Y: y, W: r.W, H: 1}
+				a.registerClick(branchRowRect, func() {
+					a.mgr.SwitchWorkspaceByID(wsID)
+					a.sidebarIdx = entryIdx
+					a.SyncFocusWithActivePane()
+					a.openBranchDropdown(branchRowRect)
+				})
+				y++
+			}
+			continue
+		}
+
+		// Child tab row under its workspace.
+		isCurrentTab := e.ws.Active && e.tab.Active
 		rowSt := a.styles.Surface.Foreground(a.palette.Muted)
-		if st.Active {
+		treeSt := a.styles.Surface.Foreground(a.palette.Disabled)
+		if isCurrentTab {
 			rowSt = a.styles.Raised.Foreground(a.palette.FG).Bold(true)
+			treeSt = a.styles.Raised.Foreground(a.palette.Accent)
 			a.fill(rowR, rowSt)
 			mark := "┃"
 			if a.ascii {
 				mark = ">"
 			}
 			a.put(r.X, y, 1, mark, a.styles.Raised.Foreground(a.palette.Accent).Bold(true))
+		} else if e.tab.Active {
+			// Active tab of an inactive workspace: subtle distinction.
+			rowSt = a.styles.Surface.Foreground(a.palette.FG)
 		}
-		if focused && i == a.sidebarIdx {
-			rowSt = a.styles.Selection
+		if focused && idx == a.sidebarIdx {
+			rowSt = a.styles.Selection.Bold(true)
+			treeSt = a.styles.Selection.Foreground(a.palette.Accent)
 			a.fill(rowR, rowSt)
 		}
 
-		badge, badgeSt := a.workspaceBadge(st, rowSt)
-		if st.TabCount > 1 {
-			tabMark := "▤"
-			if a.ascii {
-				tabMark = "t"
+		branchGlyph := "├─ "
+		if e.isLastTab {
+			branchGlyph = "└─ "
+		}
+		if a.ascii {
+			branchGlyph = "|- "
+			if e.isLastTab {
+				branchGlyph = `\- `
 			}
-			badge = fmt.Sprintf("%d%s %s", st.TabCount, tabMark, badge)
 		}
-		bw := displayWidth(badge)
-		if bw > 0 && r.W > bw+6 {
-			a.put(r.X+r.W-bw-1, y, bw, badge, badgeSt)
-		} else {
-			bw = 0
+		prefixX := r.X + 2
+		pw := a.put(prefixX, y, max(0, r.W-3), branchGlyph, treeSt)
+
+		// Right-side status badge or clickable close glyph.
+		rightW := 0
+		tabBadge, tabBadgeSt := a.tabBadge(e.tab, rowSt)
+		if tabBadge != "" && r.W > displayWidth(tabBadge)+pw+5 {
+			bw := displayWidth(tabBadge)
+			a.put(r.X+r.W-bw-1, y, bw, tabBadge, tabBadgeSt)
+			rightW = bw + 1
+		}
+		wsID, tabID := e.wsID, e.tabID
+		entryIdx := idx
+		closeW := 0
+		if r.W >= 14 {
+			closeGlyph := "×"
+			if a.ascii {
+				closeGlyph = "x"
+			}
+			closeX := r.X + r.W - 2 - rightW
+			if closeX > prefixX+pw+3 {
+				closeSt := rowSt.Foreground(a.palette.Disabled)
+				if isCurrentTab || (focused && idx == a.sidebarIdx) {
+					closeSt = rowSt.Foreground(a.palette.Muted)
+				}
+				a.put(closeX, y, 1, closeGlyph, closeSt)
+				closeW = 2
+				a.registerClick(core.Rect{X: closeX, Y: y, W: 2, H: 1}, func() {
+					a.closeWorkspaceTab(wsID, tabID)
+				})
+			}
 		}
 
-		label := fmt.Sprintf("%d %s", i+1, st.Title)
-		avail := max(2, r.W-bw-4)
-		a.put(r.X+2, y, avail, fitLabel(label, avail), rowSt)
+		labelX := prefixX + pw
+		avail := max(1, r.X+r.W-1-rightW-closeW-labelX)
+		a.put(labelX, y, avail, fitLabel(e.tab.Label(), avail), rowSt)
 
-		wsID := st.WorkspaceID
-		slot := i + 1
-		a.registerClick(rowR, func() {
-			a.mgr.SwitchWorkspaceByID(wsID)
-			a.sidebarIdx = slot - 1
-			a.SyncFocusWithActivePane()
+		clickW := max(1, r.W-closeW-rightW)
+		a.registerClick(core.Rect{X: r.X, Y: y, W: clickW, H: 1}, func() {
+			a.sidebarIdx = entryIdx
+			a.switchWorkspaceTab(wsID, tabID)
 		})
 		y++
-
-		if st.IsWorktree && st.Branch != "" && y < maxY {
-			sub := "⎇ " + strings.TrimPrefix(st.Branch, "dodo/")
-			if a.ascii {
-				sub = "wt:" + strings.TrimPrefix(st.Branch, "dodo/")
-			}
-			a.put(r.X+4, y, max(0, r.W-5), fitLabel(sub, max(0, r.W-5)), a.styles.Surface.Foreground(a.palette.Disabled))
-			branchRowRect := core.Rect{X: r.X, Y: y, W: r.W, H: 1}
-			a.registerClick(branchRowRect, func() {
-				a.mgr.SwitchWorkspaceByID(wsID)
-				a.sidebarIdx = slot - 1
-				a.SyncFocusWithActivePane()
-				a.openBranchDropdown(branchRowRect)
-			})
-			y++
-		}
 	}
 
 	btnY := r.Y + r.H - 1
@@ -369,6 +541,25 @@ func (a *App) drawSidebar() {
 	}
 	a.put(btnR.X+1, btnY, max(0, btnR.W-2), fitLabel(lbl, max(0, btnR.W-2)), a.styles.Raised.Foreground(a.palette.Accent))
 	a.registerClick(btnR, a.openNewWorkspaceModal)
+}
+
+func (a *App) tabBadge(tab core.WorkspaceTabStatus, rowSt tcell.Style) (string, tcell.Style) {
+	pick := func(uni, ascii string) string {
+		if a.ascii {
+			return ascii
+		}
+		return uni
+	}
+	switch {
+	case tab.PermCount > 0:
+		return fmt.Sprintf("%s%d", pick("⚠", "!"), tab.PermCount), rowSt.Foreground(a.palette.Warning).Bold(true)
+	case tab.RunningCount > 0:
+		return spinnerGlyph(a.animFrame, a.ascii), rowSt.Foreground(a.palette.Accent).Bold(true)
+	case tab.HasError:
+		return pick("✕", "x"), rowSt.Foreground(a.palette.Danger)
+	default:
+		return "", rowSt
+	}
 }
 
 // workspaceBadge picks the single most important live status glyph for a workspace row.
@@ -414,7 +605,7 @@ func (a *App) focusHints() string {
 	case FocusConfig:
 		return "j/k Move · Enter Select/Edit · / Filter · Esc Back"
 	case FocusSidebar:
-		return "j/k Select · Enter Switch · n New · r Rename · x Close · Esc Back"
+		return "j/k Select · Enter Switch · t Tab · n New · r Rename · x Close · Esc Back"
 	}
 	return ""
 }

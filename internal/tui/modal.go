@@ -200,7 +200,7 @@ func (a *App) drawDropdown(screenW, screenH int, m *Modal) {
 			maxRowW = rw
 		}
 	}
-	w := max(24, min(56, screenW-2, maxRowW+4))
+	w := max(16, min(56, screenW-2, maxRowW+4))
 
 	filterRows := 0
 	if m.Filterable && m.Input != "" {
@@ -727,6 +727,28 @@ func (a *App) openSplitPicker(axis core.SplitAxis, anchor *core.Rect) {
 	if anchor == nil {
 		title = "Split " + dirLbl + " — Choose Pane Type"
 	}
+	items := []ModalItem{
+		{Label: "Terminal", Action: func() {
+			_, _ = a.mgr.SplitActive(axis, core.PaneTerminal)
+			a.SyncFocusWithActivePane()
+		}},
+		{Label: "Files", Action: func() {
+			_, _ = a.mgr.SplitActive(axis, core.PaneFiles)
+			a.SyncFocusWithActivePane()
+		}},
+		{Label: "Diff", Action: func() {
+			_, _ = a.mgr.SplitActive(axis, core.PaneDiff)
+			a.SyncFocusWithActivePane()
+		}},
+		{Label: "Agent", Action: func() {
+			_, _ = a.mgr.SplitActive(axis, core.PaneAgent)
+			a.SyncFocusWithActivePane()
+		}},
+		{Label: "Config", Action: func() {
+			_, _ = a.mgr.SplitActive(axis, core.PaneConfig)
+			a.SyncFocusWithActivePane()
+		}},
+	}
 	a.openModal(&Modal{
 		Title:       title,
 		Placeholder: "Select pane type…",
@@ -735,28 +757,7 @@ func (a *App) openSplitPicker(axis core.SplitAxis, anchor *core.Rect) {
 		Dropdown:    anchor != nil,
 		Anchor:      anchor,
 		mouseSelect: true,
-		Items: []ModalItem{
-			{Label: "Terminal Pane", Detail: "Live PTY shell in current workspace", Badge: "term", Action: func() {
-				_, _ = a.mgr.SplitActive(axis, core.PaneTerminal)
-				a.SyncFocusWithActivePane()
-			}},
-			{Label: "Files Pane (Read-Only)", Detail: "Independent file browser & syntax viewer", Badge: "files", Action: func() {
-				_, _ = a.mgr.SplitActive(axis, core.PaneFiles)
-				a.SyncFocusWithActivePane()
-			}},
-			{Label: "Diff Review Pane", Detail: "Multi-file Hunk Diff review", Badge: "diff", Action: func() {
-				_, _ = a.mgr.SplitActive(axis, core.PaneDiff)
-				a.SyncFocusWithActivePane()
-			}},
-			{Label: "Agent Pane", Detail: "Additional concurrent AI Agent session", Badge: "agent", Action: func() {
-				_, _ = a.mgr.SplitActive(axis, core.PaneAgent)
-				a.SyncFocusWithActivePane()
-			}},
-			{Label: "Config Pane", Detail: "Interactive settings & provider configuration", Badge: "config", Action: func() {
-				_, _ = a.mgr.SplitActive(axis, core.PaneConfig)
-				a.SyncFocusWithActivePane()
-			}},
-		},
+		Items:       items,
 	})
 }
 

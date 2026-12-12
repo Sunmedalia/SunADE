@@ -72,8 +72,8 @@ func TestInitialRenderWideAndNarrow(t *testing.T) {
 		t.Fatalf("expected brand and WORKSPACES rail on wide screen:\n%s", txt)
 	}
 	header := strings.SplitN(txt, "\n", 2)[0]
-	if controls := strings.Join(strings.Fields(header), " "); !strings.HasPrefix(controls, "◧ Files Diff Term │ Cmd + Tab ") {
-		t.Fatalf("expected pane actions grouped at the left edge: %s", header)
+	if controls := strings.Join(strings.Fields(header), " "); !strings.HasPrefix(controls, "◧ Menu ▾ ") {
+		t.Fatalf("expected unified menu action at the left edge: %s", header)
 	}
 	if app.canvasRect.Y != 1 {
 		t.Fatalf("a single-tab workspace should not reserve a tab strip row, canvas starts at %d", app.canvasRect.Y)
@@ -93,29 +93,43 @@ func TestCompactTopActionsRemainClickable(t *testing.T) {
 	app.ascii = true
 	app.Draw()
 	top := strings.SplitN(screenText(scr), "\n", 2)[0]
-	if controls := strings.Join(strings.Fields(top), " "); !strings.HasPrefix(controls, "[|] F D T | ^K +") {
-		t.Fatalf("expected compact controls grouped at the left edge: %s", top)
+	if controls := strings.Join(strings.Fields(top), " "); !strings.HasPrefix(controls, "[|] =") {
+		t.Fatalf("expected compact unified menu button at the left edge: %s", top)
 	}
 	ws := app.mgr.ActiveWorkspace()
 	for _, action := range []struct {
 		label string
 		kind  core.PaneKind
 	}{
-		{" T ", core.PaneTerminal},
-		{" D ", core.PaneDiff},
-		{" F ", core.PaneFiles},
+		{"Term", core.PaneTerminal},
+		{"Diff", core.PaneDiff},
+		{"Files", core.PaneFiles},
 	} {
 		header := strings.SplitN(screenText(scr), "\n", 2)[0]
-		pos := strings.Index(header, action.label)
+		pos := strings.Index(header, " = ")
 		if pos < 0 {
-			t.Fatalf("missing compact %q button: %s", action.kind, header)
+			t.Fatalf("missing compact menu button: %s", header)
 		}
 		x := displayWidth(header[:pos]) + 1
 		app.HandleEvent(tcell.NewEventMouse(x, 0, tcell.Button1, tcell.ModNone))
 		app.HandleEvent(tcell.NewEventMouse(x, 0, tcell.ButtonNone, tcell.ModNone))
+		if app.modal == nil || !app.modal.Dropdown {
+			t.Fatalf("expected clicking compact menu button to open anchored dropdown, got %+v", app.modal)
+		}
+		found := false
+		for idx, it := range app.modal.Visible {
+			if strings.Contains(it.Label, action.label) {
+				found = true
+				app.activateModalItem(idx)
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("missing %q item in unified top menu: %+v", action.label, app.modal.Visible)
+		}
 		app.Draw()
 		if ws.ActivePane().Kind != action.kind {
-			t.Fatalf("expected clicking %q to open its pane", action.kind)
+			t.Fatalf("expected selecting %q from top menu to open its pane", action.kind)
 		}
 	}
 }
@@ -151,7 +165,22 @@ func TestWorkspaceSidebarAndTabButtons(t *testing.T) {
 	ws := app.mgr.ActiveWorkspace()
 	files := app.mgr.FocusKind(core.PaneFiles)
 	app.Draw()
-	clickLabel(0, "+ Tab")
+	clickLabel(0, "Menu")
+	if app.modal == nil || !app.modal.Dropdown {
+		t.Fatalf("expected clicking Menu to open unified dropdown, got %+v", app.modal)
+	}
+	tabIdx := -1
+	for i, it := range app.modal.Visible {
+		if it.Label == "+ Tab" {
+			tabIdx = i
+			break
+		}
+	}
+	if tabIdx < 0 {
+		t.Fatalf("expected + Tab inside unified Menu dropdown, got %+v", app.modal.Visible)
+	}
+	app.activateModalItem(tabIdx)
+	app.Draw()
 	if ws.ActivePane().Kind != core.PaneAgent || ws.FindPaneByKind(core.PaneFiles) != nil || files.Rect.W != 0 {
 		t.Fatal("expected a new tab with its own panes and mouse hitboxes")
 	}
@@ -161,8 +190,8 @@ func TestWorkspaceSidebarAndTabButtons(t *testing.T) {
 	_, tabs := app.mgr.WorkspaceTabs()
 	first, second := " "+fitLabel(tabs[0].Label(), tabLabelMax)+" ", " "+fitLabel(tabs[1].Label(), tabLabelMax)+" "
 	tabRow := strings.Split(screenText(scr), "\n")[1]
-	if !strings.Contains(tabRow, strings.TrimSpace(second)+" ×   + Tab") || strings.Contains(strings.Split(screenText(scr), "\n")[0], "+ Tab") {
-		t.Fatalf("expected + Tab next to the new tab and removed from the header: %s", tabRow)
+	if !strings.Contains(tabRow, strings.TrimSpace(second)+" ×   + Tab") {
+		t.Fatalf("expected + Tab next to the new tab in tab strip: %s", tabRow)
 	}
 	if !strings.Contains(screenText(scr), "Tab 2/2") {
 		t.Fatal("expected the tab position in the bottom bar")
@@ -420,9 +449,28 @@ func TestTerminalCanBeClosedAllWays(t *testing.T) {
 	if ws.FindPaneByKind(core.PaneTerminal) != nil || ws.Panes[term.ID] != term || app.focus != FocusAgentInput {
 		t.Fatalf("expected Alt+T to hide the terminal but keep it alive")
 	}
-	if header := strings.SplitN(screenText(scr), "\n", 2)[0]; !strings.Contains(header, "Term•") {
-		t.Fatalf("expected hidden marker on the Term button: %s", header)
+	header := strings.SplitN(screenText(scr), "\n", 2)[0]
+	menuPos := strings.Index(header, "Menu")
+	if menuPos < 0 {
+		t.Fatalf("expected Menu button in top bar: %s", header)
 	}
+	mx := displayWidth(header[:menuPos]) + 1
+	app.HandleEvent(tcell.NewEventMouse(mx, 0, tcell.Button1, tcell.ModNone))
+	app.HandleEvent(tcell.NewEventMouse(mx, 0, tcell.ButtonNone, tcell.ModNone))
+	if app.modal == nil {
+		t.Fatal("expected Menu dropdown to open")
+	}
+	hasHiddenTerm := false
+	for _, it := range app.modal.Visible {
+		if strings.Contains(it.Label, "Term•") && it.Badge == "hidden" {
+			hasHiddenTerm = true
+			break
+		}
+	}
+	if !hasHiddenTerm {
+		t.Fatalf("expected hidden Term• item in unified Menu dropdown, got %+v", app.modal.Visible)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "t", tcell.ModAlt))
 	app.Draw()
 	if ws.FindPaneByKind(core.PaneTerminal) != term || app.focus != FocusTerminal {
@@ -714,5 +762,175 @@ func TestCloseLastWorkspaceAndPaneSkipConfirm(t *testing.T) {
 	app.closePane(ws.ActivePaneID)
 	if app.modal != nil {
 		t.Fatal("expected closing the only pane to skip confirmation modal")
+	}
+}
+
+func TestSidebarDragResizeClampedAndHide(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 140, 40)
+	app.Draw()
+	if app.sidebarRect.W != sidebarDefaultWidth || app.sidebarDivider.X != sidebarDefaultWidth {
+		t.Fatalf("expected initial sidebar width %d and divider at x=%d, got rect=%+v div=%+v",
+			sidebarDefaultWidth, sidebarDefaultWidth, app.sidebarRect, app.sidebarDivider)
+	}
+
+	// Start dragging the sidebar vertical divider.
+	divX, divY := app.sidebarDivider.X, app.sidebarDivider.Y+2
+	app.HandleEvent(tcell.NewEventMouse(divX, divY, tcell.Button1, tcell.ModNone))
+	if !app.dragSidebar {
+		t.Fatal("expected mouse press on sidebar divider to start sidebar drag")
+	}
+
+	// Drag right to 34 -> resizes to 34.
+	app.HandleEvent(tcell.NewEventMouse(34, divY, tcell.Button1, tcell.ModNone))
+	app.Draw()
+	if app.sidebarRect.W != 34 {
+		t.Fatalf("expected sidebar resized to 34, got %d", app.sidebarRect.W)
+	}
+
+	// Drag far right (x=120) -> clamped at sidebarMaxForScreen(140) == sidebarMaxWidth (44).
+	app.HandleEvent(tcell.NewEventMouse(120, divY, tcell.Button1, tcell.ModNone))
+	app.Draw()
+	wantMax := sidebarMaxForScreen(140)
+	if app.sidebarRect.W != wantMax {
+		t.Fatalf("expected sidebar clamped to max %d, got %d", wantMax, app.sidebarRect.W)
+	}
+
+	// Drag left to x=6 (above hide threshold 4, below min 14) -> clamped at sidebarMinWidth (14).
+	app.HandleEvent(tcell.NewEventMouse(6, divY, tcell.Button1, tcell.ModNone))
+	app.Draw()
+	if app.sidebarRect.W != sidebarMinWidth {
+		t.Fatalf("expected sidebar clamped to min %d, got %d", sidebarMinWidth, app.sidebarRect.W)
+	}
+
+	// Drag left past hide threshold (x=3) -> collapses sidebar and leaves FocusSidebar.
+	app.focus = FocusSidebar
+	app.HandleEvent(tcell.NewEventMouse(3, divY, tcell.Button1, tcell.ModNone))
+	app.Draw()
+	if app.sidebarOpen || app.sidebarRect.W != 0 {
+		t.Fatalf("expected dragging past hide threshold to hide sidebar, open=%v rect=%+v", app.sidebarOpen, app.sidebarRect)
+	}
+	if app.focus == FocusSidebar {
+		t.Fatal("expected focus to leave sidebar when hidden by drag")
+	}
+
+	// Release mouse button -> drag ends; toggling back open restores sidebar cleanly.
+	app.HandleEvent(tcell.NewEventMouse(3, divY, tcell.ButtonNone, tcell.ModNone))
+	if app.dragSidebar {
+		t.Fatal("expected mouse release to end sidebar drag")
+	}
+	app.toggleSidebar()
+	app.Draw()
+	if !app.sidebarOpen || app.sidebarRect.W < sidebarMinWidth || app.sidebarRect.W > wantMax {
+		t.Fatalf("expected re-opened sidebar width in [%d, %d], got open=%v w=%d",
+			sidebarMinWidth, wantMax, app.sidebarOpen, app.sidebarRect.W)
+	}
+}
+
+func TestSidebarShowsAndControlsWorkspaceTabs(t *testing.T) {
+	app, scr, _, _ := newTestApp(t, 140, 40)
+	ws1 := app.mgr.ActiveWorkspace()
+	app.mgr.RenameWorkspaceTab("Alpha")
+	app.newWorkspaceTab()
+	app.mgr.RenameWorkspaceTab("Beta")
+	app.Draw()
+
+	// Both tabs should render as tree children in the left sidebar.
+	lines := strings.Split(screenText(scr), "\n")
+	sidebarSlice := func(y int) string {
+		if y < 0 || y >= len(lines) {
+			return ""
+		}
+		var b strings.Builder
+		for x := app.sidebarRect.X; x < app.sidebarRect.X+app.sidebarRect.W; x++ {
+			cell, _, _ := scr.Get(x, y)
+			if cell == "" {
+				b.WriteByte(' ')
+			} else {
+				b.WriteString(cell)
+			}
+		}
+		return b.String()
+	}
+	var sb strings.Builder
+	for y := app.sidebarRect.Y; y < app.sidebarRect.Y+app.sidebarRect.H; y++ {
+		sb.WriteString(sidebarSlice(y))
+		sb.WriteByte('\n')
+	}
+	if !strings.Contains(sb.String(), "├─ 1 Alpha") || !strings.Contains(sb.String(), "└─ 2 Beta") {
+		t.Fatalf("expected both tabs listed as tree items in sidebar:\n%s", sb.String())
+	}
+
+	// Create a second workspace so we can verify cross-workspace direct tab click.
+	ws2, _ := app.mgr.CreateSharedWorkspace("Second", core.PaneAgent)
+	app.Draw()
+	if app.mgr.ActiveWorkspace().ID != ws2.ID {
+		t.Fatal("expected ws2 active")
+	}
+
+	// Find rows inside the sidebar containing "1 Alpha" and "2 Beta".
+	alphaRow, betaRow := -1, -1
+	for y := app.sidebarRect.Y; y < app.sidebarRect.Y+app.sidebarRect.H; y++ {
+		part := sidebarSlice(y)
+		if strings.Contains(part, "1 Alpha") {
+			alphaRow = y
+		}
+		if strings.Contains(part, "2 Beta") {
+			betaRow = y
+		}
+	}
+	if alphaRow < 0 || betaRow < 0 {
+		t.Fatalf("expected Alpha and Beta tab rows visible in sidebar")
+	}
+	app.HandleEvent(tcell.NewEventMouse(6, alphaRow, tcell.Button1, tcell.ModNone))
+	app.HandleEvent(tcell.NewEventMouse(6, alphaRow, tcell.ButtonNone, tcell.ModNone))
+	app.Draw()
+	if app.mgr.ActiveWorkspace().ID != ws1.ID {
+		t.Fatalf("expected clicking Alpha tab to activate ws1, got ws %d", app.mgr.ActiveWorkspace().ID)
+	}
+	_, tabs := app.mgr.WorkspaceTabs()
+	if len(tabs) != 2 || !tabs[0].Active || tabs[0].Title != "Alpha" {
+		t.Fatalf("expected Alpha tab active after sidebar click, got %+v", tabs)
+	}
+
+	// Click the close button (×) on the Beta tab row in the sidebar -> closes Beta tab.
+	betaRow = -1
+	closeX := -1
+	for y := app.sidebarRect.Y; y < app.sidebarRect.Y+app.sidebarRect.H; y++ {
+		part := sidebarSlice(y)
+		if strings.Contains(part, "2 Beta") {
+			betaRow = y
+			if pos := strings.LastIndex(part, "×"); pos >= 0 {
+				closeX = displayWidth(part[:pos])
+			}
+			break
+		}
+	}
+	if betaRow < 0 || closeX < 0 {
+		t.Fatalf("expected clickable × on Beta sidebar tab row, row=%d x=%d", betaRow, closeX)
+	}
+	app.HandleEvent(tcell.NewEventMouse(closeX, betaRow, tcell.Button1, tcell.ModNone))
+	app.HandleEvent(tcell.NewEventMouse(closeX, betaRow, tcell.ButtonNone, tcell.ModNone))
+	app.Draw()
+	_, tabs = app.mgr.WorkspaceTabs()
+	if len(tabs) != 1 || tabs[0].Title != "Alpha" {
+		t.Fatalf("expected Beta tab closed via sidebar ×, remaining tabs=%+v", tabs)
+	}
+
+	// Keyboard navigation in FocusSidebar: press 't' to add a tab, move with j/k and switch via Enter.
+	app.focus = FocusSidebar
+	app.sidebarIdx = 0 // ws1
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "t", tcell.ModNone))
+	app.Draw()
+	_, tabs = app.mgr.WorkspaceTabs()
+	if len(tabs) != 2 || !tabs[1].Active {
+		t.Fatalf("expected 't' in sidebar to create and activate 2nd tab, got %+v", tabs)
+	}
+	app.focus = FocusSidebar
+	app.sidebarIdx = 1 // child tab 1 (Alpha)
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	app.Draw()
+	_, tabs = app.mgr.WorkspaceTabs()
+	if !tabs[0].Active {
+		t.Fatalf("expected Enter on sidebar tab entry 1 to activate Alpha, got %+v", tabs)
 	}
 }

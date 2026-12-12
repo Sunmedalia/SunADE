@@ -17,6 +17,23 @@ import (
 	"github.com/gdamore/tcell/v3"
 )
 
+const (
+	sidebarDefaultWidth  = 24
+	sidebarMinWidth      = 14
+	sidebarMaxWidth      = 44
+	sidebarHideThreshold = 4
+)
+
+func sidebarMaxForScreen(screenW int) int {
+	byCanvas := screenW - 25 // 1 col divider + at least 24 cols for canvas
+	byRatio := (screenW * 2) / 5
+	lim := min(sidebarMaxWidth, byCanvas, byRatio)
+	if lim < sidebarMinWidth {
+		return max(8, min(sidebarMinWidth, screenW/3))
+	}
+	return lim
+}
+
 // FocusTarget is a strongly-typed focus enum replacing the old 20+ string focus model.
 type FocusTarget uint8
 
@@ -85,6 +102,7 @@ type App struct {
 	focus         FocusTarget
 	sidebarOpen   bool
 	sidebarManual bool
+	sidebarWidth  int // 0 = auto default; >0 = user-resized width within [min, max]
 	sidebarIdx    int
 	prefix        string // "ctrl+space" when tmux-style fallback prefix is armed
 
@@ -102,16 +120,18 @@ type App struct {
 	inModalAction bool
 
 	// Per-frame geometry & mouse hitboxes
-	topBarRect    core.Rect
-	sidebarRect   core.Rect
-	canvasRect    core.Rect
-	bottomBarRect core.Rect
-	dividers      []core.Divider
-	dragDivider   *core.LayoutNode
-	dragAxis      core.SplitAxis
-	dragBounds    core.Rect
-	lastMouseBtns tcell.ButtonMask
-	clicks        []clickTarget
+	topBarRect     core.Rect
+	sidebarRect    core.Rect
+	sidebarDivider core.Rect
+	canvasRect     core.Rect
+	bottomBarRect  core.Rect
+	dividers       []core.Divider
+	dragSidebar    bool
+	dragDivider    *core.LayoutNode
+	dragAxis       core.SplitAxis
+	dragBounds     core.Rect
+	lastMouseBtns  tcell.ButtonMask
+	clicks         []clickTarget
 
 	// Transient toast notification & animation
 	toast      string
@@ -739,11 +759,19 @@ func (a *App) Draw() {
 	bodyH := h - bodyY - 1
 
 	sideW := 0
+	a.sidebarDivider = core.Rect{}
 	if a.sidebarOpen && (w >= 88 || a.sidebarManual) {
-		sideW = min(24, max(8, w/4))
+		maxW := sidebarMaxForScreen(w)
+		minW := min(sidebarMinWidth, maxW)
+		want := a.sidebarWidth
+		if want <= 0 {
+			want = min(sidebarDefaultWidth, max(8, w/4))
+		}
+		sideW = max(minW, min(maxW, want))
 	}
 	if sideW > 0 {
 		a.sidebarRect = core.Rect{X: 0, Y: bodyY, W: sideW, H: bodyH}
+		a.sidebarDivider = core.Rect{X: sideW, Y: bodyY, W: 1, H: bodyH}
 		a.canvasRect = core.Rect{X: sideW + 1, Y: bodyY, W: w - sideW - 1, H: bodyH}
 	} else {
 		a.sidebarRect = core.Rect{}
@@ -759,10 +787,14 @@ func (a *App) Draw() {
 	}
 	if sideW > 0 {
 		a.drawSidebar()
-		// Crisp vertical divider between sidebar and canvas
+		// Crisp draggable vertical divider between sidebar and canvas
 		g := a.glyphs()
+		divGlyph, divSt := g.v, a.styles.Border
+		if a.dragSidebar {
+			divGlyph, divSt = g.focusV, a.styles.BorderFocus.Bold(true)
+		}
 		for y := bodyY; y < h-1; y++ {
-			a.put(sideW, y, 1, g.v, a.styles.Border)
+			a.put(sideW, y, 1, divGlyph, divSt)
 		}
 	}
 	a.drawCanvas()
@@ -810,16 +842,25 @@ func (a *App) pruneClosedPaneViews() {
 	}
 }
 
-// syncSidebarIndex keeps the sidebar cursor on the active workspace unless the user is browsing it.
+// syncSidebarIndex keeps the sidebar cursor on the active tab (when expanded)
+// or active workspace unless the user is browsing the sidebar.
 func (a *App) syncSidebarIndex() {
 	if a.focus == FocusSidebar {
 		return
 	}
-	for i, st := range a.mgr.WorkspaceStatuses() {
-		if st.Active {
+	entries := a.sidebarEntries()
+	fallbackWS := -1
+	for i, e := range entries {
+		if e.isTab && e.ws.Active && e.tab.Active {
 			a.sidebarIdx = i
 			return
 		}
+		if !e.isTab && e.ws.Active {
+			fallbackWS = i
+		}
+	}
+	if fallbackWS >= 0 {
+		a.sidebarIdx = fallbackWS
 	}
 }
 
