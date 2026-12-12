@@ -215,6 +215,9 @@ func (a *App) handleGlobalKey(name string) bool {
 	case "alt+p":
 		a.jumpToPermission()
 		return true
+	case "alt+i":
+		a.openInboxModal()
+		return true
 	case "alt+v":
 		a.openSplitPickerModal(core.SplitHorizontal)
 		return true
@@ -294,6 +297,8 @@ func (a *App) handlePrefixChord(name string) bool {
 		return a.handleGlobalKey("alt+shift+w")
 	case "p":
 		return a.handleGlobalKey("alt+p")
+	case "i":
+		return a.handleGlobalKey("alt+i")
 	case ":", "space":
 		return a.handleGlobalKey("ctrl+k")
 	case "o":
@@ -321,12 +326,16 @@ func (a *App) handlePrefixChord(name string) bool {
 }
 
 func (a *App) jumpToPermission() {
-	ws, _, perm := a.mgr.JumpToPendingPermission()
+	ws, p, perm := a.mgr.JumpToPendingPermission()
 	if perm == nil {
 		a.Toast("No pending permissions")
 		return
 	}
-	a.focus = FocusAgentInput
+	a.SyncFocusWithActivePane()
+	if p != nil && p.Kind == core.PaneTerminal {
+		a.Toast(fmt.Sprintf("Permission needed in %s (%s): %s", ws.DisplayTitle(), perm.AgentName, perm.Title))
+		return
+	}
 	a.Toast(fmt.Sprintf("Permission needed in %s: %s (press a/A/r)", ws.DisplayTitle(), perm.Title))
 }
 

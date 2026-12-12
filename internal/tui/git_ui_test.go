@@ -56,7 +56,7 @@ func TestClickBranchNameListsAndSwitchesLocalBranches(t *testing.T) {
 	app.mgr.SetWorkspaceBranch(ws.ID, "main")
 	app.Draw()
 
-	clickText(t, app, scr, 0, "⎇ main")
+	clickText(t, app, scr, 39, "⎇ main")
 	drainPosts(t, app)
 	if app.modal == nil || !strings.HasPrefix(app.modal.Title, "Local Branches") {
 		t.Fatalf("expected local branch modal, got %+v", app.modal)
@@ -73,7 +73,7 @@ func TestClickBranchNameListsAndSwitchesLocalBranches(t *testing.T) {
 		t.Fatalf("branch list not rendered:\n%s", txt)
 	}
 
-	// Selecting a branch asks, then switches the checkout and the top bar label.
+	// Selecting a branch asks, then switches the checkout and the bottom bar label.
 	app.modal.Items[1].Action()
 	if app.modal == nil || !app.modal.Confirm {
 		t.Fatal("expected switch confirmation")
@@ -84,8 +84,9 @@ func TestClickBranchNameListsAndSwitchesLocalBranches(t *testing.T) {
 		t.Fatalf("workspace branch = %q", got)
 	}
 	app.Draw()
-	if top := strings.SplitN(screenText(scr), "\n", 2)[0]; !strings.Contains(top, "⎇ feature/one") {
-		t.Fatalf("top bar not updated: %s", top)
+	lines := strings.Split(strings.TrimSuffix(screenText(scr), "\n"), "\n")
+	if bottom := lines[len(lines)-1]; !strings.Contains(bottom, "⎇ feature/one") {
+		t.Fatalf("bottom bar not updated: %s", bottom)
 	}
 }
 

@@ -35,6 +35,39 @@ func (a *App) drawTerminalPane(ws *core.Workspace, p *core.Pane, r core.Rect, fo
 	} else if tab != nil && tab.Scroll > 0 {
 		badge = fmt.Sprintf("scroll +%d", tab.Scroll)
 		badgeSt = a.styles.Info
+	} else if ext := p.ExternalAgentStatus(); ext != nil {
+		switch ext.State {
+		case "permission":
+			mark := "⚠"
+			if a.ascii {
+				mark = "!"
+			}
+			badge = fmt.Sprintf("%s %s perm", mark, ext.Agent)
+			badgeSt = a.styles.WarningPill
+		case "running":
+			badge = fmt.Sprintf("%s %s", spinnerGlyph(a.animFrame, a.ascii), ext.Agent)
+			if ext.Tool != "" {
+				badge += " · " + ext.Tool
+			}
+			badgeSt = a.styles.Accent.Bold(true)
+		case "error":
+			mark := "✕"
+			if a.ascii {
+				mark = "x"
+			}
+			badge = fmt.Sprintf("%s %s err", mark, ext.Agent)
+			badgeSt = a.styles.Danger.Bold(true)
+		case "completed":
+			mark := "✓"
+			if a.ascii {
+				mark = "ok"
+			}
+			badge = fmt.Sprintf("%s %s done", mark, ext.Agent)
+			badgeSt = a.styles.Success
+		case "idle":
+			badge = ext.Agent + " idle"
+			badgeSt = a.styles.Muted
+		}
 	}
 
 	closable := ws != nil && len(ws.Layout.LeafIDs()) > 1

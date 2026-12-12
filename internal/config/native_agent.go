@@ -126,6 +126,23 @@ func (h AgentHookConfig) EffectiveTimeoutSec() int {
 	return h.TimeoutSec
 }
 
+func validateAgentHooks(prefix string, hooks []AgentHookConfig) error {
+	for i, h := range hooks {
+		switch h.Event {
+		case "PreToolUse", "PostToolUse", "PostEdit", "Stop":
+		default:
+			return fmt.Errorf("%s[%d]: event must be PreToolUse, PostToolUse, PostEdit, or Stop", prefix, i)
+		}
+		if !h.Disabled && strings.TrimSpace(h.Command) == "" {
+			return fmt.Errorf("%s[%d]: command is required", prefix, i)
+		}
+		if h.TimeoutSec < 0 || h.TimeoutSec > 120 {
+			return fmt.Errorf("%s[%d]: timeoutSec must be between 0 and 120", prefix, i)
+		}
+	}
+	return nil
+}
+
 // MCPServerConfig declares an optional Model Context Protocol server for Native Agent tools.
 type MCPServerConfig struct {
 	Transport  string            `json:"transport,omitempty"` // "stdio" (default) | "http"
@@ -648,18 +665,8 @@ func (c *Config) normalizeNativeAgent() error {
 	if na.PermissionTimeoutSec < 0 || na.PermissionTimeoutSec > 3600 {
 		return fmt.Errorf("nativeAgent.permissionTimeoutSec must be between 0 and 3600")
 	}
-	for i, h := range na.Hooks {
-		switch h.Event {
-		case "PreToolUse", "PostToolUse", "PostEdit", "Stop":
-		default:
-			return fmt.Errorf("nativeAgent.hooks[%d]: event must be PreToolUse, PostToolUse, PostEdit, or Stop", i)
-		}
-		if !h.Disabled && strings.TrimSpace(h.Command) == "" {
-			return fmt.Errorf("nativeAgent.hooks[%d]: command is required", i)
-		}
-		if h.TimeoutSec < 0 || h.TimeoutSec > 120 {
-			return fmt.Errorf("nativeAgent.hooks[%d]: timeoutSec must be between 0 and 120", i)
-		}
+	if err := validateAgentHooks("nativeAgent.hooks", na.Hooks); err != nil {
+		return err
 	}
 	if !ValidThinkingDisplay(na.UI.ThinkingDisplay) {
 		return fmt.Errorf("nativeAgent.ui.thinkingDisplay must be stream_collapse, collapsed, or expanded")

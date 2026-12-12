@@ -19,6 +19,8 @@ type AgentConfig struct {
 	EnableFS                  *bool             `json:"enableFS,omitempty"`
 	EnableTerminal            *bool             `json:"enableTerminal,omitempty"`
 	RequireTerminalPermission *bool             `json:"requireTerminalPermission,omitempty"`
+	Hooks                     []AgentHookConfig `json:"hooks,omitempty"`
+	InheritHooks              bool              `json:"inheritHooks,omitempty"`
 	Disabled                  bool              `json:"disabled,omitempty"`
 }
 
@@ -206,6 +208,9 @@ func (c *Config) normalizeAgents() error {
 			if k == "" || strings.ContainsAny(k, "=\x00") || strings.ContainsRune(v, 0) {
 				return fmt.Errorf("agents.%s: invalid env variable %q", id, k)
 			}
+		}
+		if err := validateAgentHooks(fmt.Sprintf("agents.%s.hooks", id), ag.Hooks); err != nil {
+			return err
 		}
 		c.Agents[id] = ag
 	}

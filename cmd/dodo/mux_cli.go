@@ -302,6 +302,10 @@ func runMuxCLIWithEnv(args []string, env muxCLIEnv) (int, error) {
 		return muxCmdApplyLayout(globals, subArgs, env)
 	case "batch":
 		return muxCmdBatch(globals, subArgs, env)
+	case "hook":
+		return runHookCLIWithGlobals(globals, subArgs, env)
+	case "inbox":
+		return runInboxCLIWithGlobals(globals, subArgs, env)
 	default:
 		return 1, fmt.Errorf("unknown mux subcommand %q (run 'dodo mux help')", sub)
 	}
@@ -377,6 +381,8 @@ Layout, Tabs, Hide-Keepalive & Workspace Control:
   dump-layout         Export workspace layout as declarative JSON (-w)
   apply <file|->      Apply a declarative layout JSON (-w, --new-workspace)
   batch [file]        Execute batch JSONL control RPCs over one connection (--stop-on-error)
+  hook <cmd>          Bridge external CLI agents (emit|config|install|uninstall|status)
+  inbox <cmd>         Shared multi-harness mailbox (list|send|ack|watch|clear|path)
 
 Target Formats (-t):
   "" / active / .     Active pane (or $DODO_PANE_ID when inside a Dodo terminal/agent)

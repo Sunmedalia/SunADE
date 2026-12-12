@@ -144,6 +144,7 @@ func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfg
 			ReadMCPResource: func(c context.Context, serverID, uri string) (string, string, error) {
 				return s.ReadMCPResource(c, serverID, uri)
 			},
+			InboxHandler: s.inboxHandler,
 		}
 
 		outputs[i] = s.runToolGated(ctx, t, call, ec, func() {
@@ -284,6 +285,9 @@ func isParallelSafeToolCall(reg *tools.Registry, call llm.ContentPart, argErr st
 	switch call.ToolName {
 	case "update_plan":
 		return false
+	case "Inbox":
+		var req tools.InboxRequest
+		return json.Unmarshal(call.Input, &req) == nil && (req.Action == "" || req.Action == "list")
 	case "spawn_subagent":
 		var req tools.SubagentRequest
 		return json.Unmarshal(call.Input, &req) == nil && (req.Role == "" || req.Role == "explore" || req.Role == "review")

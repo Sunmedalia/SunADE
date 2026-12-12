@@ -12,6 +12,7 @@ import (
 	"dodo/internal/acp"
 	"dodo/internal/agent/harness"
 	"dodo/internal/agent/llm"
+	"dodo/internal/agent/tools"
 	"dodo/internal/config"
 	"dodo/internal/workspace"
 )
@@ -170,6 +171,7 @@ type AgentController struct {
 	providerFactory           func(id string, cfg config.LLMProviderConfig, apiKey, proxyURL string) (llm.Provider, error)
 	muxEnv                    []string
 	onMuxEvent                func(eventType, detail string)
+	inboxHandler              func(ctx context.Context, req tools.InboxRequest) (string, error)
 	rev                       atomic.Uint64
 }
 
@@ -235,6 +237,13 @@ func (a *AgentController) SetMuxHooks(env []string, onEvent func(eventType, deta
 	a.mu.Lock()
 	a.muxEnv = append([]string(nil), env...)
 	a.onMuxEvent = onEvent
+	a.mu.Unlock()
+}
+
+// SetInboxHandler binds the shared workbench inbox to this agent's native Inbox tool.
+func (a *AgentController) SetInboxHandler(fn func(ctx context.Context, req tools.InboxRequest) (string, error)) {
+	a.mu.Lock()
+	a.inboxHandler = fn
 	a.mu.Unlock()
 }
 

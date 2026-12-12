@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ const (
 	configPageEndpoints
 	configPageProviderDetail
 	configPageSafety
+	configPageHooks
 	configPageTheme
 	configPageSessions
 )
@@ -56,15 +58,18 @@ type configItem struct {
 }
 
 type configPaneView struct {
-	stack        []configPageFrame
-	edit         *configInlineEdit
-	remotePID    string
-	remoteModels []llm.RemoteModel
-	sessions     []harness.SessionSummary
-	sessionsErr  string
-	sessionsDone bool
-	listRect     core.Rect
-	firstRow     int
+	stack            []configPageFrame
+	edit             *configInlineEdit
+	remotePID        string
+	remoteModels     []llm.RemoteModel
+	sessions         []harness.SessionSummary
+	sessionsErr      string
+	sessionsDone     bool
+	harnesses        []config.ExternalHarnessStatus
+	harnessesDone    bool
+	hookProjectScope bool
+	listRect         core.Rect
+	firstRow         int
 }
 
 func newConfigPaneView() *configPaneView {
@@ -107,9 +112,64 @@ func (a *App) configView(paneID int) *configPaneView {
 func (a *App) openConfigPane() {
 	p := a.mgr.FocusKind(core.PaneConfig)
 	if p != nil {
-		a.configView(p.ID)
+		v := a.configView(p.ID)
+		if !v.harnessesDone {
+			a.refreshConfigHarnesses(v)
+		}
 	}
 	a.SyncFocusWithActivePane()
+}
+
+// openHooksConfigPane opens the Settings pane directly on the Agent Hooks page.
+func (a *App) openHooksConfigPane() {
+	p := a.mgr.FocusKind(core.PaneConfig)
+	if p != nil {
+		v := a.configView(p.ID)
+		v.edit = nil
+		a.refreshConfigHarnesses(v)
+		v.stack = []configPageFrame{
+			{kind: configPageRoot},
+			{kind: configPageHooks},
+		}
+	}
+	a.SyncFocusWithActivePane()
+}
+
+func (a *App) refreshConfigHarnesses(v *configPaneView) {
+	if v == nil {
+		return
+	}
+	projectDir := ""
+	if ws := a.mgr.ActiveWorkspace(); ws != nil {
+		projectDir = ws.Root
+	}
+	detect := a.harnessDetectFn
+	if detect == nil {
+		detect = config.DetectExternalHarnesses
+	}
+	v.harnesses = detect(config.HarnessDetectOptions{
+		ProjectDir: projectDir,
+		Project:    v.hookProjectScope,
+		ExtraPaths: a.cfg.ExtraPaths,
+	})
+	v.harnessesDone = true
+}
+
+func shortenHomePath(p string) string {
+	if p == "" {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	if p == home {
+		return "~"
+	}
+	if strings.HasPrefix(p, home+string(os.PathSeparator)) {
+		return "~" + p[len(home):]
+	}
+	return p
 }
 
 func (f configPageFrame) title() string {
@@ -132,6 +192,8 @@ func (f configPageFrame) title() string {
 		return f.providerID
 	case configPageSafety:
 		return "Safety & Budgets"
+	case configPageHooks:
+		return "Agent Hooks"
 	case configPageTheme:
 		return "Theme"
 	case configPageSessions:
@@ -281,6 +343,7 @@ func (a *App) buildConfigItems(v *configPaneView, paneID int) []configItem {
 				badgeStyle: "muted",
 				action:     func() { v.push(configPageFrame{kind: configPageSafety}) },
 			},
+			a.rootHooksSummaryItem(v, navGlyph),
 			{
 				label:      "Theme",
 				detail:     "Switch color palette live and persist to config.json",
@@ -888,6 +951,9 @@ func (a *App) buildConfigItems(v *configPaneView, paneID int) []configItem {
 			},
 		}
 
+	case configPageHooks:
+		return a.buildHooksConfigItems(v)
+
 	case configPageTheme:
 		presets := config.ThemePresets()
 		items := make([]configItem, 0, len(presets))
@@ -954,6 +1020,280 @@ func boolBadgeStyle(v bool) string {
 		return "success"
 	}
 	return "muted"
+}
+
+func (a *App) rootHooksSummaryItem(v *configPaneView, navGlyph string) configItem {
+	badge := "Hooks"
+	bStyle := "muted"
+	if v.harnessesDone {
+		hooked, detected := 0, 0
+		for _, h := range v.harnesses {
+			if h.Hooked {
+				hooked++
+			}
+			if h.Detected {
+				detected++
+			}
+		}
+		switch {
+		case hooked > 0:
+			badge = fmt.Sprintf("%d hooked", hooked)
+			bStyle = "success"
+		case detected > 0:
+			badge = fmt.Sprintf("%d detected", detected)
+			bStyle = "accent"
+		}
+	}
+	return configItem{
+		label:      "Agent Hooks (Harnesses)",
+		detail:     "Detect installed harnesses (Claude, Gemini, Codex, Cursor) & install/uninstall hooks",
+		badge:      badge + " " + navGlyph,
+		badgeStyle: bStyle,
+		action: func() {
+			a.refreshConfigHarnesses(v)
+			v.push(configPageFrame{kind: configPageHooks})
+		},
+	}
+}
+
+func (a *App) buildHooksConfigItems(v *configPaneView) []configItem {
+	if !v.harnessesDone {
+		a.refreshConfigHarnesses(v)
+	}
+	scope := "user"
+	scopeDetail := "Global user settings (~/.claude, ~/.gemini, ~/.codex, ~/.cursor) · Enter toggles project"
+	if v.hookProjectScope {
+		scope = "project"
+		wsRoot := "."
+		if ws := a.mgr.ActiveWorkspace(); ws != nil && ws.Root != "" {
+			wsRoot = shortenHomePath(ws.Root)
+		}
+		scopeDetail = fmt.Sprintf("Project-local settings (%s) · Enter toggles user", wsRoot)
+	}
+
+	items := []configItem{
+		{
+			label:      "Hook Install Scope",
+			detail:     scopeDetail,
+			badge:      scope,
+			badgeStyle: "accent",
+			action: func() {
+				v.hookProjectScope = !v.hookProjectScope
+				a.refreshConfigHarnesses(v)
+				nextScope := "user"
+				if v.hookProjectScope {
+					nextScope = "project"
+				}
+				a.Toast("Hook scope: " + nextScope)
+			},
+		},
+	}
+
+	pendingInstall := 0
+	hookedCount := 0
+	for _, h := range v.harnesses {
+		st := h
+		if st.SupportsHook {
+			if st.Hooked {
+				hookedCount++
+			} else if st.Detected {
+				pendingInstall++
+			}
+			lbl := st.Name
+			badge := "install"
+			bStyle := "accent"
+			if st.Hooked {
+				lbl = "* " + lbl
+				badge = "hooked · uninstall"
+				bStyle = "success"
+			} else if !st.Detected {
+				badge = "not found · install"
+				bStyle = "muted"
+			}
+			var parts []string
+			switch {
+			case st.BinaryPath != "":
+				parts = append(parts, "installed: "+shortenHomePath(st.BinaryPath))
+			case st.ConfigDirHit:
+				parts = append(parts, "config dir found")
+			default:
+				parts = append(parts, "not found in PATH")
+			}
+			if st.SettingsPath != "" {
+				parts = append(parts, shortenHomePath(st.SettingsPath))
+			}
+			items = append(items, configItem{
+				label:      lbl,
+				detail:     strings.Join(parts, " · "),
+				badge:      badge,
+				badgeStyle: bStyle,
+				action: func() {
+					if st.SettingsPath == "" {
+						a.Toast("Could not resolve settings path for " + st.Name)
+						return
+					}
+					if st.Hooked {
+						res, err := config.UninstallExternalHook(st.ID, st.SettingsPath)
+						if err != nil {
+							a.Toast("Uninstall failed: " + err.Error())
+							return
+						}
+						a.refreshConfigHarnesses(v)
+						if res.Removed > 0 {
+							a.Toast(fmt.Sprintf("Uninstalled %s hook (%s)", st.Name, shortenHomePath(res.Path)))
+						} else {
+							a.Toast("No Dodo hook found for " + st.Name)
+						}
+						return
+					}
+					res, err := config.InstallExternalHook(st.ID, st.SettingsPath, "dodo", false)
+					if err != nil {
+						a.Toast("Install failed: " + err.Error())
+						return
+					}
+					a.refreshConfigHarnesses(v)
+					if res.AlreadyInstalled {
+						a.Toast(st.Name + " hook already installed")
+					} else {
+						a.Toast(fmt.Sprintf("Installed %s hook (%s)", st.Name, shortenHomePath(res.Path)))
+					}
+				},
+			})
+			continue
+		}
+
+		// Detected non-hookable external CLI harness (e.g. OpenCode, Goose, Aider, Antigravity)
+		detail := shortenHomePath(st.BinaryPath)
+		if st.Note != "" {
+			if detail != "" {
+				detail += " · " + st.Note
+			} else {
+				detail = st.Note
+			}
+		}
+		items = append(items, configItem{
+			label:      st.Name + " (CLI)",
+			detail:     detail,
+			badge:      "detected",
+			badgeStyle: "muted",
+			action: func() {
+				if st.ACPAgentID != "" {
+					a.Toast(fmt.Sprintf("%s detected — use /agent %s or dodo hook emit --agent %s", st.Name, st.ACPAgentID, st.ID))
+					return
+				}
+				a.Toast(fmt.Sprintf("%s detected (%s)", st.Name, shortenHomePath(st.BinaryPath)))
+			},
+		})
+	}
+
+	if pendingInstall > 0 {
+		items = append(items, configItem{
+			label:      fmt.Sprintf("+ Install Hooks for All Detected (%d)", pendingInstall),
+			detail:     fmt.Sprintf("Install Dodo hooks for all detected harnesses in %s scope", scope),
+			badge:      "Install All",
+			badgeStyle: "accent",
+			action: func() {
+				installed, failed := 0, 0
+				for _, st := range v.harnesses {
+					if !st.SupportsHook || !st.Detected || st.Hooked || st.SettingsPath == "" {
+						continue
+					}
+					if _, err := config.InstallExternalHook(st.ID, st.SettingsPath, "dodo", false); err != nil {
+						failed++
+					} else {
+						installed++
+					}
+				}
+				a.refreshConfigHarnesses(v)
+				if failed > 0 {
+					a.Toast(fmt.Sprintf("Installed %d hook(s), %d failed", installed, failed))
+				} else {
+					a.Toast(fmt.Sprintf("Installed hooks for %d detected harness(es)", installed))
+				}
+			},
+		})
+	}
+	if hookedCount > 0 {
+		items = append(items, configItem{
+			label:      fmt.Sprintf("× Uninstall All Dodo Hooks (%d)", hookedCount),
+			detail:     fmt.Sprintf("Remove Dodo hooks from all hooked harnesses in %s scope", scope),
+			badge:      "Uninstall All",
+			badgeStyle: "warning",
+			action: func() {
+				removed, failed := 0, 0
+				for _, st := range v.harnesses {
+					if !st.SupportsHook || !st.Hooked || st.SettingsPath == "" {
+						continue
+					}
+					if _, err := config.UninstallExternalHook(st.ID, st.SettingsPath); err != nil {
+						failed++
+					} else {
+						removed++
+					}
+				}
+				a.refreshConfigHarnesses(v)
+				if failed > 0 {
+					a.Toast(fmt.Sprintf("Uninstalled %d hook(s), %d failed", removed, failed))
+				} else {
+					a.Toast(fmt.Sprintf("Uninstalled Dodo hooks from %d harness(es)", removed))
+				}
+			},
+		})
+	}
+	items = append(items, configItem{
+		label:      "↻ Rescan Installed Harnesses",
+		detail:     "Re-probe PATH, extraPaths, and hook settings files on this machine",
+		badge:      "Rescan",
+		badgeStyle: "muted",
+		action: func() {
+			a.refreshConfigHarnesses(v)
+			det, hk := 0, 0
+			for _, st := range v.harnesses {
+				if st.Detected {
+					det++
+				}
+				if st.Hooked {
+					hk++
+				}
+			}
+			a.Toast(fmt.Sprintf("Scanned harnesses: %d detected, %d hooked", det, hk))
+		},
+	})
+
+	// Show configured config.json lifecycle hooks (nativeAgent.hooks) with live ON/OFF toggle.
+	for i, hk := range a.cfg.NativeAgent.Hooks {
+		idx := i
+		h := hk
+		tool := h.MatchTool
+		if tool == "" {
+			tool = "*"
+		}
+		cmdSummary := h.Command
+		if len(h.Args) > 0 {
+			cmdSummary += " " + strings.Join(h.Args, " ")
+		}
+		items = append(items, configItem{
+			label:      fmt.Sprintf("[dodo] %s (%s)", h.Event, tool),
+			detail:     cmdSummary,
+			badge:      boolBadge(!h.Disabled),
+			badgeStyle: boolBadgeStyle(!h.Disabled),
+			action: func() {
+				nextDisabled := !h.Disabled
+				if err := a.persistNativeConfig(func(c *config.NativeAgentConfig) error {
+					if idx < 0 || idx >= len(c.Hooks) {
+						return fmt.Errorf("hook index %d out of range", idx)
+					}
+					c.Hooks[idx].Disabled = nextDisabled
+					return nil
+				}); err != nil {
+					a.Toast("Save hook failed: " + err.Error())
+					return
+				}
+				a.Toast(fmt.Sprintf("Hook %s: %s", h.Event, boolBadge(!nextDisabled)))
+			},
+		})
+	}
+	return items
 }
 
 func (a *App) startConfigCustomModelEdit(v *configPaneView, ag *core.AgentController, pID string) {
@@ -1090,31 +1430,60 @@ func (a *App) drawConfigPane(ws *core.Workspace, p *core.Pane, r core.Rect, focu
 	y := inner.Y + 1
 	bottomLimit := inner.Y + inner.H - 1 // reserve 1 row for bottom hint
 
-	// Optional filter bar
-	if cur.filtering || cur.filter != "" {
-		if y < bottomLimit {
-			fR := core.Rect{X: inner.X, Y: y, W: inner.W, H: 1}
-			a.fill(fR, a.styles.Raised)
-			qStr := "/ " + cur.filter
-			a.put(fR.X+1, fR.Y, max(0, fR.W-2), fitLabel(qStr, max(0, fR.W-2)), a.styles.Raised.Foreground(a.palette.FG))
-			if focused && cur.filtering && v.edit == nil && a.screen != nil && a.modal == nil {
-				cx := min(fR.X+fR.W-1, fR.X+1+displayWidth(qStr))
-				a.screen.ShowCursor(cx, fR.Y)
-			}
-			y++
-		}
-	}
-
 	// Reserve inline editor card at bottom when active
 	editH := 0
 	if v.edit != nil && bottomLimit-y >= 5 {
 		editH = 4
 	}
+	allItems := a.buildConfigItems(v, p.ID)
+	availRowsNoSearch := max(1, bottomLimit-editH-y)
+	autoSearch := cur.kind == configPageModel && len(allItems) > availRowsNoSearch
+
+	// Search / filter bar (shown automatically on overflow in Model & Provider, or when filtering)
+	if (cur.filtering || cur.filter != "" || autoSearch) && y < bottomLimit-editH-1 {
+		fR := core.Rect{X: inner.X, Y: y, W: inner.W, H: 1}
+		barSt := a.styles.Surface
+		if cur.filtering {
+			barSt = a.styles.Raised
+		}
+		a.fill(fR, barSt)
+		prefix := "⌕ "
+		if a.ascii {
+			prefix = "/ "
+		}
+		pw := a.put(fR.X+1, fR.Y, max(0, fR.W-2), prefix, barSt.Foreground(a.palette.Accent))
+		textX := fR.X + 1 + pw
+		textAvail := max(0, fR.X+fR.W-1-textX)
+		if cur.filter != "" {
+			a.put(textX, fR.Y, textAvail, fitLabel(cur.filter, textAvail), barSt.Foreground(a.palette.FG))
+		} else {
+			ph := "Search models… (/ to search)"
+			if cur.filtering {
+				if cur.kind == configPageModel {
+					ph = "Search models…"
+				} else {
+					ph = "Filter…"
+				}
+			}
+			a.put(textX, fR.Y, textAvail, fitLabel(ph, textAvail), barSt.Foreground(a.palette.Muted))
+		}
+		a.registerClick(fR, func() {
+			a.mgr.FocusPane(p.ID)
+			a.SyncFocusWithActivePane()
+			v.edit = nil
+			cur.filtering = true
+		})
+		if focused && cur.filtering && v.edit == nil && a.screen != nil && a.modal == nil {
+			cx := min(fR.X+fR.W-1, textX+displayWidth(cur.filter))
+			a.screen.ShowCursor(cx, fR.Y)
+		}
+		y++
+	}
+
 	listBottom := bottomLimit - editH
 	listH := max(1, listBottom-y)
 
 	// 2. Settings items list
-	allItems := a.buildConfigItems(v, p.ID)
 	visible := filterConfigItems(allItems, cur.filter)
 	if cur.selected >= len(visible) {
 		cur.selected = max(0, len(visible)-1)

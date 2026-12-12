@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"dodo/internal/acp"
 	"dodo/internal/agent"
+	"dodo/internal/agent/harness"
 	"dodo/internal/config"
 	"dodo/internal/workspace"
 )
@@ -103,9 +105,106 @@ func (a *AgentController) initACPRunner() (agentRunner, error) {
 	return r, nil
 }
 
+func (r *acpRunner) currentHooks() (*harness.HookRunner, string) {
+	if r == nil || r.ctrl == nil {
+		return nil, ""
+	}
+	r.ctrl.mu.RLock()
+	cfg := r.ctrl.cfg
+	agentID := r.ctrl.agentID
+	root := r.ctrl.root
+	r.ctrl.mu.RUnlock()
+
+	agCfg, ok := cfg.Agents[agentID]
+	if !ok {
+		return nil, agentID
+	}
+	var hooks []config.AgentHookConfig
+	if agCfg.InheritHooks && len(cfg.NativeAgent.Hooks) > 0 {
+		hooks = append(hooks, cfg.NativeAgent.Hooks...)
+	}
+	if len(agCfg.Hooks) > 0 {
+		hooks = append(hooks, agCfg.Hooks...)
+	}
+	if len(hooks) == 0 {
+		return nil, agentID
+	}
+	return harness.NewHookRunner(root, false, false, hooks), agentID
+}
+
+func (r *acpRunner) checkPreToolHook(ctx context.Context, toolName, summary string, payload map[string]any) error {
+	hooks, agentID := r.currentHooks()
+	if hooks == nil {
+		return nil
+	}
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	payload["agentId"] = agentID
+	dec := hooks.RunEvent(ctx, "PreToolUse", toolName, payload)
+	switch dec.Decision {
+	case "deny":
+		reason := strings.TrimSpace(dec.Reason)
+		if reason == "" {
+			reason = "blocked by PreToolUse hook"
+		}
+		return fmt.Errorf("blocked by PreToolUse hook: %s", reason)
+	case "ask":
+		rawIn, _ := json.Marshal(map[string]any{
+			"hook":    "PreToolUse",
+			"agentId": agentID,
+			"tool":    toolName,
+			"reason":  dec.Reason,
+			"summary": summary,
+			"payload": payload,
+		})
+		title := fmt.Sprintf("Hook requests approval for %s", toolName)
+		if strings.TrimSpace(dec.Reason) != "" {
+			title += ": " + strings.TrimSpace(dec.Reason)
+		} else if strings.TrimSpace(summary) != "" {
+			title += ": " + strings.TrimSpace(summary)
+		}
+		res, err := r.ctrl.requestPermission(ctx, acp.RequestPermissionParams{
+			ToolCall: acp.ToolCallSummary{
+				Title:    title,
+				Kind:     toolName,
+				RawInput: rawIn,
+			},
+			Options: []acp.PermissionOption{
+				{OptionID: "allow_once", Name: "Allow once", Kind: acp.PermissionAllowOnce},
+				{OptionID: "reject_once", Name: "Reject", Kind: acp.PermissionRejectOnce},
+			},
+		})
+		if err != nil || res.Outcome.Outcome != acp.OutcomeSelected || res.Outcome.OptionID != "allow_once" {
+			return fmt.Errorf("denied by user (PreToolUse hook: %s)", toolName)
+		}
+	}
+	return nil
+}
+
+func (r *acpRunner) runLifecycleHook(ctx context.Context, event, toolName string, payload map[string]any) {
+	hooks, agentID := r.currentHooks()
+	if hooks == nil {
+		return
+	}
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	payload["agentId"] = agentID
+	dec := hooks.RunEvent(ctx, event, toolName, payload)
+	if fb := strings.TrimSpace(dec.Feedback); fb != "" && r.ctrl != nil {
+		r.ctrl.AppendSystem(fmt.Sprintf("[%s Hook] %s", event, fb))
+	}
+}
+
 func (r *acpRunner) Send(ctx context.Context, prompt string, _ []string) error {
 	blocks := []acp.ContentBlock{{Type: "text", Text: prompt}}
 	_, err := r.client.Prompt(ctx, r.sessionID, blocks)
+	stopPayload := map[string]any{"ok": err == nil}
+	if err != nil {
+		stopPayload["error"] = err.Error()
+	}
+	r.runLifecycleHook(ctx, "Stop", "", stopPayload)
 	return err
 }
 
@@ -205,14 +304,6 @@ func (r *acpRunner) ReadTextFile(ctx context.Context, req acp.ReadTextFileParams
 	if err != nil {
 		return "", err
 	}
-	_, data, exists, _, err := r.ctrl.backend.FileStore().OpenData(resolved)
-	if err != nil {
-		return "", err
-	}
-	if !exists {
-		return "", os.ErrNotExist
-	}
-	decoded, _, _ := workspace.DecodeText(data)
 	lineVal := 0
 	if req.Line != nil {
 		lineVal = *req.Line
@@ -221,6 +312,21 @@ func (r *acpRunner) ReadTextFile(ctx context.Context, req acp.ReadTextFileParams
 	if req.Limit != nil {
 		limitVal = *req.Limit
 	}
+	if err := r.checkPreToolHook(ctx, "Read", req.Path, map[string]any{
+		"path":  resolved,
+		"line":  lineVal,
+		"limit": limitVal,
+	}); err != nil {
+		return "", err
+	}
+	_, data, exists, _, err := r.ctrl.backend.FileStore().OpenData(resolved)
+	if err != nil {
+		return "", err
+	}
+	if !exists {
+		return "", os.ErrNotExist
+	}
+	decoded, _, _ := workspace.DecodeText(data)
 	if lineVal > 0 || limitVal > 0 {
 		lines := strings.Split(decoded, "\n")
 		start := 0
@@ -233,12 +339,22 @@ func (r *acpRunner) ReadTextFile(ctx context.Context, req acp.ReadTextFileParams
 		}
 		decoded = strings.Join(lines[start:end], "\n")
 	}
+	r.runLifecycleHook(ctx, "PostToolUse", "Read", map[string]any{
+		"path": resolved,
+		"ok":   true,
+	})
 	return decoded, nil
 }
 
 func (r *acpRunner) WriteTextFile(ctx context.Context, req acp.WriteTextFileParams) error {
 	resolved, err := r.pathGuard.ResolveWrite(ctx, r.ctrl.root, req.Path)
 	if err != nil {
+		return err
+	}
+	if err := r.checkPreToolHook(ctx, "Write", req.Path, map[string]any{
+		"path":  resolved,
+		"bytes": len(req.Content),
+	}); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(resolved), 0755); err != nil {
@@ -261,6 +377,15 @@ func (r *acpRunner) WriteTextFile(ctx context.Context, req acp.WriteTextFilePara
 	if r.ctrl.review != nil {
 		r.ctrl.review.RecordAgentWrite(resolved, oldText, exists, norm, r.ctrl.agentName)
 	}
+	r.runLifecycleHook(ctx, "PostEdit", "Write", map[string]any{
+		"path":    resolved,
+		"existed": exists,
+		"bytes":   len(norm),
+	})
+	r.runLifecycleHook(ctx, "PostToolUse", "Write", map[string]any{
+		"path": resolved,
+		"ok":   true,
+	})
 	return nil
 }
 
@@ -271,6 +396,16 @@ func (r *acpRunner) CreateTerminal(ctx context.Context, req acp.TerminalCreatePa
 			cwd = resolved
 		}
 	}
+	cmdStr := req.Command
+	if len(req.Args) > 0 {
+		cmdStr += " " + strings.Join(req.Args, " ")
+	}
+	if err := r.checkPreToolHook(ctx, "Command", cmdStr, map[string]any{
+		"command": cmdStr,
+		"cwd":     cwd,
+	}); err != nil {
+		return "", err
+	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	tp := &acpTermProc{done: make(chan struct{}), cancel: cancel}
 
@@ -280,10 +415,6 @@ func (r *acpRunner) CreateTerminal(ctx context.Context, req acp.TerminalCreatePa
 	r.terminals[tid] = tp
 	r.termMu.Unlock()
 
-	cmdStr := req.Command
-	if len(req.Args) > 0 {
-		cmdStr += " " + strings.Join(req.Args, " ")
-	}
 	go func() {
 		defer close(tp.done)
 		host := agent.NewLocalHostEnv(r.ctrl.root, false, true)
@@ -296,6 +427,12 @@ func (r *acpRunner) CreateTerminal(ctx context.Context, req acp.TerminalCreatePa
 		tp.output = res.Output
 		tp.exitCode = res.ExitCode
 		r.termMu.Unlock()
+		r.runLifecycleHook(context.Background(), "PostToolUse", "Command", map[string]any{
+			"command":  cmdStr,
+			"cwd":      cwd,
+			"exitCode": res.ExitCode,
+			"ok":       res.ExitCode == 0,
+		})
 	}()
 	return tid, nil
 }

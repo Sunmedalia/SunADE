@@ -71,6 +71,7 @@ type ExecContext struct {
 	SpawnSubagent     func(ctx context.Context, req SubagentRequest) (string, error)
 	LoadSkill         func(ctx context.Context, name string) (string, error)
 	ReadMCPResource   func(ctx context.Context, serverID, uri string) (string, string, error)
+	InboxHandler      func(ctx context.Context, req InboxRequest) (string, error)
 }
 
 // Tool defines one callable ACI primitive in the Native Agent harness.
@@ -232,6 +233,7 @@ func DefaultRegistry() *Registry {
 		UpdatePlanTool{},
 		SpawnSubagentTool{},
 		LoadSkillTool{},
+		InboxTool{},
 	)
 }
 

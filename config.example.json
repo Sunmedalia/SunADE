@@ -14,7 +14,9 @@
       "command": "claude-agent-acp",
       "args": [],
       "sensitiveFilePolicy": "confirm",
-      "permissionTimeoutSec": 600
+      "permissionTimeoutSec": 600,
+      "inheritHooks": false,
+      "hooks": []
     },
     "gemini": {
       "name": "Gemini CLI (ACP)",
