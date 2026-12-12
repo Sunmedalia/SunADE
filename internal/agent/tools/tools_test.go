@@ -295,6 +295,9 @@ func TestBashRejectedApprovalNeverReachesHost(t *testing.T) {
 		`touch marker2 && bash -c "rm ~/.zshrc"`,
 		"touch marker3; echo cm0= | base64 -d | sh",
 		"touch marker4 && $CMD",
+		`touch marker5 && python3 -c "open('pwned','w')"`,
+		`touch marker6; node -e "require('fs').writeFileSync('pwned','')"`,
+		"touch marker7 && git pu\\\nsh --force",
 	}
 	for _, cmd := range cmds {
 		raw, _ := json.Marshal(map[string]string{"command": cmd})
@@ -307,6 +310,9 @@ func TestBashRejectedApprovalNeverReachesHost(t *testing.T) {
 	}
 	if len(host.ran) != 0 {
 		t.Fatalf("rejected commands must never reach the host, ran %q", host.ran)
+	}
+	if _, err := os.Stat(filepath.Join(root, "pwned")); !os.IsNotExist(err) {
+		t.Fatal("rejected inline interpreter code was executed")
 	}
 	for i := 1; i <= len(cmds); i++ {
 		if _, err := os.Stat(filepath.Join(root, fmt.Sprintf("marker%d", i))); !os.IsNotExist(err) {

@@ -902,7 +902,8 @@ func remoteSubstitutionExecReason(collapsed string) string {
 func collapseShellWhitespace(lower string) string {
 	lower = strings.ReplaceAll(lower, "\r\n", "\n")
 	lower = strings.ReplaceAll(lower, "\r", "\n")
-	lower = strings.ReplaceAll(lower, "\\\n", " ")
+	// The shell deletes backslash-newline entirely, so "git pu\<nl>sh" is "git push".
+	lower = strings.ReplaceAll(lower, "\\\n", "")
 	var lines []string
 	for _, line := range strings.Split(lower, "\n") {
 		if f := strings.Fields(line); len(f) > 0 {
@@ -994,11 +995,21 @@ func isBareInterpreter(fields []string) bool {
 // `$(which x) ...`), and program text piped or redirected into a bare shell or
 // interpreter (`base64 -d | sh`, `python3 <<eof ... eof`, `bash < /dev/stdin`).
 func opaqueExecutionReason(collapsed string) string {
-	for _, seg := range splitShellSegments(collapsed) {
-		bin, _ := segmentCommand(seg)
-		if strings.HasPrefix(bin, "$") {
+	// Single-quoted text is literal to the shell (`sed '1d;$d'`), so it cannot
+	// produce a variable command name; blank it before looking for one.
+	for _, seg := range splitShellSegments(blankSingleQuoted(collapsed)) {
+		if bin, _ := segmentCommand(seg); strings.HasPrefix(bin, "$") {
 			return "command name from variable or substitution"
 		}
+	}
+	for _, seg := range splitShellSegments(collapsed) {
+		bin, args := segmentCommand(seg)
+		if hasInlineProgram(bin, args) {
+			return "inline interpreter code"
+		}
+	}
+	if reason := awkSedExecReason(collapsed); reason != "" {
+		return reason
 	}
 	splitStatements := func(r rune) bool { return r == '\n' || r == ';' || r == '&' }
 	for idx, stage := range strings.Split(collapsed, "|") {
@@ -1016,4 +1027,213 @@ func opaqueExecutionReason(collapsed string) string {
 		}
 	}
 	return ""
+}
+
+// hasInlineProgram reports whether an interpreter is given its program text on
+// the command line (`python3 -c`, `node -e/-p`, `perl -pe`, `ruby -e`, `php -r`,
+// `deno eval`, `pwsh -command`, `cmd /c`, ...). That code can do anything the
+// interpreter can, and the classifier cannot verify it, so it needs approval.
+// Only options before the first positional argument are considered: anything
+// after a script path belongs to the script.
+func hasInlineProgram(bin string, args []string) bool {
+	// Environment/package runners (`uv run python -c`, `npx node -e`,
+	// `conda run -n x python -c`) forward to the interpreter named after them.
+	if inlineRunners[bin] {
+		for i, a := range args {
+			if b := normalizeRiskBinName(a); b != bin && inlineInterpreters[b] {
+				return hasInlineProgram(b, args[i+1:])
+			}
+		}
+		return false
+	}
+	if bin == "deno" && firstPositional(args) == "eval" {
+		return true
+	}
+	if bin == "cmd" {
+		return hasAnyArg(args, "/c", "/k", "/r")
+	}
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") || a == "-" {
+			return false
+		}
+		if a == "--" {
+			return false
+		}
+		long := strings.HasPrefix(a, "--")
+		short := strings.TrimPrefix(a, "-")
+		switch bin {
+		case "python", "python2", "python3", "pypy", "pypy3":
+			// Short options may be bundled (`-bc`); -c must end the bundle.
+			if !long && strings.HasSuffix(short, "c") {
+				return true
+			}
+		case "node", "nodejs", "bun":
+			if a == "-e" || a == "-p" || a == "-pe" || strings.HasPrefix(a, "--eval") || strings.HasPrefix(a, "--print") {
+				return true
+			}
+		case "perl", "ruby":
+			// -e/-E (lowercased), possibly bundled: -e, -ne, -pe, -lane. Options
+			// that take an attached value (-i.ext, -mmodule, -d:mod, -rlib) are skipped.
+			if !long && short != "" && !strings.ContainsRune("imdrx", rune(short[0])) && strings.Contains(short, "e") {
+				return true
+			}
+		case "php":
+			// -r code, -B/-R/-E begin/per-line/end code (lowercased).
+			if a == "-r" || a == "-b" || a == "-e" {
+				return true
+			}
+		case "lua", "luajit", "osascript", "rscript", "julia", "tclsh", "elixir", "erl":
+			if a == "-e" || a == "-eval" || a == "--eval" {
+				return true
+			}
+		case "powershell", "pwsh":
+			if a == "-c" || a == "-command" || a == "-commandwithargs" || a == "-cwa" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// awkSedExecReason flags awk programs that spawn commands (system(), piping to
+// or from a command) and GNU sed's `e` command / `s///e` flag, which execute
+// shell commands from otherwise ordinary text-processing calls.
+func awkSedExecReason(collapsed string) string {
+	for _, seg := range splitShellSegments(collapsed) {
+		bin, args := segmentCommand(seg)
+		switch bin {
+		case "awk", "gawk", "mawk", "nawk", "busybox":
+			if bin == "busybox" && firstPositional(args) != "awk" {
+				continue
+			}
+			if strings.Contains(collapsed, "system(") || strings.Contains(collapsed, "|&") ||
+				strings.Contains(collapsed, `| "`) || strings.Contains(collapsed, `|"`) || strings.Contains(collapsed, "| getline") || strings.Contains(collapsed, `" |`) {
+				return "awk executes shell commands"
+			}
+		case "sed", "gsed":
+			// Scripts may contain spaces or ';' (which splitShellSegments and
+			// strings.Fields cut apart), so check every unquoted arg as well as
+			// every quoted string in the whole command, command by command.
+			candidates := append([]string{}, args...)
+			candidates = append(candidates, quotedStrings(collapsed)...)
+			for _, c := range candidates {
+				for _, cmd := range strings.FieldsFunc(strings.Trim(c, `"'`), func(r rune) bool { return r == ';' || r == '\n' }) {
+					if sedScriptExecutes(strings.TrimSpace(cmd)) {
+						return "sed executes shell commands"
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// sedScriptExecutes detects the GNU sed `e` command and the `e` flag of `s`.
+func sedScriptExecutes(script string) bool {
+	if script == "" || strings.HasPrefix(script, "-") {
+		return false
+	}
+	script = strings.TrimSpace(stripSedAddress(script))
+	if script == "e" || strings.HasPrefix(script, "e ") {
+		return true
+	}
+	if len(script) < 4 || script[0] != 's' {
+		return false
+	}
+	delim := script[1]
+	if delim == '\\' || delim == '\n' || delim == ' ' {
+		return false
+	}
+	parts := strings.Split(script[2:], string(delim))
+	if len(parts) < 3 {
+		return false
+	}
+	flags := parts[len(parts)-1]
+	for _, r := range flags {
+		switch {
+		case r == 'e':
+			return true
+		case r == 'g' || r == 'p' || r == 'i' || r == 'm' || (r >= '0' && r <= '9'):
+		default:
+			return false // e.g. a `w file` flag; stop before reading the filename
+		}
+	}
+	return false
+}
+
+// quotedStrings returns the contents of every '...' and "..." span in s.
+func quotedStrings(s string) []string {
+	var out []string
+	for i := 0; i < len(s); i++ {
+		q := s[i]
+		if q != '\'' && q != '"' {
+			continue
+		}
+		end := strings.IndexByte(s[i+1:], q)
+		if end < 0 {
+			break
+		}
+		out = append(out, s[i+1:i+1+end])
+		i += end + 1
+	}
+	return out
+}
+
+// stripSedAddress removes a leading sed address (`12`, `$`, `1,5`, `/re/`,
+// `\%re%`, `addr!`) so the command letter that follows can be inspected.
+func stripSedAddress(script string) string {
+	for i := 0; i < 2; i++ { // at most "addr1,addr2"
+		switch {
+		case script == "":
+			return script
+		case script[0] == '/':
+			end := strings.IndexByte(script[1:], '/')
+			if end < 0 {
+				return script
+			}
+			script = script[end+2:]
+		case script[0] == '\\' && len(script) > 2:
+			end := strings.IndexByte(script[2:], script[1])
+			if end < 0 {
+				return script
+			}
+			script = script[end+3:]
+		default:
+			script = strings.TrimLeft(script, "0123456789$~+")
+		}
+		if !strings.HasPrefix(script, ",") {
+			break
+		}
+		script = script[1:]
+	}
+	return strings.TrimLeft(script, "! ")
+}
+
+// blankSingleQuoted replaces the contents of '...' spans with spaces (keeping
+// the quotes) so shell metacharacters inside them are not treated as syntax.
+func blankSingleQuoted(s string) string {
+	b := []byte(s)
+	in := false
+	for i := range b {
+		if b[i] == '\'' {
+			in = !in
+			continue
+		}
+		if in {
+			b[i] = ' '
+		}
+	}
+	return string(b)
+}
+
+var inlineRunners = map[string]bool{
+	"uv": true, "uvx": true, "poetry": true, "pipenv": true, "pdm": true, "rye": true, "hatch": true, "conda": true,
+	"mamba": true, "micromamba": true, "pixi": true, "mise": true, "asdf": true, "npx": true, "bunx": true, "pnpx": true,
+	"pnpm": true, "yarn": true, "npm": true, "dotenv": true, "direnv": true, "nix-shell": true,
+}
+
+var inlineInterpreters = map[string]bool{
+	"python": true, "python2": true, "python3": true, "pypy": true, "pypy3": true, "node": true, "nodejs": true,
+	"bun": true, "deno": true, "perl": true, "ruby": true, "php": true, "lua": true, "luajit": true, "osascript": true,
+	"rscript": true, "julia": true, "tclsh": true, "elixir": true, "erl": true, "powershell": true, "pwsh": true, "cmd": true,
 }

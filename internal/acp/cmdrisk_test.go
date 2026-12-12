@@ -212,9 +212,42 @@ func TestClassifyCommandRiskUnresolvableSyntaxRequiresApproval(t *testing.T) {
 		}
 	}
 	notHigh := []string{
-		"go test ./...\ngo vet ./...", "go test $(go list ./...)", `python3 -c "print(1)"`, `node -e "console.log(1)"`,
+		"go test ./...\ngo vet ./...", "go test $(go list ./...)", "go test \\\n  ./...",
 		"go test -json ./... | python3 scripts/sum.py", "bash scripts/build.sh", `bash -c "go build ./..."`,
 		"cat <<'EOF' > notes.md\nhello\nEOF", "echo $HOME", "make || bash scripts/fallback.sh", "FOO=$(date) make",
+	}
+	for _, c := range notHigh {
+		if r, why := ClassifyCommandRisk(c); r == RiskHigh {
+			t.Errorf("%q: unexpected high (%s)", c, why)
+		}
+	}
+}
+
+// Program text given to an interpreter on the command line cannot be verified
+// by the classifier, so it needs approval; running a workspace script or module
+// (visible and reviewable in the workspace) does not.
+func TestClassifyCommandRiskInlineInterpreterCode(t *testing.T) {
+	high := []string{
+		`python3 -c "print(1)"`, `python -Bc 'import os'`, `uv run python -c 'x'`, `poetry run python3 -c 'x'`, `npx node -e 1`, `conda run -n env python -c x`, `node -e "console.log(1)"`, `node --eval=1`,
+		`node -p 1+1`, `bun -e 'x'`, `deno eval 'x'`, `perl -e 'print 1'`, `perl -pe 's/a/b/' f`, `perl -i.bak -pe 's/a/b/' f`,
+		`perl -lane 'print'`, `ruby -e 'puts 1'`, `ruby -ne 'puts $_'`, `php -r 'echo 1;'`, `osascript -e 'beep'`,
+		`pwsh -Command Get-ChildItem`, `cmd /c dir`, `go test ./... && python3 -c 'x'`, `env FOO=1 python3 -c 'x'`,
+		// awk / sed that execute shell commands
+		`awk 'BEGIN{system("id")}'`, `awk '{print | "sh"}' f`, `awk '{"date" | getline d}'`,
+		`sed 's/x/id/e' f`, `sed 's/x/rm ~/e' f`, `sed 's/a/b/;s/x/y/e' f`, `sed -e '1e id' f`, `sed '$!e date' f`,
+		// continuation inside a word, as the shell joins it
+		"git pu\\\nsh --force", "r\\\nm ~/.zshrc",
+	}
+	for _, c := range high {
+		if r, why := ClassifyCommandRisk(c); r != RiskHigh {
+			t.Errorf("%q: expected high, got %s (%s)", c, r, why)
+		}
+	}
+	notHigh := []string{
+		"python3 scripts/gen.py -c x", "uv run pytest -q", "poetry run python manage.py test", "npx tsc -p .", "pnpm exec vitest run", "node build.js -e", "python3 -m pytest -q", "perl script.pl", "ruby -rjson x.rb",
+		"node --version", "python3 --version", `awk '{print $1}' f | sort`, `awk -F, '{s+=$2} END {print s}' data.csv`,
+		`sed -i 's/a/b/g' main.go`, `sed -n '1,5p' f`, `sed '/^#/d' f`, `sed '1,3s/e/E/g' f`, `sed '1d;$d' f`,
+		`sed -e 's/x/y/' -e 's/ee/e/g' f`, `sed 's/a/b/w out.txt' f`, `echo 'a;$b'`,
 	}
 	for _, c := range notHigh {
 		if r, why := ClassifyCommandRisk(c); r == RiskHigh {
