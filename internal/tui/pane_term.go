@@ -9,7 +9,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 )
 
-func (a *App) drawTerminalPane(_ *core.Workspace, p *core.Pane, r core.Rect, focused bool) {
+func (a *App) drawTerminalPane(ws *core.Workspace, p *core.Pane, r core.Rect, focused bool) {
 	if p == nil {
 		return
 	}
@@ -30,14 +30,15 @@ func (a *App) drawTerminalPane(_ *core.Workspace, p *core.Pane, r core.Rect, foc
 	badge := "live"
 	badgeSt := a.styles.Success
 	if tab != nil && tab.Exited {
-		badge = fmt.Sprintf("exit(%d)", tab.ExitCode)
+		badge = fmt.Sprintf("exit(%d) · Esc close · r restart", tab.ExitCode)
 		badgeSt = a.styles.Warning
 	} else if tab != nil && tab.Scroll > 0 {
 		badge = fmt.Sprintf("scroll +%d", tab.Scroll)
 		badgeSt = a.styles.Info
 	}
 
-	inner := a.drawPaneFrame(r, title, badge, badgeSt, focused)
+	closable := ws != nil && len(ws.Layout.LeafIDs()) > 1
+	inner := a.drawPaneFrameWithClose(r, title, badge, badgeSt, focused, closable, p.ID)
 	if inner.W < 2 || inner.H < 2 {
 		return
 	}
@@ -183,7 +184,23 @@ func (a *App) handleTerminalKey(e *tcell.EventKey, name string) {
 		return
 	}
 	tab := p.ActiveTerminal()
-	if tab == nil || tab.Session == nil {
+	if tab == nil {
+		return
+	}
+
+	// When the shell has exited, let the user close the pane or restart with a single key.
+	if tab.Exited || tab.Session == nil {
+		switch name {
+		case "enter", "escape", "q", "ctrl+d":
+			if err := a.mgr.CloseActiveTerminalTab(p.ID); err != nil {
+				a.Toast(err.Error())
+			} else {
+				a.SyncFocusWithActivePane()
+			}
+		case "r":
+			a.mgr.RestartActiveTerminalTab(p.ID)
+			a.Toast("Restarted terminal")
+		}
 		return
 	}
 

@@ -37,7 +37,8 @@ func (a *App) drawDiffPane(ws *core.Workspace, p *core.Pane, r core.Rect, focuse
 		badgeSt = a.styles.Success
 	}
 
-	inner := a.drawPaneFrame(r, title, badge, badgeSt, focused)
+	closable := len(ws.Layout.LeafIDs()) > 1
+	inner := a.drawPaneFrameWithClose(r, title, badge, badgeSt, focused, closable, p.ID)
 	if inner.W < 8 || inner.H < 3 {
 		return
 	}

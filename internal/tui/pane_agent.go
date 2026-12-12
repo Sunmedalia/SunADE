@@ -99,7 +99,8 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 		badgeSt = a.styles.Danger.Bold(true)
 	}
 
-	inner := a.drawPaneFrame(r, title, badge, badgeSt, focused)
+	closable := ws != nil && len(ws.Layout.LeafIDs()) > 1
+	inner := a.drawPaneFrameWithClose(r, title, badge, badgeSt, focused, closable, p.ID)
 	if inner.W < 6 || inner.H < 4 {
 		return
 	}

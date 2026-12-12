@@ -189,16 +189,23 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 func (a *App) openCommandPalette() {
 	ws := a.mgr.ActiveWorkspace()
 	items := []ModalItem{
-		{Label: "Toggle Terminal", Detail: "Open or hide companion terminal", Badge: "Alt+T", Action: func() {
-			a.mgr.ToggleCompanion(core.PaneTerminal)
+		{Label: "Toggle Terminal", Detail: "Open or close companion terminal", Badge: "Alt+T", Action: func() {
+			a.mgr.ToggleKindPresence(core.PaneTerminal)
 			a.SyncFocusWithActivePane()
 		}},
-		{Label: "Toggle Diff Review", Detail: "Review multi-file Agent & Git changes", Badge: "Alt+D", Action: func() {
-			a.mgr.ToggleCompanion(core.PaneDiff)
+		{Label: "Close Active Pane", Detail: "Close the currently focused split pane", Badge: "Alt+W", Action: func() {
+			if err := a.mgr.CloseActivePane(); err != nil {
+				a.Toast(err.Error())
+			} else {
+				a.SyncFocusWithActivePane()
+			}
+		}},
+		{Label: "Toggle Diff Review", Detail: "Open or close multi-file Agent & Git diff review", Badge: "Alt+D", Action: func() {
+			a.mgr.ToggleKindPresence(core.PaneDiff)
 			a.SyncFocusWithActivePane()
 		}},
-		{Label: "Toggle Files (Read-Only)", Detail: "Browse files & reference @file:L1-L2 in Agent", Badge: "Alt+F", Action: func() {
-			a.mgr.ToggleCompanion(core.PaneFiles)
+		{Label: "Toggle Files (Read-Only)", Detail: "Open or close read-only file browser & viewer", Badge: "Alt+F", Action: func() {
+			a.mgr.ToggleKindPresence(core.PaneFiles)
 			a.SyncFocusWithActivePane()
 		}},
 		{Label: "Quick Open File", Detail: "Fuzzy open a file into Read-Only preview", Badge: "Ctrl+P", Action: func() {

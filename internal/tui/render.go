@@ -122,6 +122,44 @@ func (a *App) drawPaneFrame(r core.Rect, title, badge string, badgeSt tcell.Styl
 	return core.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}
 }
 
+// drawPaneFrameWithClose renders a pane frame and, when closable, puts a crisp
+// clickable [×] close button at the top-right border edge.
+func (a *App) drawPaneFrameWithClose(r core.Rect, title, badge string, badgeSt tcell.Style, focused bool, closable bool, paneID int) core.Rect {
+	if !closable || r.W < 14 {
+		return a.drawPaneFrame(r, title, badge, badgeSt, focused)
+	}
+	// Reserve 4 cells on the right for " × " before the right corner.
+	inner := a.drawPaneFrame(r, title, "", badgeSt, focused)
+	xGlyph := "×"
+	if a.ascii {
+		xGlyph = "x"
+	}
+	closeLbl := " " + xGlyph + " "
+	cw := displayWidth(closeLbl)
+	cx := r.X + r.W - 1 - cw
+	if cx > r.X+4 {
+		a.put(cx, r.Y, cw, closeLbl, a.styles.Muted.Bold(true))
+		pid := paneID
+		a.registerClick(core.Rect{X: cx, Y: r.Y, W: cw, H: 1}, func() {
+			if err := a.mgr.ClosePane(pid); err != nil {
+				a.Toast(err.Error())
+			} else {
+				a.SyncFocusWithActivePane()
+			}
+		})
+		// Draw status badge cleanly to the left of [×]
+		if badge != "" {
+			bw := displayWidth(badge) + 2
+			bx := cx - bw
+			titleEnd := r.X + 4 + displayWidth(title)
+			if bx > titleEnd {
+				a.put(bx, r.Y, bw, " "+badge+" ", badgeSt)
+			}
+		}
+	}
+	return inner
+}
+
 func (a *App) drawScrollbar(x, y, h, total, offset, visible int) {
 	if h <= 0 || total <= visible {
 		return

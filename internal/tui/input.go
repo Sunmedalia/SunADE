@@ -361,6 +361,9 @@ func (a *App) handleSidebarKey(_ *tcell.EventKey, name string) {
 func (a *App) handleMouse(e *tcell.EventMouse) {
 	x, y := e.Position()
 	btns := e.Buttons()
+	prevBtns := a.lastMouseBtns
+	a.lastMouseBtns = btns
+	pressed := btns&tcell.Button1 != 0 && prevBtns&tcell.Button1 == 0
 
 	// Active divider drag
 	if a.dragDivider != nil {
@@ -391,7 +394,7 @@ func (a *App) handleMouse(e *tcell.EventMouse) {
 	}
 
 	if a.modal != nil {
-		if btns&tcell.Button1 != 0 && !a.modal.rect.Contains(x, y) {
+		if pressed && !a.modal.rect.Contains(x, y) {
 			a.modal = nil
 		}
 		return
@@ -407,7 +410,7 @@ func (a *App) handleMouse(e *tcell.EventMouse) {
 		return
 	}
 
-	if btns&tcell.Button1 == 0 {
+	if !pressed {
 		return
 	}
 

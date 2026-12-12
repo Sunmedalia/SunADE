@@ -62,7 +62,7 @@ func (a *App) drawTopBar() {
 		a.drawPill(rx, 0, lbl, st)
 		k := spec.kind
 		a.registerClick(core.Rect{X: rx, Y: 0, W: w, H: 1}, func() {
-			a.mgr.ToggleCompanion(k)
+			a.mgr.ToggleKindPresence(k)
 			a.SyncFocusWithActivePane()
 		})
 		rx--

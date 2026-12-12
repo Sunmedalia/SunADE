@@ -183,3 +183,50 @@ func TestAgentSlashAutocompleteAndDiffReviewFlow(t *testing.T) {
 		t.Fatalf("expected 0 pending diff files after accepting hunk")
 	}
 }
+
+func TestTerminalCanBeClosedAllWays(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+
+	// 1. Open Terminal via Alt+T, then close via Alt+W
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "t", tcell.ModAlt))
+	app.Draw()
+	if ws.FindPaneByKind(core.PaneTerminal) == nil || app.focus != FocusTerminal {
+		t.Fatalf("expected terminal open and focused")
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "w", tcell.ModAlt))
+	app.Draw()
+	if ws.FindPaneByKind(core.PaneTerminal) != nil || app.focus != FocusAgentInput {
+		t.Fatalf("expected Alt+W to close terminal and return focus to Agent")
+	}
+
+	// 2. Open Terminal, focus Agent, then click pane [×] button with mouse jitter (should fire only once)
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "t", tcell.ModAlt))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "a", tcell.ModAlt))
+	app.Draw()
+	tp := ws.FindPaneByKind(core.PaneTerminal)
+	if tp == nil {
+		t.Fatalf("expected terminal pane open")
+	}
+	closeX := tp.Rect.X + tp.Rect.W - 3
+	closeY := tp.Rect.Y
+	// Press + slight motion while button still held + release
+	app.HandleEvent(tcell.NewEventMouse(closeX, closeY, tcell.Button1, tcell.ModNone))
+	app.HandleEvent(tcell.NewEventMouse(closeX, closeY, tcell.Button1, tcell.ModNone))
+	app.HandleEvent(tcell.NewEventMouse(closeX, closeY, tcell.ButtonNone, tcell.ModNone))
+	app.Draw()
+	if ws.FindPaneByKind(core.PaneTerminal) != nil {
+		t.Fatalf("expected clicking pane [×] to close terminal")
+	}
+
+	// 3. Exited terminal closes cleanly on Enter/Esc
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "t", tcell.ModAlt))
+	app.Draw()
+	tp = ws.FindPaneByKind(core.PaneTerminal)
+	tp.ActiveTerminal().Exited = true
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
+	app.Draw()
+	if ws.FindPaneByKind(core.PaneTerminal) != nil || app.focus != FocusAgentInput {
+		t.Fatalf("expected Esc on exited terminal to close pane and focus Agent")
+	}
+}

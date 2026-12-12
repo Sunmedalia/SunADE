@@ -348,6 +348,9 @@ func (m *WorkspaceManager) spawnTerminalTabLocked(ws *Workspace, p *Pane, cmdOve
 				tab.Exited = true
 				tab.ExitCode = info.Code
 				tab.ExitErr = info.Err
+				if info.Code == 0 {
+					m.closeTerminalTabLocked(ws, p, tab)
+				}
 				m.mu.Unlock()
 				m.emitChange()
 			},
@@ -726,7 +729,7 @@ func (m *WorkspaceManager) splitPaneLocked(ws *Workspace, targetPaneID int, axis
 	return p
 }
 
-// CloseActivePane closes the active pane (returns error if it's the last pane in the last workspace).
+// CloseActivePane closes the active pane (returns error if it's the last pane in the workspace).
 func (m *WorkspaceManager) CloseActivePane() error {
 	m.mu.Lock()
 	ws := m.activeWorkspaceLocked()
@@ -740,6 +743,121 @@ func (m *WorkspaceManager) CloseActivePane() error {
 		m.emitChange()
 	}
 	return err
+}
+
+// ClosePane closes a specific pane by ID in any workspace.
+func (m *WorkspaceManager) ClosePane(paneID int) error {
+	m.mu.Lock()
+	for _, ws := range m.workspaces {
+		if _, ok := ws.Panes[paneID]; ok {
+			err := m.closePaneLocked(ws, paneID)
+			m.mu.Unlock()
+			if err == nil {
+				m.emitChange()
+			}
+			return err
+		}
+	}
+	m.mu.Unlock()
+	return fmt.Errorf("pane %%%d not found", paneID)
+}
+
+// ToggleKindPresence opens kind if absent, or closes the first pane of kind if present
+// (used by TopBar pill clicks so clicking T:Term / D:Diff / F:Files always cleanly toggles).
+func (m *WorkspaceManager) ToggleKindPresence(kind PaneKind) {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil {
+		m.mu.Unlock()
+		return
+	}
+	if existing := ws.FindPaneByKind(kind); existing != nil && len(ws.Layout.LeafIDs()) > 1 {
+		_ = m.closePaneLocked(ws, existing.ID)
+		m.mu.Unlock()
+		m.emitChange()
+		return
+	}
+	m.mu.Unlock()
+	m.ToggleCompanion(kind)
+}
+
+// CloseActiveTerminalTab closes the active tab inside a terminal pane; if it was the
+// last tab and another pane exists, closes the terminal pane itself.
+func (m *WorkspaceManager) CloseActiveTerminalTab(paneID int) error {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil {
+		m.mu.Unlock()
+		return fmt.Errorf("no active workspace")
+	}
+	p := ws.Panes[paneID]
+	if p == nil || p.Kind != PaneTerminal {
+		m.mu.Unlock()
+		return fmt.Errorf("terminal pane not found")
+	}
+	tab := p.ActiveTerminal()
+	err := m.closeTerminalTabLocked(ws, p, tab)
+	m.mu.Unlock()
+	if err == nil {
+		m.emitChange()
+	}
+	return err
+}
+
+// RestartActiveTerminalTab replaces an exited terminal tab with a fresh shell.
+func (m *WorkspaceManager) RestartActiveTerminalTab(paneID int) {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil {
+		m.mu.Unlock()
+		return
+	}
+	p := ws.Panes[paneID]
+	if p == nil || p.Kind != PaneTerminal {
+		m.mu.Unlock()
+		return
+	}
+	if old := p.ActiveTerminal(); old != nil {
+		for i, t := range p.Terms {
+			if t == old {
+				p.Terms = append(p.Terms[:i], p.Terms[i+1:]...)
+				if old.Session != nil {
+					go old.Session.Close()
+				}
+				break
+			}
+		}
+	}
+	m.spawnTerminalTabLocked(ws, p, "")
+	m.mu.Unlock()
+	m.emitChange()
+}
+
+func (m *WorkspaceManager) closeTerminalTabLocked(ws *Workspace, p *Pane, target *TerminalTab) error {
+	if ws == nil || p == nil {
+		return fmt.Errorf("terminal pane not found")
+	}
+	if _, stillExists := ws.Panes[p.ID]; !stillExists {
+		return nil
+	}
+	if len(p.Terms) > 1 && target != nil {
+		for i, t := range p.Terms {
+			if t == target {
+				p.Terms = append(p.Terms[:i], p.Terms[i+1:]...)
+				if p.ActiveTab >= len(p.Terms) {
+					p.ActiveTab = len(p.Terms) - 1
+				}
+				if t.Session != nil {
+					go t.Session.Close()
+				}
+				return nil
+			}
+		}
+	}
+	if len(ws.Layout.LeafIDs()) > 1 {
+		return m.closePaneLocked(ws, p.ID)
+	}
+	return fmt.Errorf("cannot close the only pane in workspace")
 }
 
 func (m *WorkspaceManager) closePaneLocked(ws *Workspace, paneID int) error {

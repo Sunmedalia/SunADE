@@ -38,7 +38,7 @@ func (v *filesPaneView) selectedRange() (int, int, bool) {
 	return lo, hi, true
 }
 
-func (a *App) drawFilesPane(ws *core.Workspace, _ *core.Pane, r core.Rect, focused bool) {
+func (a *App) drawFilesPane(ws *core.Workspace, p *core.Pane, r core.Rect, focused bool) {
 	if ws == nil || ws.Files == nil {
 		return
 	}
@@ -65,7 +65,12 @@ func (a *App) drawFilesPane(ws *core.Workspace, _ *core.Pane, r core.Rect, focus
 		badgeSt = a.styles.Accent.Bold(true)
 	}
 
-	inner := a.drawPaneFrame(r, title, badge, badgeSt, focused)
+	closable := len(ws.Layout.LeafIDs()) > 1
+	paneID := 0
+	if p != nil {
+		paneID = p.ID
+	}
+	inner := a.drawPaneFrameWithClose(r, title, badge, badgeSt, focused, closable, paneID)
 	if inner.W < 8 || inner.H < 3 {
 		return
 	}

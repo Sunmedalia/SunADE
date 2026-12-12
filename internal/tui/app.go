@@ -101,6 +101,7 @@ type App struct {
 	dragDivider   *core.LayoutNode
 	dragAxis      core.SplitAxis
 	dragBounds    core.Rect
+	lastMouseBtns tcell.ButtonMask
 	clicks        []clickTarget
 
 	// Transient toast notification & animation
@@ -479,6 +480,7 @@ func (a *App) Draw() {
 	if a.screen == nil {
 		return
 	}
+	a.reconcileFocus()
 	w, h := a.screen.Size()
 	a.clicks = a.clicks[:0]
 	a.screen.Fill(' ', a.styles.Base)
@@ -524,6 +526,34 @@ func (a *App) Draw() {
 	}
 
 	a.screen.Show()
+}
+
+// reconcileFocus keeps a.focus aligned with the active pane whenever a pane is
+// closed asynchronously (e.g. shell exit or `dodo mux kill-pane`).
+func (a *App) reconcileFocus() {
+	if a.focus == FocusSidebar {
+		return
+	}
+	ws := a.mgr.ActiveWorkspace()
+	if ws == nil {
+		return
+	}
+	p := ws.ActivePane()
+	if p == nil {
+		return
+	}
+	switch p.Kind {
+	case core.PaneAgent:
+		if a.focus != FocusAgentInput && a.focus != FocusAgentLog {
+			a.focus = FocusAgentInput
+		}
+	case core.PaneTerminal:
+		a.focus = FocusTerminal
+	case core.PaneDiff:
+		a.focus = FocusDiff
+	case core.PaneFiles:
+		a.focus = FocusFiles
+	}
 }
 
 func (a *App) registerClick(r core.Rect, fn func()) {
