@@ -31,6 +31,9 @@ type Modal struct {
 	Selected    int
 	OnSubmit    func(input string)
 
+	// Confirm modals accept y/n shortcuts in addition to Enter/Esc.
+	Confirm bool
+
 	rect        core.Rect
 	mouseSelect bool
 	itemRect    core.Rect
@@ -163,6 +166,16 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 	if m == nil {
 		return
 	}
+	if m.Confirm {
+		switch name {
+		case "y":
+			a.activateModalItem(0)
+			return
+		case "n":
+			a.modal = nil
+			return
+		}
+	}
 	switch name {
 	case "escape":
 		a.modal = nil
@@ -175,6 +188,10 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 			m.Selected++
 		}
 	case "enter":
+		if m.Confirm {
+			a.activateModalItem(m.Selected)
+			return
+		}
 		if a.activateModalItem(m.Selected) {
 			return
 		}
@@ -191,7 +208,7 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 			m.refilter()
 		}
 	default:
-		if s := e.Str(); s != "" && e.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) == 0 {
+		if s := e.Str(); s != "" && !m.Confirm && e.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) == 0 {
 			m.Input += s
 			m.refilter()
 		}
@@ -203,34 +220,36 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 func (a *App) openCommandPalette() {
 	ws := a.mgr.ActiveWorkspace()
 	items := []ModalItem{
-		{Label: "Toggle Terminal", Detail: "Open or close companion terminal", Badge: "Alt+T", Action: func() {
-			a.mgr.ToggleKindPresence(core.PaneTerminal)
-			a.SyncFocusWithActivePane()
+		{Label: "Toggle Terminal", Detail: "Open / focus / hide (kept alive) the terminal pane", Badge: "Alt+T", Action: func() {
+			a.togglePane(core.PaneTerminal)
 		}},
-		{Label: "Close Active Pane", Detail: "Close the currently focused split pane", Badge: "Alt+W", Action: func() {
-			if err := a.mgr.CloseActivePane(); err != nil {
-				a.Toast(err.Error())
-			} else {
-				a.SyncFocusWithActivePane()
-			}
+		{Label: "Toggle Diff Review", Detail: "Open / focus / hide multi-file Agent & Git diff review", Badge: "Alt+D", Action: func() {
+			a.togglePane(core.PaneDiff)
 		}},
-		{Label: "Toggle Diff Review", Detail: "Open or close multi-file Agent & Git diff review", Badge: "Alt+D", Action: func() {
-			a.mgr.ToggleKindPresence(core.PaneDiff)
-			a.SyncFocusWithActivePane()
+		{Label: "Toggle Files (Read-Only)", Detail: "Open / focus / hide read-only file browser & viewer", Badge: "Alt+F", Action: func() {
+			a.togglePane(core.PaneFiles)
 		}},
-		{Label: "Toggle Files (Read-Only)", Detail: "Open or close read-only file browser & viewer", Badge: "Alt+F", Action: func() {
-			a.mgr.ToggleKindPresence(core.PaneFiles)
-			a.SyncFocusWithActivePane()
-		}},
+		{Label: "Hide Pane", Detail: "Hide the focused pane but keep it running", Action: a.hideActivePane},
+		{Label: "Restore Hidden Pane…", Detail: "Bring back a hidden pane of this tab", Action: a.openHiddenPanesModal},
+		{Label: "Close Pane", Detail: "Destroy the focused pane (stops its shell / agent)", Badge: "Alt+W", Action: a.closeActivePane},
 		{Label: "Quick Open File", Detail: "Fuzzy open a file into Read-Only preview", Badge: "Ctrl+P", Action: func() {
 			a.openQuickOpenModal()
 		}},
-		{Label: "New Workspace / Git Worktree", Detail: "Start an isolated task in a shared root or Git worktree", Badge: "Alt+N", Action: func() {
+		{Label: "New Tab", Detail: "Open a new tab with its own layout in this task", Badge: "Alt+Shift+N", Action: a.newWorkspaceTab},
+		{Label: "Next Tab", Detail: "Switch to the next tab of this task", Badge: "Alt+.", Action: func() { a.cycleWorkspaceTab(1) }},
+		{Label: "Previous Tab", Detail: "Switch to the previous tab of this task", Badge: "Alt+,", Action: func() { a.cycleWorkspaceTab(-1) }},
+		{Label: "Switch Tab…", Detail: "Choose a tab in this task", Action: a.openWorkspaceTabsModal},
+		{Label: "Rename Tab", Detail: "Name the current tab (empty restores auto name)", Action: a.openRenameTabModal},
+		{Label: "Close Tab", Detail: "Close the current tab and all of its panes", Badge: "Alt+Shift+W", Action: a.closeActiveTab},
+		{Label: "New Task", Detail: "Start an isolated task in a shared root or Git worktree", Badge: "Alt+N", Action: func() {
 			a.openNewWorkspaceModal()
 		}},
-		{Label: "New Tab", Detail: "Open a new tab in the current task", Action: a.newWorkspaceTab},
-		{Label: "Switch Tab", Detail: "Choose a tab in the current task", Action: a.openWorkspaceTabsModal},
-		{Label: "New Terminal Tab", Detail: "Add a shell tab in the current workspace", Action: func() {
+		{Label: "Close Task", Detail: "Close the current task and all of its tabs", Action: func() {
+			if ws := a.mgr.ActiveWorkspace(); ws != nil {
+				a.closeWorkspace(ws.ID)
+			}
+		}},
+		{Label: "New Terminal Session", Detail: "Add a shell session inside the terminal pane", Action: func() {
 			a.mgr.AddTerminalTab()
 			a.SyncFocusWithActivePane()
 		}},
@@ -246,7 +265,7 @@ func (a *App) openCommandPalette() {
 		{Label: "Switch Theme", Detail: "dodo (dark), dodo-paper (light), and 18+ presets", Action: func() {
 			a.openThemePickerModal()
 		}},
-		{Label: "Jump to Pending Permission", Detail: "Focus workspace waiting for approval", Badge: "Alt+P", Action: func() {
+		{Label: "Jump to Pending Permission", Detail: "Focus the agent waiting for approval", Badge: "Alt+P", Action: func() {
 			a.jumpToPermission()
 		}},
 		{Label: "Split Right (Choose Pane…)", Detail: "Split horizontally with Agent / Terminal / Diff / Files", Badge: "Alt+V", Action: func() {
@@ -255,10 +274,8 @@ func (a *App) openCommandPalette() {
 		{Label: "Split Down (Choose Pane…)", Detail: "Split vertically with Agent / Terminal / Diff / Files", Badge: "Alt+S", Action: func() {
 			a.openSplitPickerModal(core.SplitVertical)
 		}},
-		{Label: "Toggle Pane Zoom", Detail: "Maximize or restore active pane", Badge: "Alt+Z", Action: func() {
-			a.mgr.ToggleZoom()
-		}},
-		{Label: "Toggle Workspaces Sidebar", Detail: "Show or hide left workspace rail", Badge: "Ctrl+B", Action: a.toggleSidebar},
+		{Label: "Toggle Pane Zoom", Detail: "Maximize or restore active pane", Badge: "Alt+Z", Action: a.toggleZoom},
+		{Label: "Toggle Task Sidebar", Detail: "Show or hide the left task list", Badge: "Ctrl+B", Action: a.toggleSidebar},
 	}
 	if ws != nil && ws.PrimaryAgent() != nil {
 		items = append(items,
@@ -282,7 +299,7 @@ func (a *App) openCommandPalette() {
 	}
 	if a.daemon != nil {
 		items = append(items,
-			ModalItem{Label: "Detach from Daemon", Detail: "Leave workspaces running in background", Badge: "Ctrl+Q", Action: func() {
+			ModalItem{Label: "Detach from Daemon", Detail: "Leave tasks running in background", Badge: "Ctrl+Q", Action: func() {
 				a.detachReq = true
 			}},
 			ModalItem{Label: "Shutdown Daemon", Detail: "Stop background daemon and all panes", Action: func() {
@@ -312,8 +329,13 @@ func (a *App) openWorkspaceTabsModal() {
 		if tab.Active {
 			selected = i
 		}
+		detail := ""
+		if tab.Hidden > 0 {
+			detail = fmt.Sprintf("%d hidden", tab.Hidden)
+		}
 		items = append(items, ModalItem{
-			Label: fmt.Sprintf("Tab %d", tab.ID),
+			Label:  tab.Label(),
+			Detail: detail,
 			Action: func() {
 				a.switchWorkspaceTab(wsID, tab.ID)
 			},
@@ -322,12 +344,78 @@ func (a *App) openWorkspaceTabsModal() {
 	a.openModal(&Modal{
 		Title:       "Switch Tab",
 		Placeholder: "Filter tabs…",
-		Hint:        "Click or Enter to switch · Esc cancels",
+		Hint:        "Click or Enter to switch · Alt+, / Alt+. cycle · Esc cancels",
 		Filterable:  true,
 		Items:       items,
 		Selected:    selected,
 		mouseSelect: true,
 	})
+}
+
+func (a *App) openRenameTabModal() {
+	a.openModal(&Modal{
+		Title:       "Rename Tab",
+		Placeholder: "Tab name (empty = auto)…",
+		Hint:        "Enter saves · Esc cancels",
+		OnSubmit:    a.mgr.RenameWorkspaceTab,
+	})
+}
+
+func (a *App) openHiddenPanesModal() {
+	hidden := a.mgr.HiddenPanes()
+	if len(hidden) == 0 {
+		a.Toast("No hidden panes in this tab")
+		return
+	}
+	items := make([]ModalItem, 0, len(hidden))
+	for i := len(hidden) - 1; i >= 0; i-- {
+		h := hidden[i]
+		items = append(items, ModalItem{
+			Label:  paneKindLabel(h.Kind),
+			Detail: fmt.Sprintf("pane %%%d · kept alive", h.PaneID),
+			Action: func() {
+				a.mgr.RestorePane(h.PaneID)
+				a.SyncFocusWithActivePane()
+			},
+		})
+	}
+	a.openModal(&Modal{
+		Title:       "Restore Hidden Pane",
+		Placeholder: "Filter…",
+		Hint:        "Enter restores to its previous slot · Esc cancels",
+		Filterable:  true,
+		Items:       items,
+		mouseSelect: true,
+	})
+}
+
+// openConfirmModal asks before a destructive action. Extra items offer alternative actions.
+func (a *App) openConfirmModal(title, detail, yesLabel string, onYes func(), extra ...ModalItem) {
+	items := []ModalItem{{Label: yesLabel, Detail: detail, Badge: "y", Action: onYes}}
+	items = append(items, extra...)
+	items = append(items, ModalItem{Label: "Cancel", Badge: "n", Action: func() {}})
+	a.openModal(&Modal{
+		Title:       title,
+		Placeholder: detail,
+		Hint:        "y / Enter confirm · n / Esc cancel",
+		Items:       items,
+		Confirm:     true,
+		mouseSelect: true,
+	})
+}
+
+func paneKindLabel(kind core.PaneKind) string {
+	switch kind {
+	case core.PaneAgent:
+		return "Agent"
+	case core.PaneTerminal:
+		return "Terminal"
+	case core.PaneDiff:
+		return "Diff Review"
+	case core.PaneFiles:
+		return "Files"
+	}
+	return string(kind)
 }
 
 func (a *App) openQuickOpenModal() {
@@ -359,7 +447,7 @@ func (a *App) openQuickOpenModal() {
 	}
 	a.openModal(&Modal{
 		Title:       "Quick Open File (Read-Only)",
-		Placeholder: "Filter workspace files…",
+		Placeholder: "Filter task files…",
 		Hint:        "Enter opens file in Read-Only preview · Esc cancels",
 		Filterable:  true,
 		Items:       items,
@@ -378,7 +466,7 @@ func (a *App) openSplitPickerModal(axis core.SplitAxis) {
 		Filterable:  true,
 		mouseSelect: true,
 		Items: []ModalItem{
-			{Label: "Terminal Pane", Detail: "Live PTY shell in current workspace", Badge: "term", Action: func() {
+			{Label: "Terminal Pane", Detail: "Live PTY shell in current task", Badge: "term", Action: func() {
 				_, _ = a.mgr.SplitActive(axis, core.PaneTerminal)
 				a.SyncFocusWithActivePane()
 			}},
@@ -400,13 +488,13 @@ func (a *App) openSplitPickerModal(axis core.SplitAxis) {
 
 func (a *App) openNewWorkspaceModal() {
 	a.openModal(&Modal{
-		Title:       "New Task Workspace",
+		Title:       "New Task",
 		Placeholder: "Choose isolation mode…",
 		Hint:        "Git Worktree isolates branch, files, terminal cwd & diff review",
 		Filterable:  true,
 		Items: []ModalItem{
 			{
-				Label:  "New Git Worktree Workspace",
+				Label:  "New Git Worktree Task",
 				Detail: "Create an isolated branch & directory under .worktrees/",
 				Badge:  "Recommended",
 				Action: func() {
@@ -435,12 +523,12 @@ func (a *App) openNewWorkspaceModal() {
 				},
 			},
 			{
-				Label:  "New Shared Workspace",
+				Label:  "New Shared Task",
 				Detail: "Share the current repository root with a fresh Agent & Terminal",
 				Action: func() {
 					ws, _ := a.mgr.CreateSharedWorkspace("", core.PaneAgent)
 					a.SyncFocusWithActivePane()
-					a.Toast("Created workspace: " + ws.DisplayTitle())
+					a.Toast("Created task: " + ws.DisplayTitle())
 				},
 			},
 		},
@@ -487,7 +575,7 @@ func (a *App) openAgentPickerModal() {
 	a.openModal(&Modal{
 		Title:       "Switch Agent",
 		Placeholder: "Filter agents…",
-		Hint:        "Enter switches active workspace agent",
+		Hint:        "Enter switches the active agent of this task",
 		Filterable:  true,
 		Items:       items,
 	})
@@ -534,7 +622,7 @@ func (a *App) openModelPickerModal() {
 	a.openModal(&Modal{
 		Title:       "Select LLM Provider & Model",
 		Placeholder: "Filter models…",
-		Hint:        "Enter selects model for current workspace",
+		Hint:        "Enter selects model for current task",
 		Filterable:  true,
 		Items:       items,
 	})

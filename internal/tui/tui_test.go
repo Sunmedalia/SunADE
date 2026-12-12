@@ -67,20 +67,23 @@ func screenText(scr tcell.Screen) string {
 func TestInitialRenderWideAndNarrow(t *testing.T) {
 	app, scr, mt, _ := newTestApp(t, 140, 40)
 	txt := screenText(scr)
-	if !strings.Contains(txt, "dodo") || !strings.Contains(txt, "WORKSPACES") {
-		t.Fatalf("expected brand and WORKSPACES rail on wide screen:\n%s", txt)
+	if !strings.Contains(txt, "dodo") || !strings.Contains(txt, "TASKS") {
+		t.Fatalf("expected brand and TASKS rail on wide screen:\n%s", txt)
 	}
 	header := strings.SplitN(txt, "\n", 2)[0]
-	if controls := strings.Join(strings.Fields(header), " "); !strings.HasPrefix(controls, "◧ Files Diff Term │ Cmd ") {
+	if controls := strings.Join(strings.Fields(header), " "); !strings.HasPrefix(controls, "◧ Files Diff Term │ Cmd + Tab ") {
 		t.Fatalf("expected pane actions grouped at the left edge: %s", header)
+	}
+	if app.canvasRect.Y != 1 {
+		t.Fatalf("a single-tab task should not reserve a tab strip row, canvas starts at %d", app.canvasRect.Y)
 	}
 	// Narrow screen auto-hides sidebar without panicking
 	mt.SetSize(vt.Coord{X: 72, Y: 20})
 	scr.Sync()
 	app.Draw()
 	narrow := screenText(scr)
-	if strings.Contains(narrow, "WORKSPACES") {
-		t.Fatalf("expected WORKSPACES rail auto-hidden on narrow screen")
+	if strings.Contains(narrow, "TASKS") {
+		t.Fatalf("expected TASKS rail auto-hidden on narrow screen")
 	}
 }
 
@@ -89,7 +92,7 @@ func TestCompactTopActionsRemainClickable(t *testing.T) {
 	app.ascii = true
 	app.Draw()
 	top := strings.SplitN(screenText(scr), "\n", 2)[0]
-	if controls := strings.Join(strings.Fields(top), " "); !strings.HasPrefix(controls, "[|] F D T | ^K") {
+	if controls := strings.Join(strings.Fields(top), " "); !strings.HasPrefix(controls, "[|] F D T | ^K +") {
 		t.Fatalf("expected compact controls grouped at the left edge: %s", top)
 	}
 	ws := app.mgr.ActiveWorkspace()
@@ -147,30 +150,105 @@ func TestTaskSidebarAndWorkspaceTabButtons(t *testing.T) {
 	ws := app.mgr.ActiveWorkspace()
 	files := app.mgr.FocusKind(core.PaneFiles)
 	app.Draw()
-	clickLabel(1, "+ Tab")
+	clickLabel(0, "+ Tab")
 	if ws.ActivePane().Kind != core.PaneAgent || ws.FindPaneByKind(core.PaneFiles) != nil || files.Rect.W != 0 {
 		t.Fatal("expected a new tab with its own panes and mouse hitboxes")
 	}
-	tabRow := strings.Split(screenText(scr), "\n")[1]
-	if !strings.Contains(tabRow, "Tab 2 ×   + Tab") {
-		t.Fatalf("expected + Tab next to the new tab: %s", tabRow)
+	if app.canvasRect.Y != 2 {
+		t.Fatal("expected the tab strip to appear once the task has two tabs")
 	}
-	clickLabel(1, "Tab 1")
+	_, tabs := app.mgr.WorkspaceTabs()
+	first, second := " "+fitLabel(tabs[0].Label(), tabLabelMax)+" ", " "+fitLabel(tabs[1].Label(), tabLabelMax)+" "
+	tabRow := strings.Split(screenText(scr), "\n")[1]
+	if !strings.Contains(tabRow, strings.TrimSpace(second)+" ×   + Tab") || strings.Contains(strings.Split(screenText(scr), "\n")[0], "+ Tab") {
+		t.Fatalf("expected + Tab next to the new tab and removed from the header: %s", tabRow)
+	}
+	if !strings.Contains(screenText(scr), "Tab 2/2") {
+		t.Fatal("expected the tab position in the bottom bar")
+	}
+	clickLabel(1, first)
 	if ws.ActivePane() != files {
-		t.Fatal("expected Tab 1 to restore its focused Files pane")
+		t.Fatal("expected the first tab to restore its focused Files pane")
 	}
 
 	mt.SetSize(vt.Coord{X: 28, Y: 20})
 	scr.Sync()
 	app.Draw()
 	clickLabel(1, "Tabs")
-	clickLabel(app.modal.itemRect.Y+1, "Tab 2")
+	clickLabel(app.modal.itemRect.Y+1, strings.TrimSpace(second))
 	if ws.ActivePane().Kind != core.PaneAgent {
-		t.Fatal("expected the tab picker to switch to Tab 2")
+		t.Fatal("expected the tab picker to switch to the second tab")
 	}
 	clickLabel(1, "×")
-	if ws.ActivePane() != files {
-		t.Fatal("expected closing Tab 2 to return to Tab 1")
+	if ws.ActivePane() != files || app.canvasRect.Y != 1 {
+		t.Fatal("expected closing the second tab to return to the first and drop the tab strip")
+	}
+}
+
+func TestTabShortcutsAndPrefixParity(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+	first := ws.WorkspaceTab
+	key := func(str string, mod tcell.ModMask) {
+		app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, str, mod))
+		app.Draw()
+	}
+	prefix := func(str string) {
+		app.HandleEvent(tcell.NewEventKey(tcell.KeyNUL, "", tcell.ModCtrl))
+		key(str, tcell.ModNone)
+	}
+	key("N", tcell.ModAlt) // Alt+Shift+N
+	second := ws.WorkspaceTab
+	if second == first {
+		t.Fatal("expected Alt+Shift+N to open a new tab")
+	}
+	key(",", tcell.ModAlt)
+	if ws.WorkspaceTab != first {
+		t.Fatal("expected Alt+, to go to the previous tab")
+	}
+	key(".", tcell.ModAlt)
+	if ws.WorkspaceTab != second {
+		t.Fatal("expected Alt+. to go to the next tab")
+	}
+	prefix(",")
+	if ws.WorkspaceTab != first {
+		t.Fatal("expected Ctrl+Space , to go to the previous tab")
+	}
+	prefix("+")
+	third := ws.WorkspaceTab
+	if third == first || third == second {
+		t.Fatal("expected Ctrl+Space + to open a tab")
+	}
+	key("W", tcell.ModAlt) // Alt+Shift+W, idle tab closes without asking
+	if app.modal != nil || ws.WorkspaceTab == third {
+		t.Fatal("expected Alt+Shift+W to close the idle tab")
+	}
+	prefix("&")
+	if _, tabs := app.mgr.WorkspaceTabs(); len(tabs) != 1 {
+		t.Fatalf("expected Ctrl+Space & to close a tab, got %d tabs", len(tabs))
+	}
+}
+
+func TestCloseTaskAsksForConfirmation(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 140, 40)
+	app.mgr.CreateSharedWorkspace("scratch", core.PaneAgent)
+	app.Draw()
+	app.focus = FocusSidebar
+	app.sidebarIdx = 1
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone))
+	if app.modal == nil || !app.modal.Confirm {
+		t.Fatal("expected closing a task to ask first")
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
+	if len(app.mgr.Workspaces()) != 2 {
+		t.Fatal("Esc must keep the task")
+	}
+	app.focus = FocusSidebar
+	app.sidebarIdx = 1
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "y", tcell.ModNone))
+	if app.modal != nil || len(app.mgr.Workspaces()) != 1 {
+		t.Fatal("y should confirm closing the task")
 	}
 }
 
@@ -309,6 +387,12 @@ func TestPaneHeaderSplitButtons(t *testing.T) {
 		t.Fatal("expected clicking Files in the picker to create a right split")
 	}
 
+	for x := agent.Rect.X; x < agent.Rect.X+agent.Rect.W; x++ {
+		if cell, _, _ := scr.Get(x, agent.Rect.Y); cell == "⊟" {
+			t.Fatal("split buttons should only appear on the focused pane")
+		}
+	}
+	click(agent.Rect.X+4, agent.Rect.Y+3) // focus the Agent pane
 	clickSplit(agent, "⊟", "Split Down")
 	click(app.modal.itemRect.X, app.modal.itemRect.Y)
 	left := ws.Layout.Left
@@ -320,18 +404,34 @@ func TestPaneHeaderSplitButtons(t *testing.T) {
 }
 
 func TestTerminalCanBeClosedAllWays(t *testing.T) {
-	app, _, _, _ := newTestApp(t, 140, 40)
+	app, scr, _, _ := newTestApp(t, 140, 40)
 	ws := app.mgr.ActiveWorkspace()
 
-	// 1. Open Terminal via Alt+T, then close via Alt+W
+	// 0. Alt+T on a focused terminal hides it without destroying it; Alt+T brings it back.
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "t", tcell.ModAlt))
 	app.Draw()
-	if ws.FindPaneByKind(core.PaneTerminal) == nil || app.focus != FocusTerminal {
+	term := ws.FindPaneByKind(core.PaneTerminal)
+	if term == nil || app.focus != FocusTerminal {
 		t.Fatalf("expected terminal open and focused")
 	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "t", tcell.ModAlt))
+	app.Draw()
+	if ws.FindPaneByKind(core.PaneTerminal) != nil || ws.Panes[term.ID] != term || app.focus != FocusAgentInput {
+		t.Fatalf("expected Alt+T to hide the terminal but keep it alive")
+	}
+	if header := strings.SplitN(screenText(scr), "\n", 2)[0]; !strings.Contains(header, "Term•") {
+		t.Fatalf("expected hidden marker on the Term button: %s", header)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "t", tcell.ModAlt))
+	app.Draw()
+	if ws.FindPaneByKind(core.PaneTerminal) != term || app.focus != FocusTerminal {
+		t.Fatalf("expected Alt+T to restore the same terminal")
+	}
+
+	// 1. Close via Alt+W destroys it
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "w", tcell.ModAlt))
 	app.Draw()
-	if ws.FindPaneByKind(core.PaneTerminal) != nil || app.focus != FocusAgentInput {
+	if ws.FindPaneByKind(core.PaneTerminal) != nil || ws.Panes[term.ID] != nil || app.focus != FocusAgentInput {
 		t.Fatalf("expected Alt+W to close terminal and return focus to Agent")
 	}
 
@@ -487,5 +587,60 @@ func TestFilesMouseWheelScrollsCode(t *testing.T) {
 	app.Draw()
 	if fv.codeScroll >= scrollBeforeZoomedWheel {
 		t.Fatalf("expected wheel up to scroll the zoomed file preview, got %d (was %d)", fv.codeScroll, scrollBeforeZoomedWheel)
+	}
+}
+
+func TestUppercaseLocalKeysReachTheirHandlers(t *testing.T) {
+	app, _, _, dir := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+	for _, name := range []string{"a.go", "b.go"} {
+		path := filepath.Join(dir, name)
+		ws.Review.RecordAgentWrite(path, "package main\n", true, "package main\n// edited\n", "dodo-native")
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "d", tcell.ModAlt))
+	app.Draw()
+	dv := app.diffView(ws.ActivePane().ID)
+	dv.focusFiles = false
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "n", tcell.ModNone))
+	if dv.fileIdx != 1 {
+		t.Fatalf("expected n to move to the next file's hunk, got file %d", dv.fileIdx)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "N", tcell.ModNone))
+	if dv.fileIdx != 0 {
+		t.Fatalf("expected N to move back to the previous hunk, got file %d", dv.fileIdx)
+	}
+
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "a", tcell.ModAlt))
+	app.focus = FocusAgentLog
+	av := app.agentView(ws.ActivePane().ID)
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "g", tcell.ModNone))
+	if av.scrollLines == 0 {
+		t.Fatal("expected g to scroll to the top")
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "G", tcell.ModNone))
+	if av.scrollLines != 0 {
+		t.Fatalf("expected G to jump back to the bottom, got %d", av.scrollLines)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "g", tcell.ModNone))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "G", tcell.ModShift))
+	if av.scrollLines != 0 {
+		t.Fatalf("expected Shift+G to jump back to the bottom, got %d", av.scrollLines)
+	}
+}
+
+func TestCloseLastTaskAndPaneSkipConfirm(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+	app.closeWorkspace(ws.ID)
+	if app.modal != nil {
+		t.Fatal("expected closing the only task to skip confirmation modal")
+	}
+	if !strings.Contains(app.toast, "cannot close") {
+		t.Fatalf("expected error toast for closing last task, got %q", app.toast)
+	}
+	app.toast = ""
+	app.closePane(ws.ActivePaneID)
+	if app.modal != nil {
+		t.Fatal("expected closing the only pane to skip confirmation modal")
 	}
 }

@@ -298,13 +298,13 @@ Screen Perception & Automation:
 
 Layout & Pane Control:
   split (sp)          Split a pane (-h|-v, -k terminal|agent|code|review, -c dir, -d, [cmd])
-  new-workspace       Create workspace tab (-n title, -w/--worktree slug, --kind terminal)
+  new-workspace       Create a task (workspace) (-n title, -w/--worktree slug, --kind terminal)
   focus (select-pane) Focus a pane or workspace ([target] / -t <target>)
   zoom                Toggle/set pane zoom (-t <target>, --on|--off|--toggle)
   resize              Resize pane (-L|-R|-U|-D, --step 0.05, -Z for zoom)
   layout              Apply preset layout (main-left|columns|rows|grid)
   kill-pane (killp)   Close a pane ([target] / -t <target>, -f/--force)
-  kill-workspace      Close a workspace tab ([target] / -t <target>, -f/--force)
+  kill-workspace      Close a task (workspace) ([target] / -t <target>, -f/--force)
 
 Target Formats (-t):
   "" / active         Active pane (or $DODO_PANE_ID when inside a Dodo terminal)
@@ -721,6 +721,9 @@ func printPaneRow(tw *tabwriter.Writer, ws daemon.MuxWorkspaceInfo, p daemon.Mux
 	}
 	if p.Zoomed {
 		idStr += "Z"
+	}
+	if p.Collapsed {
+		idStr += "H" // hidden: alive but out of the layout
 	}
 	wsLabel := fmt.Sprintf("%d:%s", ws.ID, ws.Title)
 	size := fmt.Sprintf("%dx%d", p.Width, p.Height)

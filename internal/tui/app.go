@@ -42,7 +42,7 @@ func (f FocusTarget) Label() string {
 	case FocusFiles:
 		return "Files (RO)"
 	case FocusSidebar:
-		return "Workspaces"
+		return "Tasks"
 	default:
 		return "Agent"
 	}
@@ -493,8 +493,14 @@ func (a *App) Draw() {
 		return
 	}
 
-	// Reserve the first two rows for the task header and tab strip.
-	const bodyY = 2
+	// The tab strip only takes a row when the task has more than one tab.
+	_, tabs := a.mgr.WorkspaceTabs()
+	singleTab := len(tabs) <= 1
+	bodyY := 2
+	if singleTab {
+		bodyY = 1
+	}
+	a.syncSidebarIndex()
 	a.topBarRect = core.Rect{X: 0, Y: 0, W: w, H: 1}
 	a.bottomBarRect = core.Rect{X: 0, Y: h - 1, W: w, H: 1}
 	bodyH := h - bodyY - 1
@@ -514,8 +520,10 @@ func (a *App) Draw() {
 		}
 	}
 
-	a.drawTopBar()
-	a.drawWorkspaceTabs(core.Rect{X: 0, Y: 1, W: w, H: 1})
+	a.drawTopBar(singleTab)
+	if !singleTab {
+		a.drawWorkspaceTabs(core.Rect{X: 0, Y: 1, W: w, H: 1})
+	}
 	if sideW > 0 {
 		a.drawSidebar()
 		// Crisp vertical divider between sidebar and canvas
@@ -532,6 +540,19 @@ func (a *App) Draw() {
 	}
 
 	a.screen.Show()
+}
+
+// syncSidebarIndex keeps the sidebar cursor on the active task unless the user is browsing it.
+func (a *App) syncSidebarIndex() {
+	if a.focus == FocusSidebar {
+		return
+	}
+	for i, st := range a.mgr.WorkspaceStatuses() {
+		if st.Active {
+			a.sidebarIdx = i
+			return
+		}
+	}
 }
 
 // reconcileFocus keeps a.focus aligned with the active pane whenever a pane is

@@ -135,17 +135,87 @@ func clampRatio(r float64) float64 {
 // SplitLeaf replaces the leaf matching targetPaneID with a split node containing
 // the original leaf on the Left and newPaneID on the Right.
 func (n *LayoutNode) SplitLeaf(targetPaneID int, axis SplitAxis, newPaneID int, ratio float64) bool {
+	return n.SplitLeafAt(targetPaneID, axis, newPaneID, ratio, false)
+}
+
+// SplitLeafAt is SplitLeaf with control over placement: newFirst puts the new
+// pane on the Left/Top side instead of Right/Bottom.
+func (n *LayoutNode) SplitLeafAt(targetPaneID int, axis SplitAxis, newPaneID int, ratio float64, newFirst bool) bool {
 	leaf := n.FindLeaf(targetPaneID)
 	if leaf == nil {
 		return false
 	}
-	oldID := leaf.PaneID
-	leaf.PaneID = 0
-	leaf.Axis = axis
-	leaf.Ratio = clampRatio(ratio)
-	leaf.Left = &LayoutNode{PaneID: oldID}
-	leaf.Right = &LayoutNode{PaneID: newPaneID}
+	return leaf.wrap(axis, newPaneID, ratio, newFirst)
+}
+
+// WrapSubtree finds the smallest subtree whose leaves are exactly leafIDs and
+// replaces it in place with a split of {subtree, newPaneID}. It returns false
+// when no subtree with that exact leaf set exists anymore.
+func (n *LayoutNode) WrapSubtree(leafIDs []int, axis SplitAxis, newPaneID int, ratio float64, newFirst bool) bool {
+	if len(leafIDs) == 0 {
+		return false
+	}
+	want := make(map[int]bool, len(leafIDs))
+	for _, id := range leafIDs {
+		want[id] = true
+	}
+	target := n.findSubtree(want, len(leafIDs))
+	if target == nil {
+		return false
+	}
+	return target.wrap(axis, newPaneID, ratio, newFirst)
+}
+
+func (n *LayoutNode) findSubtree(want map[int]bool, size int) *LayoutNode {
+	if n == nil {
+		return nil
+	}
+	ids := n.LeafIDs()
+	if len(ids) < size {
+		return nil
+	}
+	if len(ids) == size {
+		for _, id := range ids {
+			if !want[id] {
+				return nil
+			}
+		}
+		return n
+	}
+	if found := n.Left.findSubtree(want, size); found != nil {
+		return found
+	}
+	return n.Right.findSubtree(want, size)
+}
+
+// wrap turns n into a split node whose children are (a copy of) the old n and a new leaf.
+func (n *LayoutNode) wrap(axis SplitAxis, newPaneID int, ratio float64, newFirst bool) bool {
+	old := &LayoutNode{PaneID: n.PaneID, Axis: n.Axis, Ratio: n.Ratio, Left: n.Left, Right: n.Right}
+	fresh := &LayoutNode{PaneID: newPaneID}
+	n.PaneID = 0
+	n.Axis = axis
+	n.Ratio = clampRatio(ratio)
+	n.Left, n.Right = old, fresh
+	if newFirst {
+		n.Left, n.Right = fresh, old
+	}
 	return true
+}
+
+// ParentOf returns the split node that holds the leaf paneID as a direct child.
+func (n *LayoutNode) ParentOf(paneID int) *LayoutNode {
+	if n == nil || n.IsLeaf() {
+		return nil
+	}
+	for _, child := range []*LayoutNode{n.Left, n.Right} {
+		if child != nil && child.IsLeaf() && child.PaneID == paneID {
+			return n
+		}
+	}
+	if p := n.Left.ParentOf(paneID); p != nil {
+		return p
+	}
+	return n.Right.ParentOf(paneID)
 }
 
 // RemoveLeaf removes targetPaneID from the tree and returns the new root and whether removal succeeded.

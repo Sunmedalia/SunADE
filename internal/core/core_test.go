@@ -131,7 +131,7 @@ func TestWorkspaceManagerCompanionAndMuxRPC(t *testing.T) {
 	}
 
 	// Toggle Files companion open -> 2 panes.
-	fp := mgr.ToggleCompanion(PaneFiles)
+	fp := mgr.TogglePane(PaneFiles)
 	if fp == nil || fp.Kind != PaneFiles || len(ws.Layout.LeafIDs()) != 2 {
 		t.Fatalf("expected files companion open, leaves=%v", ws.Layout.LeafIDs())
 	}
@@ -145,10 +145,13 @@ func TestWorkspaceManagerCompanionAndMuxRPC(t *testing.T) {
 		t.Fatalf("unexpected file preview snapshot: %+v", snap)
 	}
 
-	// Toggle Files again while focused -> collapses companion back to single Agent pane.
-	mgr.ToggleCompanion(PaneFiles)
+	// Toggle Files again while focused -> hides the companion (kept alive) and returns to Agent.
+	mgr.TogglePane(PaneFiles)
 	if len(ws.Layout.LeafIDs()) != 1 || ws.ActivePane().Kind != PaneAgent {
-		t.Fatalf("expected toggle to close companion and return to agent")
+		t.Fatalf("expected toggle to hide companion and return to agent")
+	}
+	if ws.Panes[fp.ID] != fp || mgr.PaneState(PaneFiles) != PaneHidden {
+		t.Fatalf("hidden Files pane should stay alive")
 	}
 
 	// Mux RPC: split + list + resize + zoom + layout + exec.
@@ -167,7 +170,8 @@ func TestWorkspaceManagerCompanionAndMuxRPC(t *testing.T) {
 		t.Fatalf("mux.list: %v", err)
 	}
 	var listRes daemon.MuxListResponse
-	if err := json.Unmarshal(raw, &listRes); err != nil || listRes.TotalPanes != 2 {
+	// agent + hidden files + terminal
+	if err := json.Unmarshal(raw, &listRes); err != nil || listRes.TotalPanes != 3 {
 		t.Fatalf("unexpected list response: %+v (%v)", listRes, err)
 	}
 
@@ -184,6 +188,107 @@ func TestWorkspaceManagerCompanionAndMuxRPC(t *testing.T) {
 	var execRes daemon.MuxExecResponse
 	if err := json.Unmarshal(raw, &execRes); err != nil || execRes.ExitCode != 0 || !strings.Contains(execRes.Output, "hello-dodo") {
 		t.Fatalf("unexpected mux.exec response: %+v (%v)", execRes, err)
+	}
+}
+
+func TestHidePaneKeepsResourcesAndRestoresInPlace(t *testing.T) {
+	mgr := NewWorkspaceManager(ManagerOptions{Root: t.TempDir(), SkipTermPTY: true})
+	t.Cleanup(mgr.Close)
+	ws := mgr.ActiveWorkspace()
+	agent := ws.ActivePane()
+
+	term := mgr.TogglePane(PaneTerminal)
+	diff := mgr.TogglePane(PaneDiff) // stacks below the terminal
+	if got := ws.Layout.LeafIDs(); len(got) != 3 || got[0] != agent.ID || got[1] != term.ID || got[2] != diff.ID {
+		t.Fatalf("unexpected layout %v", got)
+	}
+	ResizePane(ws.Layout, agent.ID, DirRight, 0.1)
+	ratio := ws.Layout.Ratio
+	termTab := term.ActiveTerminal()
+
+	// Alt+T while terminal is unfocused focuses it; pressing again hides it.
+	if p := mgr.TogglePane(PaneTerminal); p != term || ws.ActivePaneID != term.ID {
+		t.Fatal("expected TogglePane to focus visible terminal first")
+	}
+	mgr.TogglePane(PaneTerminal)
+	if mgr.PaneState(PaneTerminal) != PaneHidden || ws.Panes[term.ID] != term || ws.ActivePaneID != diff.ID {
+		t.Fatalf("terminal should be hidden but alive, focus on its sibling; active=%d", ws.ActivePaneID)
+	}
+	if got := ws.Layout.LeafIDs(); len(got) != 2 {
+		t.Fatalf("hidden pane should leave the layout, got %v", got)
+	}
+	if st := mgr.GlobalStats(); st.Terminals != 1 {
+		t.Fatalf("hidden terminals still count as live, got %d", st.Terminals)
+	}
+
+	// Restore puts it back above the diff pane with the same session.
+	if p := mgr.TogglePane(PaneTerminal); p != term || term.ActiveTerminal() != termTab {
+		t.Fatal("restore should return the same pane and terminal session")
+	}
+	if got := ws.Layout.LeafIDs(); len(got) != 3 || got[1] != term.ID || got[2] != diff.ID {
+		t.Fatalf("restore should return to original slot, got %v", got)
+	}
+	if ws.Layout.Ratio != ratio {
+		t.Fatalf("outer split ratio changed: %v -> %v", ratio, ws.Layout.Ratio)
+	}
+
+	// Hidden agent pane on the left restores to the left side.
+	if err := mgr.HidePane(agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if mgr.FocusKind(PaneAgent) != agent || ws.Layout.LeafIDs()[0] != agent.ID {
+		t.Fatalf("agent should restore on the left, got %v", ws.Layout.LeafIDs())
+	}
+
+	// Sibling closed while hidden -> fall back to the default companion slot.
+	_ = mgr.HidePane(term.ID)
+	if err := mgr.ClosePane(diff.ID); err != nil {
+		t.Fatal(err)
+	}
+	mgr.TogglePaneVisibility(PaneTerminal)
+	if got := ws.Layout.LeafIDs(); len(got) != 2 || got[1] != term.ID {
+		t.Fatalf("expected fallback placement, got %v", got)
+	}
+
+	// Closing a hidden pane destroys it; closing a tab releases hidden panes too.
+	_ = mgr.HidePane(term.ID)
+	if err := mgr.ClosePane(term.ID); err != nil || ws.Panes[term.ID] != nil || len(ws.Hidden) != 0 {
+		t.Fatalf("closing a hidden pane should remove it, err=%v", err)
+	}
+	mgr.NewWorkspaceTab()
+	second := ws.WorkspaceTab
+	mgr.TogglePane(PaneFiles)
+	files := ws.ActivePane()
+	mgr.TogglePane(PaneFiles)
+	if err := mgr.CloseWorkspaceTab(ws.ID, second.ID); err != nil || ws.Panes[files.ID] != nil {
+		t.Fatalf("closing a tab should release its hidden panes, err=%v", err)
+	}
+	if err := mgr.HidePane(agent.ID); err == nil {
+		t.Fatal("the only visible pane must not be hidden")
+	}
+}
+
+func TestWorkspaceTabTitlesAndCycling(t *testing.T) {
+	mgr := NewWorkspaceManager(ManagerOptions{Root: t.TempDir(), SkipTermPTY: true})
+	t.Cleanup(mgr.Close)
+	ws := mgr.ActiveWorkspace()
+	first := ws.WorkspaceTab
+	mgr.NewWorkspaceTab()
+	mgr.NewWorkspaceTab()
+	if mgr.CycleWorkspaceTab(1); ws.WorkspaceTab != first {
+		t.Fatal("next tab should wrap to the first")
+	}
+	if mgr.CycleWorkspaceTab(-1); ws.WorkspaceTab == first {
+		t.Fatal("prev tab should wrap to the last")
+	}
+	mgr.RenameWorkspaceTab("  review  ")
+	_, tabs := mgr.WorkspaceTabs()
+	if tabs[2].Title != "review" || tabs[2].Label() != "3 review" || tabs[0].Title == "" {
+		t.Fatalf("unexpected titles %+v", tabs)
+	}
+	mgr.RenameWorkspaceTab("")
+	if _, tabs = mgr.WorkspaceTabs(); tabs[2].Title == "review" {
+		t.Fatal("empty rename should restore the auto title")
 	}
 }
 
@@ -260,4 +365,35 @@ func TestNativeAgentControllerRoundTrip(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for assistant reply; snapshot=%+v", ag.Snapshot())
+}
+
+func TestAddTerminalTabRestoresHiddenAndSpawnsNewTab(t *testing.T) {
+	mgr := NewWorkspaceManager(ManagerOptions{
+		Root:        t.TempDir(),
+		Config:      config.Default(),
+		SkipTermPTY: true,
+	})
+	defer mgr.Close()
+
+	termPane := mgr.TogglePane(PaneTerminal)
+	if termPane == nil || len(termPane.Terms) != 1 {
+		t.Fatalf("expected 1 terminal tab initially, got %v", termPane)
+	}
+	if err := mgr.HideActivePane(); err != nil {
+		t.Fatalf("HideActivePane: %v", err)
+	}
+	if mgr.PaneState(PaneTerminal) != PaneHidden {
+		t.Fatalf("expected terminal to be hidden, got %v", mgr.PaneState(PaneTerminal))
+	}
+
+	tab := mgr.AddTerminalTab()
+	if tab == nil {
+		t.Fatal("expected AddTerminalTab to create a new terminal tab")
+	}
+	if mgr.PaneState(PaneTerminal) != PaneVisible {
+		t.Fatalf("expected terminal to be restored visible, got %v", mgr.PaneState(PaneTerminal))
+	}
+	if len(termPane.Terms) != 2 {
+		t.Fatalf("expected 2 terminal tabs after AddTerminalTab on hidden terminal, got %d", len(termPane.Terms))
+	}
 }

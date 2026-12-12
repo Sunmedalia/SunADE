@@ -366,6 +366,10 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 			v.focusFiles = false
 		}
 	case "n":
+		if e.Str() == "N" { // normalizeKey lowercases runes; N steps back
+			a.prevDiffHunk(v, files)
+			return
+		}
 		if v.fileIdx < len(files) && v.hunkIdx+1 < len(files[v.fileIdx].Hunks) {
 			v.hunkIdx++
 		} else if v.fileIdx+1 < len(files) {
@@ -374,13 +378,7 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 			v.scroll = 0
 		}
 	case "shift+n":
-		if v.hunkIdx > 0 {
-			v.hunkIdx--
-		} else if v.fileIdx > 0 {
-			v.fileIdx--
-			v.hunkIdx = max(0, len(files[v.fileIdx].Hunks)-1)
-			v.scroll = 0
-		}
+		a.prevDiffHunk(v, files)
 	case "o":
 		if v.fileIdx >= 0 && v.fileIdx < len(files) {
 			rel := files[v.fileIdx].RelPath
@@ -423,5 +421,15 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 				v.scroll = 0
 			}
 		}
+	}
+}
+
+func (a *App) prevDiffHunk(v *diffPaneView, files []*review.File) {
+	if v.hunkIdx > 0 {
+		v.hunkIdx--
+	} else if v.fileIdx > 0 {
+		v.fileIdx--
+		v.hunkIdx = max(0, len(files[v.fileIdx].Hunks)-1)
+		v.scroll = 0
 	}
 }
