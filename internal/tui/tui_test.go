@@ -300,3 +300,40 @@ func TestAllPanesCoexistAndNarrowFilesBackNavigation(t *testing.T) {
 		t.Fatalf("expected clicking [← Files] button to return to file tree")
 	}
 }
+
+func TestFilesMouseWheelScrollsCodeAndTree(t *testing.T) {
+	app, _, _, dir := newTestApp(t, 140, 30)
+	var sb strings.Builder
+	for i := 1; i <= 120; i++ {
+		sb.WriteString("line content\n")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "long.go"), []byte(sb.String()), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ws := app.mgr.ActiveWorkspace()
+	fp := app.mgr.FocusKind(core.PaneFiles)
+	fc := paneFilesCtrl(ws, fp)
+	if err := fc.OpenFile(context.Background(), "long.go"); err != nil {
+		t.Fatal(err)
+	}
+	fv := app.filesView(fp.ID)
+	fv.focusTree = false
+	fv.codeLine = 0
+	fv.codeScroll = 0
+	app.Draw()
+
+	// Wheel down inside code area must persist codeScroll across Draw() (not snap back to codeLine=0!)
+	cx := fv.codeRect.X + 4
+	cy := fv.codeRect.Y + 4
+	app.HandleEvent(tcell.NewEventMouse(cx, cy, tcell.WheelDown, tcell.ModNone))
+	app.Draw()
+	if fv.codeScroll <= 0 {
+		t.Fatalf("expected mouse wheel down to scroll file code view, got codeScroll=%d", fv.codeScroll)
+	}
+	firstScroll := fv.codeScroll
+	app.HandleEvent(tcell.NewEventMouse(cx, cy, tcell.WheelDown, tcell.ModNone))
+	app.Draw()
+	if fv.codeScroll <= firstScroll {
+		t.Fatalf("expected second wheel down to scroll further, got %d (was %d)", fv.codeScroll, firstScroll)
+	}
+}

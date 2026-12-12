@@ -15,19 +15,27 @@ type filesPaneView struct {
 	focusTree   bool
 	treeIdx     int
 	treeScroll  int
+	followTree  bool
 	filterMode  bool
 	filter      string
 	codeLine    int // 0-based cursor line in code viewer
 	codeScroll  int
+	followCode  bool
 	selAnchor   int // >= 0 when visual line selection is active
 	searchMode  bool
 	searchQuery string
+
+	// Per-frame hit rects so mouse wheel scrolls whichever sub-panel is under the cursor.
+	treeRect core.Rect
+	codeRect core.Rect
 }
 
 func newFilesPaneView() *filesPaneView {
 	return &filesPaneView{
-		focusTree: true,
-		selAnchor: -1,
+		focusTree:  true,
+		followTree: true,
+		followCode: true,
+		selAnchor:  -1,
 	}
 }
 
@@ -84,13 +92,15 @@ func (a *App) drawFilesPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 	}
 
 	narrow := inner.W < 44
+	v.treeRect = core.Rect{}
+	v.codeRect = core.Rect{}
 	if narrow {
 		if v.focusTree || snap.RelPath == "" {
 			v.focusTree = true
 			a.drawFilesTree(inner, fc, v, focused)
 			return
 		}
-		a.drawFilesCode(inner, ws, fc, snap, v, focused, true)
+		a.drawFilesCode(inner, ws, p, fc, snap, v, focused, true)
 		return
 	}
 
@@ -102,10 +112,11 @@ func (a *App) drawFilesPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 		a.put(inner.X+treeW, y, 1, g.v, a.styles.Border)
 	}
 	codeR := core.Rect{X: inner.X + treeW + 1, Y: inner.Y, W: inner.W - treeW - 1, H: inner.H}
-	a.drawFilesCode(codeR, ws, fc, snap, v, focused && !v.focusTree, false)
+	a.drawFilesCode(codeR, ws, p, fc, snap, v, focused && !v.focusTree, false)
 }
 
 func (a *App) drawFilesTree(r core.Rect, fc *core.FilesController, v *filesPaneView, focused bool) {
+	v.treeRect = r
 	a.fill(r, a.styles.Surface)
 	y := r.Y
 	if v.filterMode || v.filter != "" {
@@ -130,11 +141,21 @@ func (a *App) drawFilesTree(r core.Rect, fc *core.FilesController, v *filesPaneV
 		v.treeIdx = max(0, len(entries)-1)
 	}
 	listH := max(0, r.Y+r.H-y)
-	if v.treeIdx < v.treeScroll {
-		v.treeScroll = v.treeIdx
+	if v.followTree {
+		if v.treeIdx < v.treeScroll {
+			v.treeScroll = v.treeIdx
+		}
+		if listH > 0 && v.treeIdx >= v.treeScroll+listH {
+			v.treeScroll = v.treeIdx - listH + 1
+		}
+		v.followTree = false
 	}
-	if listH > 0 && v.treeIdx >= v.treeScroll+listH {
-		v.treeScroll = v.treeIdx - listH + 1
+	maxTreeScroll := max(0, len(entries)-listH)
+	if v.treeScroll > maxTreeScroll {
+		v.treeScroll = maxTreeScroll
+	}
+	if v.treeScroll < 0 {
+		v.treeScroll = 0
 	}
 
 	for row := 0; row < min(listH, len(entries)-v.treeScroll); row++ {
@@ -178,7 +199,8 @@ func (a *App) drawFilesTree(r core.Rect, fc *core.FilesController, v *filesPaneV
 	}
 }
 
-func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, _ *core.FilesController, snap core.FilePreviewSnapshot, v *filesPaneView, focused bool, narrow bool) {
+func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, p *core.Pane, _ *core.FilesController, snap core.FilePreviewSnapshot, v *filesPaneView, focused bool, narrow bool) {
+	v.codeRect = r
 	if r.W < 6 || r.H < 2 {
 		return
 	}
@@ -267,11 +289,21 @@ func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, _ *core.FilesContro
 	if v.codeLine < 0 {
 		v.codeLine = 0
 	}
-	if v.codeLine < v.codeScroll {
-		v.codeScroll = v.codeLine
+	if v.followCode {
+		if v.codeLine < v.codeScroll {
+			v.codeScroll = v.codeLine
+		}
+		if v.codeLine >= v.codeScroll+h {
+			v.codeScroll = v.codeLine - h + 1
+		}
+		v.followCode = false
 	}
-	if v.codeLine >= v.codeScroll+h {
-		v.codeScroll = v.codeLine - h + 1
+	maxCodeScroll := max(0, total-h)
+	if v.codeScroll > maxCodeScroll {
+		v.codeScroll = maxCodeScroll
+	}
+	if v.codeScroll < 0 {
+		v.codeScroll = 0
 	}
 
 	gutterW := 5
@@ -305,6 +337,14 @@ func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, _ *core.FilesContro
 			spans = snap.LineSpans[lineIdx]
 		}
 		a.drawHighlightedLine(r.X+gutterW, lineY, codeW, snap.Lines[lineIdx], spans, bg)
+		clickedLine := lineIdx
+		paneID := p.ID
+		a.registerClick(core.Rect{X: r.X, Y: lineY, W: max(0, r.W-1), H: 1}, func() {
+			a.mgr.FocusPane(paneID)
+			a.focus = FocusFiles
+			v.focusTree = false
+			v.codeLine = clickedLine
+		})
 	}
 	a.drawScrollbar(r.X+r.W-1, y, h, total, v.codeScroll, h)
 }
@@ -423,10 +463,12 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 		case "j", "down":
 			if v.treeIdx+1 < len(entries) {
 				v.treeIdx++
+				v.followTree = true
 			}
 		case "k", "up":
 			if v.treeIdx > 0 {
 				v.treeIdx--
+				v.followTree = true
 			}
 		case "h", "left", "backspace":
 			// Collapse expanded dir, or jump back up to parent directory!
@@ -441,6 +483,7 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 					for i := v.treeIdx - 1; i >= 0; i-- {
 						if entries[i].Dir && entries[i].Path == parentDir {
 							v.treeIdx = i
+							v.followTree = true
 							return
 						}
 					}
@@ -486,21 +529,26 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 	case "j", "down":
 		if v.codeLine+1 < len(snap.Lines) {
 			v.codeLine++
+			v.followCode = true
 		}
 	case "k", "up":
 		if v.codeLine > 0 {
 			v.codeLine--
+			v.followCode = true
 		}
 	case "pagedown", "ctrl+d":
 		v.codeLine = min(max(0, len(snap.Lines)-1), v.codeLine+15)
+		v.followCode = true
 	case "pageup", "ctrl+u":
 		v.codeLine = max(0, v.codeLine-15)
+		v.followCode = true
 	case "g":
 		if e.Str() == "G" {
 			v.codeLine = max(0, len(snap.Lines)-1)
 		} else {
 			v.codeLine = 0
 		}
+		v.followCode = true
 	case "n":
 		a.findNextInFile(snap, v, true)
 	case "v":
@@ -537,6 +585,7 @@ func (a *App) findNextInFile(snap core.FilePreviewSnapshot, v *filesPaneView, fo
 		idx := (v.codeLine + i*step + n) % n
 		if strings.Contains(strings.ToLower(snap.Lines[idx]), q) {
 			v.codeLine = idx
+			v.followCode = true
 			return
 		}
 	}

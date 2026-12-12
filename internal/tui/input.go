@@ -465,9 +465,17 @@ func (a *App) handleMouseScroll(x, y, delta int) {
 			dv.scroll = max(0, dv.scroll+delta)
 		case core.PaneFiles:
 			fv := a.filesView(p.ID)
-			if fv.focusTree {
+			scrollTree := fv.focusTree
+			if fv.treeRect.Contains(x, y) {
+				scrollTree = true
+			} else if fv.codeRect.Contains(x, y) {
+				scrollTree = false
+			}
+			if scrollTree {
+				fv.followTree = false
 				fv.treeScroll = max(0, fv.treeScroll+delta)
 			} else {
+				fv.followCode = false
 				fv.codeScroll = max(0, fv.codeScroll+delta)
 			}
 		}
