@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -186,6 +187,7 @@ type WorkspaceManager struct {
 	skipTermPTY bool
 
 	workspaces []*Workspace
+	switching  map[string]bool // checkout roots with a branch switch running
 	activeWSID int
 	nextWSID   int
 	nextPaneID int
@@ -421,28 +423,53 @@ func (m *WorkspaceManager) SetWorkspaceBranch(wsID int, branch string) {
 	m.emitChange()
 }
 
+// ErrSwitchInProgress is returned when a checkout already has a branch switch running.
+var ErrSwitchInProgress = errors.New("a branch switch is already running for this checkout")
+
+// ErrReviewRebuild wraps a failure that happened after the checkout itself
+// succeeded: the branch changed, but the Diff review could not be rebuilt.
+var ErrReviewRebuild = errors.New("switched branch, but the Diff review could not be rebuilt")
+
 // BeginBranchSwitch freezes the Diff review of every task whose checkout is
 // root, so no Accept/Reject can write an old baseline while HEAD moves. Call
 // it on the UI loop; the returned function runs `git switch` (blocking), then
 // updates the branch of all those tasks and rebuilds their review baselines
 // from the new HEAD. On failure the reviews are unfrozen unchanged.
-func (m *WorkspaceManager) BeginBranchSwitch(root string) func(ctx context.Context, name string) error {
+//
+// Switches are serialized per checkout: while one is running, another call
+// for the same root returns ErrSwitchInProgress. The returned function must be
+// called exactly once.
+func (m *WorkspaceManager) BeginBranchSwitch(root string) (func(ctx context.Context, name string) error, error) {
 	root = filepath.Clean(root)
-	m.mu.RLock()
+	m.mu.Lock()
+	if m.switching[root] {
+		m.mu.Unlock()
+		return nil, ErrSwitchInProgress
+	}
+	if m.switching == nil {
+		m.switching = map[string]bool{}
+	}
+	m.switching[root] = true
 	var targets []*Workspace
 	for _, ws := range m.workspaces {
 		if filepath.Clean(ws.Root) == root {
 			targets = append(targets, ws)
 		}
 	}
-	m.mu.RUnlock()
+	m.mu.Unlock()
 	for _, ws := range targets {
 		ws.Review.BeginRebase()
 	}
 	return func(ctx context.Context, name string) error {
+		defer func() {
+			m.mu.Lock()
+			delete(m.switching, root)
+			m.mu.Unlock()
+			m.emitChange()
+		}()
 		if err := m.backend.GitSwitchBranch(ctx, root, name); err != nil {
 			for _, ws := range targets {
-				ws.Review.CancelRebase()
+				_ = ws.Review.EndRebase(ctx, false)
 			}
 			return err
 		}
@@ -457,13 +484,15 @@ func (m *WorkspaceManager) BeginBranchSwitch(root string) func(ctx context.Conte
 		m.mu.Unlock()
 		var firstErr error
 		for _, ws := range targets {
-			if err := ws.Review.ResetToGit(ctx); err != nil && firstErr == nil {
+			if err := ws.Review.EndRebase(ctx, true); err != nil && firstErr == nil {
 				firstErr = err
 			}
 		}
-		m.emitChange()
-		return firstErr
-	}
+		if firstErr != nil {
+			return fmt.Errorf("%w: %v", ErrReviewRebuild, firstErr)
+		}
+		return nil
+	}, nil
 }
 
 // WorkspaceBranch returns the branch recorded for a workspace under the manager lock.

@@ -3,10 +3,15 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+
+	gitservice "dodo/internal/git"
+	"dodo/internal/workspace"
 )
 
 func gitRun(t *testing.T, dir string, args ...string) {
@@ -51,6 +56,15 @@ func newBranchRepo(t *testing.T) string {
 	return dir
 }
 
+func switchTo(t *testing.T, mgr *WorkspaceManager, dir, name string) error {
+	t.Helper()
+	finish, err := mgr.BeginBranchSwitch(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return finish(context.Background(), name)
+}
+
 func newRepoManager(t *testing.T, dir string) *WorkspaceManager {
 	t.Helper()
 	mgr := NewWorkspaceManager(ManagerOptions{Root: dir, SkipTermPTY: true})
@@ -76,7 +90,7 @@ func TestBranchSwitchCleanCheckoutDropsOldBaselines(t *testing.T) {
 	}
 	gitRun(t, dir, "commit", "-qam", "edit") // committed from a terminal
 
-	if err := mgr.BeginBranchSwitch(dir)(ctx, "main"); err != nil {
+	if err := switchTo(t, mgr, dir, "main"); err != nil {
 		t.Fatal(err)
 	}
 	if got := mgr.WorkspaceBranch(ws); got != "main" {
@@ -104,7 +118,7 @@ func TestBranchSwitchCarriesUncommittedChangesAgainstNewHead(t *testing.T) {
 	if err := ws.Review.RefreshFromGit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := mgr.BeginBranchSwitch(dir)(ctx, "main"); err != nil {
+	if err := switchTo(t, mgr, dir, "main"); err != nil {
 		t.Fatal(err)
 	}
 	files := ws.Review.Files()
@@ -127,7 +141,10 @@ func TestBranchSwitchFreezesReviewUntilRebuilt(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "b.txt"), "x\n")
 	_ = ws.Review.RefreshFromGit(ctx)
 
-	finish := mgr.BeginBranchSwitch(dir)
+	finish, err := mgr.BeginBranchSwitch(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !ws.Review.Reloading() {
 		t.Fatal("review should be frozen during the switch")
 	}
@@ -149,7 +166,7 @@ func TestBranchSwitchFreezesReviewUntilRebuilt(t *testing.T) {
 
 	// A failed switch unfreezes without touching the session.
 	before := ws.Review.Summary()
-	if err := mgr.BeginBranchSwitch(dir)(ctx, "does-not-exist"); err == nil {
+	if err := switchTo(t, mgr, dir, "does-not-exist"); err == nil {
 		t.Fatal("expected switch error")
 	}
 	if ws.Review.Reloading() || ws.Review.Summary() != before {
@@ -168,7 +185,7 @@ func TestBranchSwitchUpdatesEveryTaskOnTheCheckout(t *testing.T) {
 	_ = second.Review.RefreshFromGit(ctx)
 	gitRun(t, dir, "commit", "-qam", "edit")
 
-	if err := mgr.BeginBranchSwitch(dir)(ctx, "main"); err != nil {
+	if err := switchTo(t, mgr, dir, "main"); err != nil {
 		t.Fatal(err)
 	}
 	for _, ws := range []*Workspace{first, second} {
@@ -178,5 +195,152 @@ func TestBranchSwitchUpdatesEveryTaskOnTheCheckout(t *testing.T) {
 		if n := ws.Review.Summary().PendingFiles; n != 0 {
 			t.Fatalf("task %d kept %d stale review items", ws.ID, n)
 		}
+	}
+}
+
+// flakyBackend injects git failures into an otherwise real local backend.
+type flakyBackend struct {
+	workspace.Backend
+	failBase   atomic.Value // string: rel path whose baseline read fails
+	failStatus atomic.Bool
+}
+
+func (b *flakyBackend) GitReadReviewBase(ctx context.Context, root, rel string, fromHEAD bool) (string, bool, error) {
+	if v, _ := b.failBase.Load().(string); v == rel {
+		return "", false, context.DeadlineExceeded
+	}
+	return b.Backend.GitReadReviewBase(ctx, root, rel, fromHEAD)
+}
+
+func (b *flakyBackend) GitReadStatus(ctx context.Context, dir string) (gitservice.Status, error) {
+	if b.failStatus.Load() {
+		return gitservice.Status{}, fmt.Errorf("status timed out")
+	}
+	return b.Backend.GitReadStatus(ctx, dir)
+}
+
+func newFlakyManager(t *testing.T, dir string) (*WorkspaceManager, *flakyBackend) {
+	t.Helper()
+	fb := &flakyBackend{Backend: workspace.NewLocalBackend()}
+	fb.failBase.Store("")
+	mgr := NewWorkspaceManager(ManagerOptions{Root: dir, Backend: fb, SkipTermPTY: true})
+	t.Cleanup(func() { mgr.Close() })
+	return mgr, fb
+}
+
+// Review finding: a tracked file whose baseline read fails must not become a
+// "new file" item, or Reject deletes it together with its uncommitted edits.
+func TestBranchSwitchBaselineReadFailureNeverOffersDelete(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr, fb := newFlakyManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	b := filepath.Join(dir, "b.txt")
+	writeFile(t, b, "shared edited\n")
+
+	fb.failBase.Store("b.txt")
+	if err := switchTo(t, mgr, dir, "main"); err != nil {
+		t.Fatalf("checkout and rebuild themselves succeeded: %v", err)
+	}
+	if n := ws.Review.Summary().PendingFiles; n != 0 {
+		t.Fatalf("unreadable baseline must not be reviewable, got %d items", n)
+	}
+	issues := ws.Review.Issues()
+	if len(issues) != 1 || issues[0].Path != "b.txt" {
+		t.Fatalf("expected a retryable issue for b.txt, got %+v", issues)
+	}
+	_ = ws.Review.RejectFile(0)
+	if got := readFile(t, b); got != "shared edited\n" {
+		t.Fatalf("uncommitted edit lost: %q", got)
+	}
+
+	// Retrying once git answers again yields the correct HEAD baseline.
+	fb.failBase.Store("")
+	if err := ws.Review.RefreshFromGit(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	files := ws.Review.Files()
+	if len(files) != 1 || !files[0].BaseExists || files[0].BaseText != "shared\n" || len(ws.Review.Issues()) != 0 {
+		t.Fatalf("retry should restore the item, got %+v issues %+v", files, ws.Review.Issues())
+	}
+}
+
+func TestReviewSkipsBinaryTrackedFiles(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr := newRepoManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	bin := filepath.Join(dir, "img.bin")
+	writeFile(t, bin, "a\x00b")
+	gitRun(t, dir, "add", "img.bin")
+	gitRun(t, dir, "commit", "-qm", "bin")
+	writeFile(t, bin, "a\x00c")
+	if err := ws.Review.RefreshFromGit(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := ws.Review.Summary().PendingFiles; n != 0 {
+		t.Fatalf("binary file must not be offered for review, got %d", n)
+	}
+	if is := ws.Review.Issues(); len(is) != 1 || is[0].Path != "img.bin" {
+		t.Fatalf("issues = %+v", is)
+	}
+}
+
+func TestBranchSwitchReportsRebuildFailureSeparately(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr, fb := newFlakyManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	finish, err := mgr.BeginBranchSwitch(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fb.failStatus.Store(true)
+	err = finish(context.Background(), "main")
+	if !errors.Is(err, ErrReviewRebuild) {
+		t.Fatalf("expected ErrReviewRebuild, got %v", err)
+	}
+	if got := mgr.WorkspaceBranch(ws); got != "main" {
+		t.Fatalf("checkout succeeded, branch should be main, got %q", got)
+	}
+	if ws.Review.Reloading() || ws.Review.Summary().PendingFiles != 0 || len(ws.Review.Issues()) != 1 {
+		t.Fatalf("expected an empty, unfrozen review with a retryable issue: %+v", ws.Review.Issues())
+	}
+}
+
+// Review finding: overlapping switches must not unfreeze each other.
+func TestOverlappingBranchSwitchesAreSerialized(t *testing.T) {
+	dir := newBranchRepo(t)
+	mgr := newRepoManager(t, dir)
+	ws := mgr.ActiveWorkspace()
+	finish, err := mgr.BeginBranchSwitch(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.BeginBranchSwitch(dir); !errors.Is(err, ErrSwitchInProgress) {
+		t.Fatalf("second switch err = %v", err)
+	}
+	if !ws.Review.Reloading() {
+		t.Fatal("first switch must still hold the review")
+	}
+	if err := finish(context.Background(), "main"); err != nil {
+		t.Fatal(err)
+	}
+	if ws.Review.Reloading() {
+		t.Fatal("review should be released")
+	}
+	if err := switchTo(t, mgr, dir, "feature"); err != nil {
+		t.Fatalf("a new switch is allowed once the first finished: %v", err)
+	}
+}
+
+func TestRebaseHoldsAreCounted(t *testing.T) {
+	r := NewReviewController(t.TempDir(), nil, nil)
+	r.BeginRebase()
+	r.BeginRebase()
+	_ = r.EndRebase(context.Background(), false)
+	if !r.Reloading() {
+		t.Fatal("one release must not clear another holder")
+	}
+	_ = r.EndRebase(context.Background(), false)
+	if r.Reloading() {
+		t.Fatal("all holds released")
 	}
 }

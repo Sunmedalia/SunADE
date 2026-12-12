@@ -25,10 +25,20 @@ type ReviewController struct {
 	session    *review.Session
 	selfWrites *review.SelfWriteTracker
 	onChange   func()
-	// rebasing is set while the checkout moves to another commit. Accept,
-	// Reject and incremental refreshes are refused until ResetToGit rebuilds
-	// the baselines from the new HEAD.
-	rebasing bool
+	// rebaseHolds counts in-flight checkout changes. While it is positive,
+	// Accept, Reject and incremental refreshes are refused; each holder
+	// releases exactly once through EndRebase, so one switch finishing can
+	// never unfreeze the review for another that is still running.
+	rebaseHolds int
+	// issues lists changed files that are not offered for review because
+	// their baseline could not be established (see ReviewIssue).
+	issues []ReviewIssue
+}
+
+// ReviewIssue is a changed file left out of the review, or (with an empty
+// Path) a failure to read the git status. Pressing g in the Diff pane retries.
+type ReviewIssue struct {
+	Path, Reason string
 }
 
 // ErrReviewReloading is returned while the review baseline is being rebuilt.
@@ -64,26 +74,34 @@ func (r *ReviewController) RefreshFromGit(ctx context.Context) error {
 	if r == nil || r.backend == nil {
 		return nil
 	}
+	if r.Reloading() {
+		return ErrReviewReloading
+	}
 	status, err := r.backend.GitReadStatus(ctx, r.root)
 	if err != nil {
+		r.mu.Lock()
+		if r.rebaseHolds == 0 {
+			r.issues = []ReviewIssue{{Reason: "git status: " + err.Error()}}
+		}
+		r.mu.Unlock()
 		return err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.rebasing {
+	if r.rebaseHolds > 0 {
 		return ErrReviewReloading
 	}
+	r.issues = nil
 	seen := make(map[string]bool, len(status.Files))
 	for _, gf := range status.Files {
 		absPath := filepath.Join(r.root, filepath.FromSlash(gf.Path))
 		seen[absPath] = true
-		baseText, baseExists, _ := r.backend.GitReadBaseContent(ctx, r.root, gf.Path)
 		currText, currExists := r.readTextFile(absPath)
 		if f := r.session.FileByPath(absPath); f != nil {
 			f.Recompute(currText, currExists)
-		} else {
-			r.session.UpsertFile(absPath, gf.Path, baseText, baseExists, currText, currExists, review.SourceWorkspaceGit, "git")
+			continue
 		}
+		r.addGitFileLocked(ctx, r.session, status.HasCommits, gf.Path, absPath, currText, currExists)
 	}
 	// Recompute existing tracked files in case they were reverted externally.
 	for _, f := range r.session.Files {
@@ -97,31 +115,93 @@ func (r *ReviewController) RefreshFromGit(ctx context.Context) error {
 	return nil
 }
 
+// addGitFileLocked adds a changed file with its strict git baseline to sess.
+// Files whose baseline cannot be read are recorded as issues instead: an item
+// with a guessed baseline could make Reject delete or overwrite real content.
+func (r *ReviewController) addGitFileLocked(ctx context.Context, sess *review.Session, fromHEAD bool, rel, absPath, currText string, currExists bool) {
+	baseText, baseExists, err := r.backend.GitReadReviewBase(ctx, r.root, rel, fromHEAD)
+	if err != nil {
+		r.issues = append(r.issues, ReviewIssue{Path: rel, Reason: err.Error()})
+		return
+	}
+	if currExists && !r.isText(absPath) {
+		r.issues = append(r.issues, ReviewIssue{Path: rel, Reason: gitservice.ErrBaseNotText.Error()})
+		return
+	}
+	sess.UpsertFile(absPath, rel, baseText, baseExists, currText, currExists, review.SourceWorkspaceGit, "git")
+}
+
+// Issues returns the changed files that are currently left out of the review.
+func (r *ReviewController) Issues() []ReviewIssue {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return append([]ReviewIssue(nil), r.issues...)
+}
+
 // BeginRebase freezes the review session before the checkout changes HEAD.
 // It waits for an in-flight refresh, which holds the lock, to finish first.
+// Every call must be paired with exactly one EndRebase.
 func (r *ReviewController) BeginRebase() {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
-	r.rebasing = true
+	r.rebaseHolds++
 	r.mu.Unlock()
 	if r.onChange != nil {
 		r.onChange()
 	}
 }
 
-// CancelRebase unfreezes the session when the checkout did not change.
-func (r *ReviewController) CancelRebase() {
+// EndRebase releases one BeginRebase hold. With rebuild it first discards
+// every tracked baseline and reloads the uncommitted working-tree changes
+// against the current HEAD; use it after HEAD moved, because old baselines
+// would otherwise be written back by Reject. The session stays frozen while
+// the rebuild runs and while other holds remain.
+func (r *ReviewController) EndRebase(ctx context.Context, rebuild bool) error {
 	if r == nil {
-		return
+		return nil
+	}
+	var err error
+	if rebuild {
+		err = r.rebuildFromGit(ctx)
 	}
 	r.mu.Lock()
-	r.rebasing = false
+	if r.rebaseHolds > 0 {
+		r.rebaseHolds--
+	}
 	r.mu.Unlock()
 	if r.onChange != nil {
 		r.onChange()
 	}
+	return err
+}
+
+func (r *ReviewController) rebuildFromGit(ctx context.Context) error {
+	if r.backend == nil {
+		return nil
+	}
+	status, err := r.backend.GitReadStatus(ctx, r.root)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	// The old baselines are wrong for the new HEAD whatever happens next, so
+	// a status failure leaves an empty session plus a retryable issue.
+	r.session = review.NewSession("ws", review.SourceNativeAgent, "dodo")
+	r.issues = nil
+	if err != nil {
+		r.issues = []ReviewIssue{{Reason: "git status: " + err.Error()}}
+		return err
+	}
+	for _, gf := range status.Files {
+		absPath := filepath.Join(r.root, filepath.FromSlash(gf.Path))
+		currText, currExists := r.readTextFile(absPath)
+		r.addGitFileLocked(ctx, r.session, status.HasCommits, gf.Path, absPath, currText, currExists)
+	}
+	r.session.PruneClean()
+	return nil
 }
 
 // Reloading reports whether the baseline is being rebuilt after a checkout change.
@@ -131,41 +211,16 @@ func (r *ReviewController) Reloading() bool {
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.rebasing
+	return r.rebaseHolds > 0
 }
 
-// ResetToGit discards every tracked baseline and reloads the uncommitted
-// working-tree changes against the current HEAD. Use it after HEAD moves to
-// another commit: old baselines would otherwise be written back by Reject.
-func (r *ReviewController) ResetToGit(ctx context.Context) error {
-	if r == nil {
-		return nil
+// isText reports whether the working-tree file can be reviewed as text.
+func (r *ReviewController) isText(absPath string) bool {
+	_, data, exists, _, err := r.backend.FileStore().OpenData(absPath)
+	if err != nil || !exists {
+		return false
 	}
-	fresh := review.NewSession("ws", review.SourceNativeAgent, "dodo")
-	var err error
-	if r.backend != nil {
-		var status gitservice.Status
-		status, err = r.backend.GitReadStatus(ctx, r.root)
-		if err == nil {
-			for _, gf := range status.Files {
-				absPath := filepath.Join(r.root, filepath.FromSlash(gf.Path))
-				baseText, baseExists, _ := r.backend.GitReadBaseContent(ctx, r.root, gf.Path)
-				currText, currExists := r.readTextFile(absPath)
-				fresh.UpsertFile(absPath, gf.Path, baseText, baseExists, currText, currExists, review.SourceWorkspaceGit, "git")
-			}
-			fresh.PruneClean()
-		}
-	}
-	// On a status error the old baselines are still wrong for the new HEAD,
-	// so the session is cleared rather than kept.
-	r.mu.Lock()
-	r.session = fresh
-	r.rebasing = false
-	r.mu.Unlock()
-	if r.onChange != nil {
-		r.onChange()
-	}
-	return err
+	return bytes.IndexByte(data, 0) < 0 && utf8.Valid(data)
 }
 
 func (r *ReviewController) readTextFile(absPath string) (string, bool) {
@@ -215,7 +270,7 @@ func (r *ReviewController) AcceptHunk(fileIdx, hunkIdx int) bool {
 		return false
 	}
 	r.mu.Lock()
-	if r.rebasing || fileIdx < 0 || fileIdx >= len(r.session.Files) {
+	if r.rebaseHolds > 0 || fileIdx < 0 || fileIdx >= len(r.session.Files) {
 		r.mu.Unlock()
 		return false
 	}
@@ -237,7 +292,7 @@ func (r *ReviewController) AcceptFile(fileIdx int) bool {
 		return false
 	}
 	r.mu.Lock()
-	if r.rebasing || fileIdx < 0 || fileIdx >= len(r.session.Files) {
+	if r.rebaseHolds > 0 || fileIdx < 0 || fileIdx >= len(r.session.Files) {
 		r.mu.Unlock()
 		return false
 	}
@@ -259,7 +314,7 @@ func (r *ReviewController) RejectHunk(fileIdx, hunkIdx int) error {
 		return nil
 	}
 	r.mu.Lock()
-	if r.rebasing {
+	if r.rebaseHolds > 0 {
 		r.mu.Unlock()
 		return ErrReviewReloading
 	}
@@ -298,7 +353,7 @@ func (r *ReviewController) RejectFile(fileIdx int) error {
 		return nil
 	}
 	r.mu.Lock()
-	if r.rebasing {
+	if r.rebaseHolds > 0 {
 		r.mu.Unlock()
 		return ErrReviewReloading
 	}

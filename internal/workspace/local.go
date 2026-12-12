@@ -342,6 +342,10 @@ func (l *LocalBackend) GitOpenPullRequest(ctx context.Context, root string, numb
 	return gitservice.OpenPullRequestInBrowser(l.toolCtx(ctx), root, number)
 }
 
+func (l *LocalBackend) GitReadReviewBase(ctx context.Context, root, relPath string, fromHEAD bool) (string, bool, error) {
+	return gitservice.ReadReviewBase(l.toolCtx(ctx), root, relPath, fromHEAD)
+}
+
 func (l *LocalBackend) GitReadBaseContent(ctx context.Context, root, relPath string) (string, bool, error) {
 	return gitservice.ReadBaseContent(l.toolCtx(ctx), root, relPath)
 }

@@ -143,6 +143,7 @@ type Backend interface {
 	GitListPullRequests(ctx context.Context, root string, limit int) ([]gitservice.PRSummary, error)
 	GitOpenPullRequest(ctx context.Context, root string, number int) error
 	GitReadBaseContent(ctx context.Context, root, relPath string) (string, bool, error)
+	GitReadReviewBase(ctx context.Context, root, relPath string, fromHEAD bool) (string, bool, error)
 	GitDiff(ctx context.Context, root string, f gitservice.File, staged bool) (string, error)
 
 	// External ACP Agents

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -92,6 +93,14 @@ func (a *App) showBranchModal(wsID int, root string, branches []gitservice.Branc
 	})
 }
 
+// reviewIssueCount counts files left out of the Diff review of the active task on root.
+func (a *App) reviewIssueCount(root string) int {
+	if ws := a.mgr.ActiveWorkspace(); ws != nil && ws.Root == root {
+		return len(ws.Review.Issues())
+	}
+	return 0
+}
+
 func fallback(s, def string) string {
 	if strings.TrimSpace(s) == "" {
 		return def
@@ -111,18 +120,29 @@ func (a *App) confirmSwitchBranch(wsID int, root string, b gitservice.Branch) {
 	name := b.Name
 	a.openConfirmModal("Switch Branch", "git switch "+name+" in "+root, "Switch to "+name, func() {
 		// Freeze every task's review on this checkout before HEAD moves.
-		finish := a.mgr.BeginBranchSwitch(root)
+		finish, err := a.mgr.BeginBranchSwitch(root)
+		if err != nil {
+			a.Toast(err.Error())
+			return
+		}
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			err := finish(ctx, name)
 			a.Post(func() {
 				a.invalidatePRDetails(root)
-				if err != nil {
+				switch {
+				case errors.Is(err, core.ErrReviewRebuild):
+					a.Toast("Switched to " + name + ", but Diff review rebuild failed (g in Diff retries): " + err.Error())
+				case err != nil:
 					a.Toast("Switch failed: " + err.Error())
-					return
+				default:
+					msg := "Switched to " + name
+					if n := a.reviewIssueCount(root); n > 0 {
+						msg += fmt.Sprintf(" · %d changed file(s) not reviewable, see Diff", n)
+					}
+					a.Toast(msg)
 				}
-				a.Toast("Switched to " + name)
 			})
 		}()
 	})
@@ -663,4 +683,26 @@ func (a *App) handlePRKey(ws *core.Workspace, v *diffPaneView, e *tcell.EventKey
 		}
 		a.selectPR(ws, v, st.list[next].Number)
 	}
+}
+
+// drawReviewIssues lists changed files left out of the review (their baseline
+// could not be read safely) above the diff and returns the remaining area.
+func (a *App) drawReviewIssues(r core.Rect, issues []core.ReviewIssue) core.Rect {
+	rows := min(len(issues), 3) + 1
+	if r.H-rows < 3 {
+		rows = 1
+	}
+	st := a.styles.Surface.Foreground(a.palette.Warning)
+	a.fill(core.Rect{X: r.X, Y: r.Y, W: r.W, H: rows}, a.styles.Surface)
+	head := fmt.Sprintf("⚠ %d changed file(s) not reviewable · g retries", len(issues))
+	a.put(r.X+1, r.Y, max(0, r.W-2), fitLabel(head, max(0, r.W-2)), st.Bold(true))
+	for i := 1; i < rows; i++ {
+		is := issues[i-1]
+		line := "  " + fallback(is.Path, "(repository)") + ": " + is.Reason
+		if i == rows-1 && len(issues) > rows-1 {
+			line = fmt.Sprintf("  … and %d more", len(issues)-(rows-2))
+		}
+		a.put(r.X+1, r.Y+i, max(0, r.W-2), fitLabel(line, max(0, r.W-2)), st)
+	}
+	return core.Rect{X: r.X, Y: r.Y + rows, W: r.W, H: r.H - rows}
 }

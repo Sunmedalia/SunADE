@@ -57,6 +57,9 @@ func (a *App) drawDiffPane(ws *core.Workspace, p *core.Pane, r core.Rect, focuse
 		a.put(inner.X+2, inner.Y+2, max(0, inner.W-4), "Accept / Reject are disabled until it finishes.", a.styles.Muted)
 		return
 	}
+	if issues := ws.Review.Issues(); len(issues) > 0 {
+		inner = a.drawReviewIssues(inner, issues)
+	}
 	if len(files) == 0 {
 		a.put(inner.X+2, inner.Y+1, max(0, inner.W-4), "No pending changes to review.", a.styles.Muted)
 		a.put(inner.X+2, inner.Y+2, max(0, inner.W-4), "Press g to refresh from git, or ask the Agent to edit code.", a.styles.Muted)
@@ -331,8 +334,11 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 		return
 	}
 	if name == "g" && e.Str() == "g" {
-		_ = ws.Review.RefreshFromGit(context.Background())
-		a.Toast("Refreshed diff from git")
+		if err := ws.Review.RefreshFromGit(context.Background()); err != nil {
+			a.Toast("Refresh failed: " + err.Error())
+		} else {
+			a.Toast("Refreshed diff from git")
+		}
 		return
 	}
 	if name == "escape" {
