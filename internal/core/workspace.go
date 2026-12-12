@@ -421,6 +421,51 @@ func (m *WorkspaceManager) SetWorkspaceBranch(wsID int, branch string) {
 	m.emitChange()
 }
 
+// BeginBranchSwitch freezes the Diff review of every task whose checkout is
+// root, so no Accept/Reject can write an old baseline while HEAD moves. Call
+// it on the UI loop; the returned function runs `git switch` (blocking), then
+// updates the branch of all those tasks and rebuilds their review baselines
+// from the new HEAD. On failure the reviews are unfrozen unchanged.
+func (m *WorkspaceManager) BeginBranchSwitch(root string) func(ctx context.Context, name string) error {
+	root = filepath.Clean(root)
+	m.mu.RLock()
+	var targets []*Workspace
+	for _, ws := range m.workspaces {
+		if filepath.Clean(ws.Root) == root {
+			targets = append(targets, ws)
+		}
+	}
+	m.mu.RUnlock()
+	for _, ws := range targets {
+		ws.Review.BeginRebase()
+	}
+	return func(ctx context.Context, name string) error {
+		if err := m.backend.GitSwitchBranch(ctx, root, name); err != nil {
+			for _, ws := range targets {
+				ws.Review.CancelRebase()
+			}
+			return err
+		}
+		branch := name
+		if st, err := m.backend.GitReadStatus(ctx, root); err == nil && st.Branch != "" {
+			branch = st.Branch
+		}
+		m.mu.Lock()
+		for _, ws := range targets {
+			ws.Branch = branch
+		}
+		m.mu.Unlock()
+		var firstErr error
+		for _, ws := range targets {
+			if err := ws.Review.ResetToGit(ctx); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		m.emitChange()
+		return firstErr
+	}
+}
+
 // WorkspaceBranch returns the branch recorded for a workspace under the manager lock.
 func (m *WorkspaceManager) WorkspaceBranch(ws *Workspace) string {
 	if ws == nil {

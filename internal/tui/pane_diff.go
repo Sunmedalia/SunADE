@@ -52,6 +52,11 @@ func (a *App) drawDiffPane(ws *core.Workspace, p *core.Pane, r core.Rect, focuse
 		a.drawPRView(ws, inner, v, focused)
 		return
 	}
+	if ws.Review.Reloading() {
+		a.put(inner.X+2, inner.Y+1, max(0, inner.W-4), "Branch switch in progress: reloading the review baseline…", a.styles.Muted)
+		a.put(inner.X+2, inner.Y+2, max(0, inner.W-4), "Accept / Reject are disabled until it finishes.", a.styles.Muted)
+		return
+	}
 	if len(files) == 0 {
 		a.put(inner.X+2, inner.Y+1, max(0, inner.W-4), "No pending changes to review.", a.styles.Muted)
 		a.put(inner.X+2, inner.Y+2, max(0, inner.W-4), "Press g to refresh from git, or ask the Agent to edit code.", a.styles.Muted)
@@ -414,6 +419,13 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 			}
 		}
 	default:
+		switch e.Str() {
+		case "a", "A", "r", "R":
+			if ws.Review.Reloading() {
+				a.Toast("Review baseline is reloading after a branch switch")
+				return
+			}
+		}
 		switch e.Str() {
 		case "a":
 			if ws.Review.AcceptHunk(v.fileIdx, v.hunkIdx) {

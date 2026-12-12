@@ -92,14 +92,14 @@ func TestDiffPaneShowsPullRequestDetails(t *testing.T) {
 	ws := app.mgr.ActiveWorkspace()
 	app.mgr.SetWorkspaceBranch(ws.ID, "feat/x")
 	st := app.prStateFor(ws.Root)
-	st.fetched, st.branch = true, "feat/x"
-	st.detail = &gitservice.PullRequest{
+	st.details[prKey(0, "feat/x")] = &prDetail{pr: &gitservice.PullRequest{
 		Number: 42, Title: "Add PR view", State: "OPEN", Author: "alice", HeadRef: "feat/x", BaseRef: "main",
 		ReviewDecision: "APPROVED", Mergeable: "MERGEABLE", Additions: 5, Deletions: 1, ChangedFiles: 2,
 		Body: "Shows PR details.", URL: "https://github.com/o/r/pull/42",
 		Checks:  []gitservice.PRCheck{{Name: "unit-tests", Conclusion: "SUCCESS"}, {Name: "lint", Conclusion: "FAILURE"}},
 		Reviews: []gitservice.PRReview{{Author: "bob", State: "APPROVED"}},
-	}
+	}}
+	st.listFetched = true
 	st.list = []gitservice.PRSummary{{Number: 42, Title: "Add PR view", HeadRef: "feat/x", Author: "alice"}, {Number: 41, Title: "Other", HeadRef: "y", Author: "carol"}}
 
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "d", tcell.ModAlt))
@@ -115,11 +115,50 @@ func TestDiffPaneShowsPullRequestDetails(t *testing.T) {
 			t.Fatalf("missing %q in PR view:\n%s", want, txt)
 		}
 	}
-	if st.loading {
+	if d := st.details[prKey(0, "feat/x")]; d.loading || st.listLoading {
 		t.Fatal("cached PR state should not trigger a gh fetch")
 	}
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "p", tcell.ModNone))
 	if app.diffView(p.ID).showPR {
 		t.Fatal("p should return to the change list")
+	}
+}
+
+// Panes on the same repository keep their own PR selection.
+func TestPRDetailFollowsEachPaneSelection(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+	app.mgr.SetWorkspaceBranch(ws.ID, "feat/x")
+	st := app.prStateFor(ws.Root)
+	st.listFetched = true
+	st.details[prKey(41, "")] = &prDetail{pr: &gitservice.PullRequest{Number: 41}}
+	st.details[prKey(0, "feat/x")] = &prDetail{pr: &gitservice.PullRequest{Number: 42}}
+
+	other := &diffPaneView{prNumber: 41}
+	branchMode := &diffPaneView{}
+	if _, d := app.prSelection(ws, other); d.pr.Number != 41 {
+		t.Fatalf("pane showing #41 got #%d", d.pr.Number)
+	}
+	if _, d := app.prSelection(ws, branchMode); d.pr.Number != 42 {
+		t.Fatalf("branch-mode pane got #%d", d.pr.Number)
+	}
+
+	// After a branch switch the branch-mode pane misses the cache and refetches.
+	app.mgr.SetWorkspaceBranch(ws.ID, "main")
+	if _, d := app.prSelection(ws, branchMode); d != nil {
+		t.Fatal("a new branch must not reuse the old branch's PR")
+	}
+	app.ensurePR(ws, branchMode)
+	d := st.details[prKey(0, "main")]
+	if d == nil || !d.loading {
+		t.Fatal("expected a fetch for the new branch")
+	}
+
+	// Invalidation drops in-flight entries; a stale result cannot land.
+	staleSeq := d.seq
+	app.invalidatePRDetails(ws.Root)
+	app.ensurePR(ws, branchMode)
+	if nd := st.details[prKey(0, "main")]; nd == nil || nd.seq <= staleSeq {
+		t.Fatal("refetch must use a newer request id")
 	}
 }

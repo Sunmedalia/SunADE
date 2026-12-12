@@ -2,8 +2,8 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,23 +110,18 @@ func (a *App) confirmSwitchBranch(wsID int, root string, b gitservice.Branch) {
 	}
 	name := b.Name
 	a.openConfirmModal("Switch Branch", "git switch "+name+" in "+root, "Switch to "+name, func() {
-		backend := a.mgr.Backend()
+		// Freeze every task's review on this checkout before HEAD moves.
+		finish := a.mgr.BeginBranchSwitch(root)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			err := backend.GitSwitchBranch(ctx, root, name)
+			err := finish(ctx, name)
 			a.Post(func() {
+				a.invalidatePRDetails(root)
 				if err != nil {
 					a.Toast("Switch failed: " + err.Error())
 					return
 				}
-				a.mgr.SetWorkspaceBranch(wsID, name)
-				for _, ws := range a.mgr.Workspaces() {
-					if ws.ID == wsID && ws.Review != nil {
-						_ = ws.Review.RefreshFromGit(context.Background())
-					}
-				}
-				delete(a.prStates, root)
 				a.Toast("Switched to " + name)
 			})
 		}()
@@ -137,17 +132,36 @@ func (a *App) confirmSwitchBranch(wsID int, root string, b gitservice.Branch) {
 // Pull request view inside the Diff pane
 // ---------------------------------------------------------------------------
 
-// prState caches gh results per repository root; it is touched only on the UI loop.
+const prPageSize = 30
+
+// prDetail is one cached `gh pr view` result.
+type prDetail struct {
+	seq     uint64
+	loading bool
+	pr      *gitservice.PullRequest // nil with err == nil: the branch has no PR
+	err     error
+}
+
+// prState caches gh results per repository root; it is touched only on the UI
+// loop. Details are keyed by what a pane asks for (see prKey) so panes that
+// show different PRs of the same repository never read each other's result.
 type prState struct {
-	loading   bool
-	seq       int
-	fetched   bool
-	branch    string // branch the current-branch detail was fetched for
-	detailNum int    // 0 = PR of the current branch
-	detail    *gitservice.PullRequest
-	err       error
-	list      []gitservice.PRSummary
-	listErr   error
+	details map[string]*prDetail
+
+	listSeq     uint64
+	listLoading bool
+	listFetched bool
+	listLimit   int
+	list        []gitservice.PRSummary
+	listErr     error
+}
+
+// prKey identifies a pane's selection: an explicit PR number, or the PR of a branch.
+func prKey(number int, branch string) string {
+	if number > 0 {
+		return fmt.Sprintf("#%d", number)
+	}
+	return "branch:" + branch
 }
 
 func (a *App) prStateFor(root string) *prState {
@@ -156,55 +170,104 @@ func (a *App) prStateFor(root string) *prState {
 	}
 	st := a.prStates[root]
 	if st == nil {
-		st = &prState{}
+		st = &prState{details: map[string]*prDetail{}, listLimit: prPageSize}
 		a.prStates[root] = st
 	}
 	return st
 }
 
-// fetchPR loads the selected PR (number 0 = current branch) and the open PR list in the background.
-func (a *App) fetchPR(ws *core.Workspace, number int) {
-	if ws == nil {
-		return
+// nextPRSeq is monotonic for the App's lifetime, so a result from a request
+// made before an invalidation can never match a newer request.
+func (a *App) nextPRSeq() uint64 {
+	a.prSeq++
+	return a.prSeq
+}
+
+// invalidatePRDetails drops cached PR details for root (e.g. after a branch
+// switch). Open PR views refetch on their next draw; in-flight results are
+// discarded because their entries are gone.
+func (a *App) invalidatePRDetails(root string) {
+	if st := a.prStates[root]; st != nil {
+		st.details = map[string]*prDetail{}
 	}
-	root := ws.Root
-	branch := a.mgr.WorkspaceBranch(ws)
+}
+
+// prSelection returns the cache key and the detail entry a pane currently shows.
+func (a *App) prSelection(ws *core.Workspace, v *diffPaneView) (string, *prDetail) {
+	key := prKey(v.prNumber, a.mgr.WorkspaceBranch(ws))
+	return key, a.prStateFor(ws.Root).details[key]
+}
+
+// ensurePR starts the requests a PR view needs that are neither cached nor in flight.
+func (a *App) ensurePR(ws *core.Workspace, v *diffPaneView) {
+	st := a.prStateFor(ws.Root)
+	if key, d := a.prSelection(ws, v); d == nil {
+		a.fetchPRDetail(ws.Root, key, v.prNumber)
+	}
+	if !st.listFetched && !st.listLoading {
+		a.fetchPRList(ws.Root, st.listLimit)
+	}
+}
+
+func (a *App) fetchPRDetail(root, key string, number int) {
 	st := a.prStateFor(root)
-	st.loading = true
-	st.seq++
-	st.detailNum = number
-	seq := st.seq
+	d := &prDetail{seq: a.nextPRSeq(), loading: true}
+	st.details[key] = d
+	seq := d.seq
 	backend := a.mgr.Backend()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), ghTimeout)
 		defer cancel()
-		detail, err := backend.GitViewPullRequest(ctx, root, number)
-		var list []gitservice.PRSummary
-		var listErr error
-		if !errors.Is(err, gitservice.ErrGHUnavailable) {
-			list, listErr = backend.GitListPullRequests(ctx, root, 30)
-		}
+		pr, err := backend.GitViewPullRequest(ctx, root, number)
 		a.Post(func() {
-			cur := a.prStateFor(root)
-			if cur.seq != seq {
-				return // superseded by a newer request
+			cur := a.prStateFor(root).details[key]
+			if cur == nil || cur.seq != seq {
+				return // invalidated or superseded
 			}
-			cur.loading, cur.fetched = false, true
-			cur.branch = branch
-			cur.detail, cur.err = detail, err
-			cur.list, cur.listErr = list, listErr
+			cur.loading, cur.pr, cur.err = false, pr, err
 		})
 	}()
+}
+
+func (a *App) fetchPRList(root string, limit int) {
+	st := a.prStateFor(root)
+	st.listSeq = a.nextPRSeq()
+	st.listLoading, st.listLimit = true, limit
+	seq := st.listSeq
+	backend := a.mgr.Backend()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), ghTimeout)
+		defer cancel()
+		list, err := backend.GitListPullRequests(ctx, root, limit)
+		a.Post(func() {
+			cur := a.prStateFor(root)
+			if cur.listSeq != seq {
+				return
+			}
+			cur.listLoading, cur.listFetched = false, true
+			cur.list, cur.listErr = list, err
+		})
+	}()
+}
+
+// refreshPR refetches the pane's PR and the open PR list.
+func (a *App) refreshPR(ws *core.Workspace, v *diffPaneView) {
+	key, _ := a.prSelection(ws, v)
+	a.fetchPRDetail(ws.Root, key, v.prNumber)
+	a.fetchPRList(ws.Root, a.prStateFor(ws.Root).listLimit)
+}
+
+// selectPR points the pane at a PR number (0 = current branch) and loads it if needed.
+func (a *App) selectPR(ws *core.Workspace, v *diffPaneView, number int) {
+	v.prNumber, v.prScroll = number, 0
+	a.ensurePR(ws, v)
 }
 
 func (a *App) togglePRView(ws *core.Workspace, v *diffPaneView) {
 	v.showPR = !v.showPR
 	v.prScroll = 0
 	if v.showPR {
-		st := a.prStateFor(ws.Root)
-		if !st.fetched && !st.loading {
-			a.fetchPR(ws, v.prNumber)
-		}
+		a.ensurePR(ws, v)
 	}
 }
 
@@ -247,8 +310,8 @@ func (a *App) drawDiffTabs(ws *core.Workspace, r core.Rect, v *diffPaneView, cha
 		}
 	})
 	prLbl := " Pull Request "
-	if st := a.prStates[ws.Root]; st != nil && st.detail != nil {
-		prLbl = fmt.Sprintf(" PR #%d ", st.detail.Number)
+	if _, d := a.prSelection(ws, v); d != nil && d.pr != nil {
+		prLbl = fmt.Sprintf(" PR #%d ", d.pr.Number)
 	}
 	tab(prLbl, v.showPR, func() {
 		if !v.showPR {
@@ -271,9 +334,9 @@ func (a *App) drawPRView(ws *core.Workspace, r core.Rect, v *diffPaneView, focus
 	a.fill(r, a.styles.Base)
 	st := a.prStateFor(ws.Root)
 	branch := a.mgr.WorkspaceBranch(ws)
-	if st.fetched && !st.loading && v.prNumber == 0 && st.branch != branch {
-		a.fetchPR(ws, 0) // branch switched since last fetch
-	}
+	// A branch switch or invalidation leaves no entry for this selection: load it.
+	a.ensurePR(ws, v)
+	_, d := a.prSelection(ws, v)
 
 	w := max(4, r.W-3)
 	var rows []prRow
@@ -291,64 +354,79 @@ func (a *App) drawPRView(ws *core.Workspace, r core.Rect, v *diffPaneView, focus
 		header = a.styles.Base.Foreground(a.palette.Accent).Bold(true)
 	}
 
-	if st.loading {
-		add(spinnerGlyph(int(time.Now().UnixMilli()/100), a.ascii)+" Loading pull requests via gh…", muted, nil)
-	}
 	if v.prNumber != 0 {
 		add("← Back to current branch PR  (c)", a.styles.Base.Foreground(a.palette.Accent), func() {
-			v.prNumber, v.prScroll = 0, 0
-			a.fetchPR(ws, 0)
+			a.selectPR(ws, v, 0)
 		})
 	}
 
 	switch {
-	case st.err != nil:
-		addWrapped("⚠ "+st.err.Error(), a.styles.Warning)
+	case d == nil || d.loading:
+		what := "this branch's pull request"
+		if v.prNumber > 0 {
+			what = fmt.Sprintf("pull request #%d", v.prNumber)
+		}
+		add(spinnerGlyph(int(time.Now().UnixMilli()/100), a.ascii)+" Loading "+what+" via gh…", muted, nil)
+	case d.err != nil:
+		addWrapped("⚠ "+d.err.Error(), a.styles.Warning)
 		add("Requires the GitHub CLI: install gh and run `gh auth login`.", muted, nil)
-	case st.fetched && st.detail == nil && st.detailNum == 0:
-		add("No pull request for branch "+fallback(st.branch, "(detached)")+".", muted, nil)
+	case d.pr == nil:
+		add("No pull request for branch "+fallback(branch, "(detached)")+".", muted, nil)
 		add("Push the branch and run `gh pr create` to open one.", muted, nil)
-	case st.detail != nil:
-		a.appendPRDetail(&rows, st.detail, w, header, addWrapped)
+	default:
+		a.appendPRDetail(&rows, d.pr, w, header, addWrapped)
 	}
 
-	// Open PR list
-	if st.fetched {
-		add("", a.styles.Base, nil)
-		switch {
-		case st.listErr != nil:
-			add("OPEN PULL REQUESTS", header, nil)
-			addWrapped("⚠ "+st.listErr.Error(), a.styles.Warning)
-		default:
-			add(fmt.Sprintf("OPEN PULL REQUESTS (%d)", len(st.list)), header, nil)
-			if len(st.list) == 0 {
-				add("  none", muted, nil)
+	// Open PR list (shared by all panes on this repository)
+	add("", a.styles.Base, nil)
+	switch {
+	case st.listErr != nil && !st.listLoading:
+		add("OPEN PULL REQUESTS", header, nil)
+		addWrapped("⚠ "+st.listErr.Error(), a.styles.Warning)
+	case !st.listFetched:
+		add("OPEN PULL REQUESTS", header, nil)
+		add("  loading…", muted, nil)
+	default:
+		title := fmt.Sprintf("OPEN PULL REQUESTS (%d)", len(st.list))
+		if len(st.list) >= st.listLimit {
+			title = fmt.Sprintf("OPEN PULL REQUESTS (newest %d)", len(st.list))
+		}
+		add(title, header, nil)
+		if len(st.list) == 0 {
+			add("  none", muted, nil)
+		}
+		shown := 0
+		if d != nil && d.pr != nil {
+			shown = d.pr.Number
+		}
+		for _, s := range st.list {
+			s := s
+			mark := "  "
+			style := a.styles.Base
+			if s.Number == shown {
+				mark = "▸ "
+				style = a.styles.Selection.Bold(true)
 			}
-			for _, s := range st.list {
-				s := s
-				mark := "  "
-				style := a.styles.Base
-				if st.detail != nil && st.detail.Number == s.Number {
-					mark = "▸ "
-					style = a.styles.Selection.Bold(true)
-				}
-				line := fmt.Sprintf("%s#%-4d %s", mark, s.Number, s.Title)
-				meta := "  " + s.HeadRef + " · @" + s.Author
-				if s.IsDraft {
-					meta += " · draft"
-				}
-				if s.HeadRef == branch {
-					meta += " · this branch"
-				}
-				add(line+meta, style, func() {
-					v.prNumber, v.prScroll = s.Number, 0
-					a.fetchPR(ws, s.Number)
-				})
+			line := fmt.Sprintf("%s#%-4d %s", mark, s.Number, s.Title)
+			meta := "  " + s.HeadRef + " · @" + s.Author
+			if s.IsDraft {
+				meta += " · draft"
 			}
+			if s.HeadRef == branch {
+				meta += " · this branch"
+			}
+			add(line+meta, style, func() { a.selectPR(ws, v, s.Number) })
+		}
+		if st.listLoading {
+			add("  loading…", muted, nil)
+		} else if len(st.list) >= st.listLimit {
+			add(fmt.Sprintf("  … older PRs not shown · m loads %d more · # opens a PR by number", prPageSize), a.styles.Base.Foreground(a.palette.Accent), func() {
+				a.fetchPRList(ws.Root, st.listLimit+prPageSize)
+			})
 		}
 	}
 
-	hint := "g refresh · w browser · n/N next/prev PR · c current · p changes"
+	hint := "g refresh · w browser · n/N next/prev · # open by number · m more · c current · p changes"
 	total := len(rows)
 	bodyH := r.H - 1
 	if v.prScroll > max(0, total-bodyH) {
@@ -357,16 +435,32 @@ func (a *App) drawPRView(ws *core.Workspace, r core.Rect, v *diffPaneView, focus
 	for i := 0; i < min(bodyH, total-v.prScroll); i++ {
 		row := rows[v.prScroll+i]
 		y := r.Y + i
-		lineR := core.Rect{X: r.X, Y: y, W: max(0, r.W-1), H: 1}
 		a.put(r.X+1, y, w, fitLabel(row.text, w), row.style)
 		if row.click != nil {
-			a.registerClick(lineR, row.click)
+			a.registerClick(core.Rect{X: r.X, Y: y, W: max(0, r.W-1), H: 1}, row.click)
 		}
 	}
 	a.drawScrollbar(r.X+r.W-1, r.Y, bodyH, total, v.prScroll, bodyH)
 	hintR := core.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}
 	a.fill(hintR, a.styles.Raised)
 	a.put(r.X+1, hintR.Y, max(0, r.W-2), fitLabel(hint, max(0, r.W-2)), a.styles.Raised.Foreground(a.palette.Muted))
+}
+
+// openPRByNumberModal asks for a PR number, reaching PRs beyond the loaded list.
+func (a *App) openPRByNumberModal(ws *core.Workspace, v *diffPaneView) {
+	a.openModal(&Modal{
+		Title:       "Open Pull Request",
+		Placeholder: "PR number (e.g. 123)…",
+		Hint:        "Enter shows the PR in the Diff pane · Esc cancels",
+		OnSubmit: func(input string) {
+			n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(input), "#"))
+			if err != nil || n <= 0 {
+				a.Toast("Enter a pull request number")
+				return
+			}
+			a.selectPR(ws, v, n)
+		},
+	})
 }
 
 func (a *App) appendPRDetail(rows *[]prRow, pr *gitservice.PullRequest, w int, header tcell.Style, addWrapped func(string, tcell.Style)) {
@@ -500,11 +594,15 @@ func humanEnum(s, def string) string {
 // handlePRKey handles keys while the Diff pane shows the pull request view.
 func (a *App) handlePRKey(ws *core.Workspace, v *diffPaneView, e *tcell.EventKey, name string) {
 	st := a.prStateFor(ws.Root)
+	if e.Str() == "#" {
+		a.openPRByNumberModal(ws, v)
+		return
+	}
 	switch name {
 	case "escape", "p":
 		a.togglePRView(ws, v)
 	case "g":
-		a.fetchPR(ws, v.prNumber)
+		a.refreshPR(ws, v)
 		a.Toast("Refreshing pull request…")
 	case "j", "down":
 		v.prScroll++
@@ -516,13 +614,20 @@ func (a *App) handlePRKey(ws *core.Workspace, v *diffPaneView, e *tcell.EventKey
 		v.prScroll = max(0, v.prScroll-12)
 	case "c":
 		if v.prNumber != 0 {
-			v.prNumber, v.prScroll = 0, 0
-			a.fetchPR(ws, 0)
+			a.selectPR(ws, v, 0)
+		}
+	case "m":
+		if !st.listLoading && len(st.list) >= st.listLimit {
+			a.fetchPRList(ws.Root, st.listLimit+prPageSize)
 		}
 	case "w":
+		// Open exactly what this pane shows; never another pane's cached PR.
 		number := v.prNumber
-		if st.detail != nil {
-			number = st.detail.Number
+		if _, d := a.prSelection(ws, v); d != nil && d.pr != nil {
+			number = d.pr.Number
+		} else if number == 0 {
+			a.Toast("No pull request loaded for this branch")
+			return
 		}
 		root := ws.Root
 		backend := a.mgr.Backend()
@@ -545,9 +650,9 @@ func (a *App) handlePRKey(ws *core.Workspace, v *diffPaneView, e *tcell.EventKey
 			step = -1
 		}
 		idx := -1
-		if st.detail != nil {
+		if _, d := a.prSelection(ws, v); d != nil && d.pr != nil {
 			for i, s := range st.list {
-				if s.Number == st.detail.Number {
+				if s.Number == d.pr.Number {
 					idx = i
 				}
 			}
@@ -556,7 +661,6 @@ func (a *App) handlePRKey(ws *core.Workspace, v *diffPaneView, e *tcell.EventKey
 		if idx < 0 && step < 0 {
 			next = len(st.list) - 1
 		}
-		v.prNumber, v.prScroll = st.list[next].Number, 0
-		a.fetchPR(ws, v.prNumber)
+		a.selectPR(ws, v, st.list[next].Number)
 	}
 }

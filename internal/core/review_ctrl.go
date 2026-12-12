@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"dodo/internal/agent"
+	gitservice "dodo/internal/git"
 	"dodo/internal/review"
 	"dodo/internal/workspace"
 )
@@ -23,7 +25,14 @@ type ReviewController struct {
 	session    *review.Session
 	selfWrites *review.SelfWriteTracker
 	onChange   func()
+	// rebasing is set while the checkout moves to another commit. Accept,
+	// Reject and incremental refreshes are refused until ResetToGit rebuilds
+	// the baselines from the new HEAD.
+	rebasing bool
 }
+
+// ErrReviewReloading is returned while the review baseline is being rebuilt.
+var ErrReviewReloading = errors.New("review baseline is reloading after a branch switch")
 
 func NewReviewController(root string, backend workspace.Backend, onChange func()) *ReviewController {
 	return &ReviewController{
@@ -61,6 +70,9 @@ func (r *ReviewController) RefreshFromGit(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.rebasing {
+		return ErrReviewReloading
+	}
 	seen := make(map[string]bool, len(status.Files))
 	for _, gf := range status.Files {
 		absPath := filepath.Join(r.root, filepath.FromSlash(gf.Path))
@@ -83,6 +95,77 @@ func (r *ReviewController) RefreshFromGit(ctx context.Context) error {
 	}
 	r.session.PruneClean()
 	return nil
+}
+
+// BeginRebase freezes the review session before the checkout changes HEAD.
+// It waits for an in-flight refresh, which holds the lock, to finish first.
+func (r *ReviewController) BeginRebase() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.rebasing = true
+	r.mu.Unlock()
+	if r.onChange != nil {
+		r.onChange()
+	}
+}
+
+// CancelRebase unfreezes the session when the checkout did not change.
+func (r *ReviewController) CancelRebase() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.rebasing = false
+	r.mu.Unlock()
+	if r.onChange != nil {
+		r.onChange()
+	}
+}
+
+// Reloading reports whether the baseline is being rebuilt after a checkout change.
+func (r *ReviewController) Reloading() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.rebasing
+}
+
+// ResetToGit discards every tracked baseline and reloads the uncommitted
+// working-tree changes against the current HEAD. Use it after HEAD moves to
+// another commit: old baselines would otherwise be written back by Reject.
+func (r *ReviewController) ResetToGit(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	fresh := review.NewSession("ws", review.SourceNativeAgent, "dodo")
+	var err error
+	if r.backend != nil {
+		var status gitservice.Status
+		status, err = r.backend.GitReadStatus(ctx, r.root)
+		if err == nil {
+			for _, gf := range status.Files {
+				absPath := filepath.Join(r.root, filepath.FromSlash(gf.Path))
+				baseText, baseExists, _ := r.backend.GitReadBaseContent(ctx, r.root, gf.Path)
+				currText, currExists := r.readTextFile(absPath)
+				fresh.UpsertFile(absPath, gf.Path, baseText, baseExists, currText, currExists, review.SourceWorkspaceGit, "git")
+			}
+			fresh.PruneClean()
+		}
+	}
+	// On a status error the old baselines are still wrong for the new HEAD,
+	// so the session is cleared rather than kept.
+	r.mu.Lock()
+	r.session = fresh
+	r.rebasing = false
+	r.mu.Unlock()
+	if r.onChange != nil {
+		r.onChange()
+	}
+	return err
 }
 
 func (r *ReviewController) readTextFile(absPath string) (string, bool) {
@@ -132,7 +215,7 @@ func (r *ReviewController) AcceptHunk(fileIdx, hunkIdx int) bool {
 		return false
 	}
 	r.mu.Lock()
-	if fileIdx < 0 || fileIdx >= len(r.session.Files) {
+	if r.rebasing || fileIdx < 0 || fileIdx >= len(r.session.Files) {
 		r.mu.Unlock()
 		return false
 	}
@@ -154,7 +237,7 @@ func (r *ReviewController) AcceptFile(fileIdx int) bool {
 		return false
 	}
 	r.mu.Lock()
-	if fileIdx < 0 || fileIdx >= len(r.session.Files) {
+	if r.rebasing || fileIdx < 0 || fileIdx >= len(r.session.Files) {
 		r.mu.Unlock()
 		return false
 	}
@@ -176,6 +259,10 @@ func (r *ReviewController) RejectHunk(fileIdx, hunkIdx int) error {
 		return nil
 	}
 	r.mu.Lock()
+	if r.rebasing {
+		r.mu.Unlock()
+		return ErrReviewReloading
+	}
 	if fileIdx < 0 || fileIdx >= len(r.session.Files) {
 		r.mu.Unlock()
 		return nil
@@ -211,6 +298,10 @@ func (r *ReviewController) RejectFile(fileIdx int) error {
 		return nil
 	}
 	r.mu.Lock()
+	if r.rebasing {
+		r.mu.Unlock()
+		return ErrReviewReloading
+	}
 	if fileIdx < 0 || fileIdx >= len(r.session.Files) {
 		r.mu.Unlock()
 		return nil
