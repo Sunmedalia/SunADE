@@ -64,9 +64,11 @@ func (BashTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 		}
 	}
 	// Bypass mode skips interactive confirmation prompts (workspace read-only and
-	// PathGuard boundaries above still apply). In auto mode, low-risk read-only
-	// commands run directly without nagging prompts, while medium/high-risk commands
-	// follow RequireCommandPermission (high-risk always prompts unless bypassed).
+	// PathGuard boundaries above still apply). In auto mode, low- and medium-risk
+	// commands (reads, builds, tests, ordinary workspace edits) run directly; only
+	// high-risk commands (destructive, privilege escalation, history rewrite,
+	// publishing, remote-script execution) prompt. Setting
+	// nativeAgent.requireCommandPermission=true also gates medium-risk commands.
 	needsPrompt := !ec.BypassPermissions && (risk == RiskHigh || (ec.RequireCommandPermission && risk != RiskLow))
 	if needsPrompt {
 		rawIn, _ := json.Marshal(map[string]any{

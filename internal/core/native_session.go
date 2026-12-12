@@ -76,7 +76,7 @@ func (a *AgentController) initNativeRunner() (agentRunner, error) {
 	}
 	sess, err := harness.NewSession(harness.Options{
 		Interactive:         true,
-		AgentName:           "dodo-native",
+		AgentName:           config.NativeAgentID,
 		WorkspaceKey:        root,
 		ConfigDir:           configDir,
 		Config:              na,

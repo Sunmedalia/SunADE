@@ -230,6 +230,8 @@ func (a *App) openCommandPalette() {
 		{Label: "Toggle Files (Read-Only)", Detail: "Open / focus / hide read-only file browser & viewer", Badge: "Alt+F", Action: func() {
 			a.togglePane(core.PaneFiles)
 		}},
+		{Label: "Git: Local Branches…", Detail: "List local branches and switch this workspace's checkout", Action: a.openBranchModal},
+		{Label: "Git: Pull Request", Detail: "Show the current branch's PR, checks, reviews and open PRs (gh)", Action: a.openPRView},
 		{Label: "Hide Pane", Detail: "Hide the focused pane but keep it running", Action: a.hideActivePane},
 		{Label: "Restore Hidden Pane…", Detail: "Bring back a hidden pane of this tab", Action: a.openHiddenPanesModal},
 		{Label: "Close Pane", Detail: "Destroy the focused pane (stops its shell / agent)", Badge: "Alt+W", Action: a.closeActivePane},
@@ -259,10 +261,10 @@ func (a *App) openCommandPalette() {
 			a.mgr.AddTerminalTab()
 			a.SyncFocusWithActivePane()
 		}},
-		{Label: "Switch Agent", Detail: "Choose Native Agent or external ACP Agent (Claude/Codex/Gemini)", Action: func() {
+		{Label: "Switch Agent", Detail: "Choose built-in dodo or an external ACP Agent (Claude/Codex/Gemini)", Action: func() {
 			a.openAgentPickerModal()
 		}},
-		{Label: "Configure Model / Provider", Detail: "Select Native Agent LLM provider & model", Action: func() {
+		{Label: "Configure Model / Provider", Detail: "Select dodo LLM provider & model", Action: func() {
 			a.openModelPickerModal()
 		}},
 		{Label: "Set Provider API Key", Detail: "Save API key to 0600 .agent-secrets.json", Action: func() {
@@ -292,7 +294,7 @@ func (a *App) openCommandPalette() {
 				}
 				a.Toast("Conversation cleared")
 			}},
-			ModalItem{Label: "Agent: Rewind Last Checkpoint", Detail: "Undo last Native Agent file edits", Action: func() {
+			ModalItem{Label: "Agent: Rewind Last Checkpoint", Detail: "Undo last dodo file edits", Action: func() {
 				go func() {
 					msg, err := ws.PrimaryAgent().Rewind(context.Background())
 					a.Post(func() {
@@ -567,11 +569,11 @@ func (a *App) openAgentPickerModal() {
 	}
 	items := []ModalItem{
 		{
-			Label:  "dodo-native",
+			Label:  config.NativeAgentID,
 			Detail: "Built-in Go Agent (Anthropic / OpenAI / Gemini / DeepSeek / Ollama)",
-			Badge:  "Native",
+			Badge:  "Built-in",
 			Action: func() {
-				if err := ag.SwitchAgent("dodo-native"); err != nil {
+				if err := ag.SwitchAgent(config.NativeAgentID); err != nil {
 					a.Toast(err.Error())
 				}
 			},

@@ -14,11 +14,37 @@ import (
 )
 
 // NativeAgentID is the reserved agent identifier for Dodo's built-in Go agent harness.
-const NativeAgentID = "dodo-native"
+const NativeAgentID = "dodo"
 
-// IsNativeAgentID reports whether id refers to Dodo's built-in Go agent harness.
+// IsNativeAgentID reports whether id names Dodo's built-in Go agent harness:
+// the current ID "dodo" (case-insensitive) or a legacy alias with its historic
+// matching rules ("dodo-native" case-insensitive, "native" exact). Callers that
+// have the configured ACP agents should use SelectsNativeAgent so an existing
+// ACP agent keyed with a legacy alias keeps winning.
 func IsNativeAgentID(id string) bool {
-	return strings.EqualFold(strings.TrimSpace(id), NativeAgentID)
+	id = strings.TrimSpace(id)
+	return IsReservedAgentKey(id) || strings.EqualFold(id, "dodo-native") || id == "native"
+}
+
+// IsReservedAgentKey reports whether key collides with the built-in agent's
+// current ID and therefore cannot name an ACP agent.
+func IsReservedAgentKey(key string) bool {
+	return strings.EqualFold(strings.TrimSpace(key), NativeAgentID)
+}
+
+// SelectsNativeAgent resolves an agent selection (defaultAgent, /agent, picker)
+// against the configured ACP agents. "dodo" always selects the built-in agent;
+// a legacy alias such as "dodo-native" or "native" selects the built-in agent
+// only when no ACP agent is configured under exactly that key.
+func SelectsNativeAgent(agents map[string]AgentConfig, id string) bool {
+	id = strings.TrimSpace(id)
+	if IsReservedAgentKey(id) {
+		return true
+	}
+	if _, ok := agents[id]; ok {
+		return false
+	}
+	return IsNativeAgentID(id)
 }
 
 // ModelConfig optionally describes context limits and pricing overrides for a model.
@@ -303,8 +329,13 @@ func (n NativeAgentConfig) EffectiveEnableRepoMap() bool {
 	return n.EnableRepoMap == nil || *n.EnableRepoMap
 }
 
+// EffectiveRequireCommandPermission reports whether medium-risk shell commands
+// (builds, tests, ordinary workspace mutations) must be approved in auto mode.
+// It defaults to false: auto mode runs low/medium-risk commands directly and only
+// high-risk commands (see acp.ClassifyCommandRisk) require approval. Set
+// "requireCommandPermission": true to opt back into the stricter policy.
 func (n NativeAgentConfig) EffectiveRequireCommandPermission() bool {
-	return n.RequireCommandPermission == nil || *n.RequireCommandPermission
+	return n.RequireCommandPermission != nil && *n.RequireCommandPermission
 }
 
 func (n NativeAgentConfig) EffectiveSensitiveFilePolicy() string {

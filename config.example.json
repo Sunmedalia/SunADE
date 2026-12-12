@@ -7,7 +7,7 @@
   },
   "extraPaths": [],
   "tools": {},
-  "defaultAgent": "dodo-native",
+  "defaultAgent": "dodo",
   "agents": {
     "claude": {
       "name": "Claude Code (ACP)",

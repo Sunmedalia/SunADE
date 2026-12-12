@@ -51,7 +51,7 @@ func run() (int, error) {
 	}
 
 	cfgFlag := flag.String("config", config.Path(), "configuration file")
-	doctor := flag.Bool("doctor", false, "check toolchain, Native Agent, and ACP Agents")
+	doctor := flag.Bool("doctor", false, "check toolchain, built-in dodo agent, and ACP Agents")
 	noDaemon := flag.Bool("no-daemon", false, "run directly in foreground without background daemon")
 	listDaemons := flag.Bool("list-daemons", false, "list running background project daemons")
 	killDaemon := flag.Bool("kill-daemon", false, "stop the background daemon matching the current or given directory")
@@ -59,18 +59,18 @@ func run() (int, error) {
 	force := flag.Bool("force", false, "force stop background daemon(s)")
 	showVersion := flag.Bool("version", false, "print version")
 
-	// Built-in Native Agent headless CLI & standard ACP v1 stdio server flags.
-	agentRun := flag.String("agent-run", "", "run Dodo's built-in Native Agent headlessly on a single prompt ("+agentRunExitCodeHelp+")")
-	agentMode := flag.String("agent-mode", "", "override Native Agent mode for --agent-run (auto|plan|ask|review)")
-	agentProvider := flag.String("agent-provider", "", "override Native Agent LLM provider ID for --agent-run")
-	agentModel := flag.String("agent-model", "", "override Native Agent model ID for --agent-run")
+	// Built-in dodo agent headless CLI & standard ACP v1 stdio server flags.
+	agentRun := flag.String("agent-run", "", "run the built-in dodo agent headlessly on a single prompt ("+agentRunExitCodeHelp+")")
+	agentMode := flag.String("agent-mode", "", "override dodo mode for --agent-run (auto|plan|ask|review)")
+	agentProvider := flag.String("agent-provider", "", "override dodo LLM provider ID for --agent-run")
+	agentModel := flag.String("agent-model", "", "override dodo model ID for --agent-run")
 	agentAutoApprove := flag.Bool("agent-auto-approve", false, "auto-approve tool permissions in --agent-run or --acp-serve mode")
 	agentTrustWorkspaceMCP := flag.Bool("agent-trust-workspace-mcp", false, "trust and launch workspace .dodo/mcp.json / .mcp.json servers during --agent-run")
 	agentJSON := flag.Bool("agent-json", false, "emit NDJSON harness events to stdout during --agent-run")
 	agentMaxSteps := flag.Int("agent-max-steps", -1, "optional per-turn model/tool step cap for --agent-run (-1 = use config, 0 = unlimited)")
 	agentMaxCost := flag.Float64("agent-max-cost", -1, "optional estimated USD budget for --agent-run (-1 = use config, 0 = unlimited)")
 	agentTimeout := flag.Duration("agent-timeout", 0, "optional wall-clock timeout for --agent-run, e.g. 30m (0 = none)")
-	acpServe := flag.Bool("acp-serve", false, "expose Dodo's built-in Native Agent as a standard ACP v1 stdio server")
+	acpServe := flag.Bool("acp-serve", false, "expose the built-in dodo agent as a standard ACP v1 stdio server")
 
 	// Internal daemon launcher flags.
 	daemonServe := flag.Bool("daemon-serve", false, "")

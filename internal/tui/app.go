@@ -89,6 +89,8 @@ type App struct {
 	agentViews map[int]*agentPaneView
 	diffViews  map[int]*diffPaneView
 	filesViews map[int]*filesPaneView
+	prStates   map[string]*prState // gh pull request cache keyed by workspace root
+	prSeq      uint64              // monotonic gh request id; rejects stale results
 
 	// Modal overlay (Tier 1 input)
 	modal *Modal

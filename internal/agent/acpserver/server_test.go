@@ -115,8 +115,8 @@ func TestACPServerRoundTripWithDodoACPClient(t *testing.T) {
 
 	handler := &captureHostHandler{}
 	client, err := acp.StartStreamWithStderr(ctx, acp.StartOptions{
-		AgentID: "dodo-native",
-		Name:    "Dodo Native",
+		AgentID: "dodo",
+		Name:    "dodo",
 		Root:    root,
 	}, clientEnd, acp.NewTailBuffer(1024), nil, nil, handler)
 	if err != nil {
@@ -124,7 +124,7 @@ func TestACPServerRoundTripWithDodoACPClient(t *testing.T) {
 	}
 	defer client.Close()
 
-	if client.InitResult().AgentInfo == nil || client.InitResult().AgentInfo.Name != "dodo-native" {
+	if client.InitResult().AgentInfo == nil || client.InitResult().AgentInfo.Name != "dodo" {
 		t.Fatalf("unexpected agent info: %+v", client.InitResult())
 	}
 	newRes, err := client.NewSession(ctx, root, nil)
