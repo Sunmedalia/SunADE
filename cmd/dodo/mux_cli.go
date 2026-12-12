@@ -224,6 +224,8 @@ func runMuxCLIWithEnv(args []string, env muxCLIEnv) (int, error) {
 		return 0, nil
 	case "start", "new-session", "new":
 		return muxCmdStart(globals, subArgs, env)
+	case "stop", "kill-daemon":
+		return muxCmdStop(globals, subArgs, env)
 	case "attach", "a":
 		return muxCmdAttach(globals, subArgs, env)
 	case "ls", "list":
@@ -240,6 +242,12 @@ func runMuxCLIWithEnv(args []string, env muxCLIEnv) (int, error) {
 		return muxCmdWait(globals, subArgs, env)
 	case "exec", "run":
 		return muxCmdExec(globals, subArgs, env)
+	case "events":
+		return muxCmdEvents(globals, subArgs, env)
+	case "follow", "watch", "tail":
+		return muxCmdFollow(globals, subArgs, env)
+	case "shell-init":
+		return muxCmdShellInit(globals, subArgs, env)
 	case "split", "split-window", "sp":
 		return muxCmdSplit(globals, subArgs, env)
 	case "new-workspace", "new-window", "neww":
@@ -252,10 +260,48 @@ func runMuxCLIWithEnv(args []string, env muxCLIEnv) (int, error) {
 		return muxCmdResize(globals, subArgs, env)
 	case "layout", "select-layout":
 		return muxCmdLayout(globals, subArgs, env)
+	case "hide":
+		return muxCmdHide(globals, subArgs, env)
+	case "show", "restore":
+		return muxCmdShow(globals, subArgs, env)
+	case "toggle":
+		return muxCmdToggle(globals, subArgs, env)
+	case "new-tab":
+		return muxCmdNewTab(globals, subArgs, env)
+	case "list-tabs", "lst", "tabs":
+		return muxCmdListTabs(globals, subArgs, env)
+	case "switch-tab", "select-tab":
+		return muxCmdSwitchTab(globals, subArgs, env)
+	case "rename-tab":
+		return muxCmdRenameTab(globals, subArgs, env)
+	case "kill-tab":
+		return muxCmdKillTab(globals, subArgs, env)
+	case "rename-workspace", "rename-window":
+		return muxCmdRenameWorkspace(globals, subArgs, env)
+	case "rename-pane":
+		return muxCmdRenamePane(globals, subArgs, env)
+	case "respawn-pane", "respawnp":
+		return muxCmdRespawnPane(globals, subArgs, env)
+	case "swap-pane", "swapp":
+		return muxCmdSwapPane(globals, subArgs, env)
 	case "kill-pane", "killp":
 		return muxCmdKillPane(globals, subArgs, env)
 	case "kill-workspace", "kill-window", "killw":
 		return muxCmdKillWorkspace(globals, subArgs, env)
+	case "permissions", "perms":
+		return muxCmdPermissions(globals, subArgs, env)
+	case "approve", "perm":
+		return muxCmdApprove(globals, subArgs, env)
+	case "agent":
+		return muxCmdAgent(globals, subArgs, env)
+	case "open":
+		return muxCmdOpen(globals, subArgs, env)
+	case "dump-layout":
+		return muxCmdDumpLayout(globals, subArgs, env)
+	case "apply", "apply-layout":
+		return muxCmdApplyLayout(globals, subArgs, env)
+	case "batch":
+		return muxCmdBatch(globals, subArgs, env)
 	default:
 		return 1, fmt.Errorf("unknown mux subcommand %q (run 'dodo mux help')", sub)
 	}
@@ -277,48 +323,80 @@ Global Flags:
 
 Session & Inspection:
   start [dir]         Start (or reuse) a headless background Dodo daemon
+  stop [dir]          Stop the target daemon (-f/--force, --idle)
   attach [dir]        Attach interactive TUI to the target daemon
-  ls                  List all workspaces and panes (with foreground/agent/idle state)
+  ls                  List all workspaces, tabs, and panes (with live CWD/proc/agent/idle)
   list-panes (lsp)    List panes in flat tabular format
   list-workspaces     List workspaces (lsw)
+  list-tabs (lst)     List tabs in a workspace (-w <ws>)
+  shell-init <shell>  Print OSC 133 + OSC 7 shell integration script (zsh|bash|fish)
 
-Screen Perception & Automation:
-  capture (cap)       Capture terminal VT screen (or agent transcript / code buffer)
+Screen Perception, Streaming & Automation:
+  capture (cap)       Capture terminal VT screen (or structured agent transcript / diff / file)
                         -t <target>  -S <scrollback>  -n <last-lines>  -e/--ansi
-                        --raw  --since-hash <hash>  --json
+                        -J/--join-wrapped  --last-cmd  --full  --raw
+                        --since-hash <hash>  --since-seq <n>  --json
   send (send-keys)    Send smart keys or bracketed-paste text to a pane
                         -t <target>  -l/--literal  --paste  --enter  --delay <dur>
-                        --stdin  --wait-match <re>  --wait-idle  --stable <dur>
-                        --wait-exit  --timeout <dur>  --capture
-  wait                Wait atomically for screen match, shell idle, stability, or exit
-                        -t <target>  --match <re>  --idle  --stable <dur>  --exit
-                        --interval <dur>  --timeout <dur>  --capture   (exit 124 on timeout)
-  exec (run)          Run a command in a terminal pane and return output + exact exit code
-                        -t <target>  --timeout <dur>  --create  <command...>
+                        --stdin  --wait-match <re>  --wait-idle  --wait-permission
+                        --stable <dur>  --wait-exit  --timeout <dur>  --capture
+                        -J/--join-wrapped  --last-cmd
+  wait                Event-driven wait for match, shell/agent idle, permission, stability, or exit
+                        -t <target>  --match <re>  --idle  --permission  --stable <dur>
+                        --exit  --interval <dur>  --timeout <dur>  --capture   (exit 124 on timeout)
+  exec (run)          Run a command and return clean output + exact exit code
+                        -t <target>  --timeout <dur>  --in-pane/--pty  --create  <command...>
+  events              Stream live workbench events (NDJSON with --json; -t, --types)
+  follow (watch)      Stream live output deltas from a pane (-t, -e/--ansi, --no-snapshot)
 
-Layout & Pane Control:
-  split (sp)          Split a pane (-h|-v, -k terminal|agent|code|review, -c dir, -d, [cmd])
-  new-workspace       Create a workspace (-n title, -w/--worktree slug, --kind terminal)
+AI Agent & Workbench Control:
+  permissions (perms) List pending Agent permission requests (-t <target>, --json)
+  approve (perm)      Approve or reject a pending permission (-t, --id, --allow|--always|--deny|--cancel)
+  agent <op> [val]    Control Agent pane: cancel | mode | model | switch | queue | clear | compact | rewind
+  open <path[:line]>  Open a file in the Files preview pane (-t <target>)
+
+Layout, Tabs, Hide-Keepalive & Workspace Control:
+  split (sp)          Split a pane (-h|-v, -k terminal|agent|files|diff, -c dir, --title, --ratio, -b, -d, [cmd])
+  new-workspace       Create a workspace (-n title, -w/--worktree slug, --agent, --kind)
+  new-tab             Create a tab in a workspace (-w, -k, --title, -d)
+  switch-tab          Switch active tab (-w, <id|index|title|next|prev>)
+  rename-tab          Rename a tab (-w, --tab, <title>)
+  kill-tab            Close a tab (-w, --tab, -f/--force)
+  hide / show         Hide (keep-alive) or restore a pane ([target] / -t <target>)
+  toggle <kind>       Toggle keep-alive companion pane (terminal|diff|files|agent)
   focus (select-pane) Focus a pane or workspace ([target] / -t <target>)
   zoom                Toggle/set pane zoom (-t <target>, --on|--off|--toggle)
   resize              Resize pane (-L|-R|-U|-D, --step 0.05, -Z for zoom)
-  layout              Apply preset layout (main-left|columns|rows|grid)
-  kill-pane (killp)   Close a pane ([target] / -t <target>, -f/--force)
-  kill-workspace      Close a workspace ([target] / -t <target>, -f/--force)
+  layout              Apply preset layout (main-left|columns|rows|grid, -w, --tab)
+  swap-pane           Swap two panes ([-s src] <dst>)
+  rename-workspace    Rename a workspace (-w, <title>)
+  rename-pane         Set custom title on a terminal pane (-t, <title>)
+  respawn-pane        Restart shell in a terminal pane (-t, -f/--force)
+  kill-pane (killp)   Close a pane ([target] / -t <target>, -f/--force for busy panes)
+  kill-workspace      Close a workspace ([target] / -t <target>, -f/--force, --remove-worktree)
+  dump-layout         Export workspace layout as declarative JSON (-w)
+  apply <file|->      Apply a declarative layout JSON (-w, --new-workspace)
+  batch [file]        Execute batch JSONL control RPCs over one connection (--stop-on-error)
 
 Target Formats (-t):
-  "" / active         Active pane (or $DODO_PANE_ID when inside a Dodo terminal)
-  %3 / 3              Global pane ID
-  term | agent | code First matching pane kind in active workspace
+  "" / active / .     Active pane (or $DODO_PANE_ID when inside a Dodo terminal/agent)
+  %3                  Global pane ID
+  last|next|prev      Previous focused pane or next/prev visible pane
+  left|right|up|down  Neighbor pane in direction
+  term|agent|diff|files  Matching pane kind (active tab -> hidden -> other tabs -> other workspaces)
   ws:pane             Workspace (ID, title, or branch) + pane (%ID, kind, or title)
+  ws:tab.pane         Workspace + tab (index, @ID, or title) + pane
+  agent:X / title:X / cwd:X / state:busy|idle|perm|hidden  Predicate selectors
 
 Examples:
   dodo mux start .
-  dodo mux split -v -k terminal
-  dodo mux send -t term "go test ./..." Enter --wait-idle --capture
-  dodo mux exec "git status -s"
-  dodo mux capture -t term --json
-  dodo mux new-workspace --worktree fix-auth --kind terminal
+  dodo mux split -v -k terminal -c ./internal --title tests
+  dodo mux send -t tests "go test ./..." Enter --wait-idle --capture
+  dodo mux exec --in-pane -t tests "pwd"
+  dodo mux capture -t tests --last-cmd -J --json
+  dodo mux events --json
+  dodo mux permissions --json && dodo mux approve --allow
+  dodo mux dump-layout > layout.json && dodo mux apply --new-workspace layout.json
 `)
 }
 
@@ -726,6 +804,9 @@ func printPaneRow(tw *tabwriter.Writer, ws daemon.MuxWorkspaceInfo, p daemon.Mux
 		idStr += "H" // hidden: alive but out of the layout
 	}
 	wsLabel := fmt.Sprintf("%d:%s", ws.ID, ws.Title)
+	if len(ws.Tabs) > 1 && p.TabIndex > 0 {
+		wsLabel = fmt.Sprintf("%d:%s[T%d]", ws.ID, ws.Title, p.TabIndex)
+	}
 	size := fmt.Sprintf("%dx%d", p.Width, p.Height)
 	state := "-"
 	proc := "-"
@@ -769,8 +850,9 @@ func muxCmdCapture(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	bindCommonMuxFlags(fs, &g)
 	bindTargetMuxFlag(fs, &g)
 	var scrollback, lastLines int
-	var ansiOut, rawOut bool
+	var ansiOut, rawOut, joinWrapped, lastCmd, fullDiff bool
 	var sinceHash string
+	var sinceSeq uint64
 	fs.IntVar(&scrollback, "S", 0, "include N scrollback lines above viewport (negative values like -200 accepted)")
 	fs.IntVar(&scrollback, "scrollback", 0, "include N scrollback lines above viewport")
 	fs.IntVar(&lastLines, "n", 0, "return only the last N lines")
@@ -778,7 +860,12 @@ func muxCmdCapture(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	fs.BoolVar(&ansiOut, "e", false, "preserve ANSI SGR colors and attributes")
 	fs.BoolVar(&ansiOut, "ansi", false, "preserve ANSI SGR colors and attributes")
 	fs.BoolVar(&rawOut, "raw", false, "preserve trailing spaces and empty rows")
+	fs.BoolVar(&joinWrapped, "J", false, "join soft-wrapped physical lines")
+	fs.BoolVar(&joinWrapped, "join-wrapped", false, "join soft-wrapped physical lines")
+	fs.BoolVar(&lastCmd, "last-cmd", false, "capture only the last OSC 133 command output")
+	fs.BoolVar(&fullDiff, "full", false, "include full unified diff hunks for diff panes")
 	fs.StringVar(&sinceHash, "since-hash", "", "return empty text if screen hash is unchanged")
+	fs.Uint64Var(&sinceSeq, "since-seq", 0, "return empty text if pane output sequence is unchanged")
 	if _, err := parseInterspersedFlags(fs, args); err != nil {
 		return 1, err
 	}
@@ -798,7 +885,11 @@ func muxCmdCapture(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 		LastLines:       lastLines,
 		ANSI:            ansiOut,
 		Raw:             rawOut,
+		JoinWrapped:     joinWrapped,
+		LastCommand:     lastCmd,
+		Full:            fullDiff,
 		SinceHash:       sinceHash,
+		SinceSeq:        sinceSeq,
 	}, &resp); err != nil {
 		return 1, err
 	}
@@ -817,11 +908,12 @@ func muxCmdSend(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	bindCommonMuxFlags(fs, &g)
 	bindTargetMuxFlag(fs, &g)
 	var (
-		literal, paste, enter, readStdin bool
-		delayStr, waitMatch, stableStr   string
-		waitIdle, waitExit, captureAfter bool
-		timeoutStr                       string
-		scrollback, lastLines            int
+		literal, paste, enter, readStdin           bool
+		delayStr, waitMatch, stableStr             string
+		waitIdle, waitPerm, waitExit, captureAfter bool
+		joinWrapped, lastCmd                       bool
+		timeoutStr                                 string
+		scrollback, lastLines                      int
 	)
 	fs.BoolVar(&literal, "l", false, "send text literally without key-name parsing")
 	fs.BoolVar(&literal, "literal", false, "send text literally without key-name parsing")
@@ -832,10 +924,14 @@ func muxCmdSend(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	fs.StringVar(&delayStr, "delay", "", "submit delay before Enter (e.g. 60ms)")
 	fs.StringVar(&waitMatch, "wait-match", "", "wait for screen text matching regex after send")
 	fs.BoolVar(&waitIdle, "wait-idle", false, "wait for shell/agent idle after send")
+	fs.BoolVar(&waitPerm, "wait-permission", false, "wake immediately if agent requests permission")
 	fs.StringVar(&stableStr, "stable", "", "wait for screen hash to stay unchanged for duration (e.g. 500ms)")
 	fs.BoolVar(&waitExit, "wait-exit", false, "wait for terminal process to exit after send")
 	fs.StringVar(&timeoutStr, "timeout", "30s", "timeout when waiting (e.g. 30s)")
 	fs.BoolVar(&captureAfter, "capture", false, "capture and output screen after send/wait")
+	fs.BoolVar(&joinWrapped, "J", false, "join soft-wrapped lines during wait/capture")
+	fs.BoolVar(&joinWrapped, "join-wrapped", false, "join soft-wrapped lines during wait/capture")
+	fs.BoolVar(&lastCmd, "last-cmd", false, "capture only last OSC 133 command output")
 	fs.IntVar(&scrollback, "S", 0, "scrollback lines when --capture is set")
 	fs.IntVar(&scrollback, "scrollback", 0, "scrollback lines when --capture is set")
 	fs.IntVar(&lastLines, "n", 0, "last N lines when --capture is set")
@@ -895,12 +991,15 @@ func muxCmdSend(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 		DelayMs:         int(delay / time.Millisecond),
 		WaitMatch:       waitMatch,
 		WaitIdle:        waitIdle,
+		WaitPermission:  waitPerm,
 		StableMs:        int(stableDur / time.Millisecond),
 		WaitExit:        waitExit,
 		TimeoutMs:       int(timeout / time.Millisecond),
 		Capture:         captureAfter,
 		ScrollbackLines: scrollback,
 		LastLines:       lastLines,
+		JoinWrapped:     joinWrapped,
+		LastCommand:     lastCmd,
 	}, &resp)
 	if err != nil {
 		return handleWaitControlError(err, g.JSON, captureAfter, env)
@@ -941,17 +1040,22 @@ func muxCmdWait(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	bindTargetMuxFlag(fs, &g)
 	var (
 		matchRe, stableStr, intervalStr, timeoutStr string
-		idle, exitCond, captureAfter                bool
+		idle, perm, exitCond, captureAfter          bool
+		joinWrapped, lastCmd                        bool
 		scrollback, lastLines                       int
 	)
 	fs.StringVar(&matchRe, "m", "", "wait until screen text matches regex")
 	fs.StringVar(&matchRe, "match", "", "wait until screen text matches regex")
 	fs.BoolVar(&idle, "idle", false, "wait until shell/agent is idle")
+	fs.BoolVar(&perm, "permission", false, "wait until agent requests permission approval")
 	fs.StringVar(&stableStr, "stable", "", "wait until screen hash is stable for duration (e.g. 500ms)")
 	fs.BoolVar(&exitCond, "exit", false, "wait until terminal process exits")
-	fs.StringVar(&intervalStr, "interval", "30ms", "poll interval (default 30ms)")
+	fs.StringVar(&intervalStr, "interval", "100ms", "fallback check interval (default 100ms; event-driven)")
 	fs.StringVar(&timeoutStr, "timeout", "30s", "wait timeout (default 30s)")
 	fs.BoolVar(&captureAfter, "capture", false, "capture and output screen when wait finishes")
+	fs.BoolVar(&joinWrapped, "J", false, "join soft-wrapped lines while matching/capturing")
+	fs.BoolVar(&joinWrapped, "join-wrapped", false, "join soft-wrapped lines while matching/capturing")
+	fs.BoolVar(&lastCmd, "last-cmd", false, "inspect/capture only last OSC 133 command output")
 	fs.IntVar(&scrollback, "S", 0, "scrollback lines to inspect/capture")
 	fs.IntVar(&scrollback, "scrollback", 0, "scrollback lines to inspect/capture")
 	fs.IntVar(&lastLines, "n", 0, "last N lines to inspect/capture")
@@ -966,7 +1070,7 @@ func muxCmdWait(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	interval, err := parseFlexibleDuration(intervalStr, 30*time.Millisecond)
+	interval, err := parseFlexibleDuration(intervalStr, 100*time.Millisecond)
 	if err != nil {
 		return 1, err
 	}
@@ -974,8 +1078,8 @@ func muxCmdWait(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	if matchRe == "" && !idle && stableDur <= 0 && !exitCond {
-		return 1, errors.New("wait requires at least one of --match, --idle, --stable, or --exit")
+	if matchRe == "" && !idle && !perm && stableDur <= 0 && !exitCond {
+		return 1, errors.New("wait requires at least one of --match, --idle, --permission, --stable, or --exit")
 	}
 
 	rd, err := resolveMuxDaemon(g)
@@ -990,6 +1094,7 @@ func muxCmdWait(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 		Target:          effectivePaneTarget(g.Target, rd),
 		Match:           matchRe,
 		Idle:            idle,
+		Permission:      perm,
 		StableMs:        int(stableDur / time.Millisecond),
 		Exit:            exitCond,
 		IntervalMs:      int(interval / time.Millisecond),
@@ -997,6 +1102,8 @@ func muxCmdWait(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 		Capture:         captureAfter,
 		ScrollbackLines: scrollback,
 		LastLines:       lastLines,
+		JoinWrapped:     joinWrapped,
+		LastCommand:     lastCmd,
 	}, &resp)
 	if err != nil {
 		return handleWaitControlError(err, g.JSON, captureAfter, env)
@@ -1016,9 +1123,11 @@ func muxCmdExec(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	bindCommonMuxFlags(fs, &g)
 	bindTargetMuxFlag(fs, &g)
 	var timeoutStr string
-	var create bool
+	var create, inPane bool
 	fs.StringVar(&timeoutStr, "timeout", "60s", "command timeout (default 60s)")
-	fs.BoolVar(&create, "create", false, "create a terminal pane if target does not exist")
+	fs.BoolVar(&create, "create", false, "create a terminal pane if target does not exist (with --in-pane)")
+	fs.BoolVar(&inPane, "in-pane", false, "execute inside a real terminal pane PTY (preserves shell env/cwd)")
+	fs.BoolVar(&inPane, "pty", false, "execute inside a real terminal pane PTY (alias for --in-pane)")
 	if err := fs.Parse(args); err != nil {
 		return 1, err
 	}
@@ -1034,10 +1143,8 @@ func muxCmdExec(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	// Do not auto-target DODO_PANE_ID for exec unless user passed -t, unless
-	// we specifically want a terminal pane; passing g.Target preserves auto-create.
 	target := strings.TrimSpace(g.Target)
-	if target == "" {
+	if inPane && target == "" && !create {
 		create = true
 	}
 
@@ -1050,6 +1157,7 @@ func muxCmdExec(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 		Command:   cmd,
 		TimeoutMs: int(timeout / time.Millisecond),
 		Create:    create,
+		InPane:    inPane,
 	}, &resp)
 	if err != nil {
 		var ce *daemon.ControlError
@@ -1075,16 +1183,20 @@ func muxCmdSplit(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	fs.SetOutput(env.Stderr)
 	bindCommonMuxFlags(fs, &g)
 	bindTargetMuxFlag(fs, &g)
-	var horiz, vert, detach bool
+	var horiz, vert, detach, before bool
 	var axis, kind, cwd, title string
+	var ratio float64
 	fs.BoolVar(&horiz, "h", false, "split horizontally (left/right)")
 	fs.BoolVar(&vert, "v", false, "split vertically (top/bottom)")
 	fs.StringVar(&axis, "axis", "", "split axis: horizontal|vertical")
-	fs.StringVar(&kind, "k", "terminal", "pane kind: terminal|agent|code|review")
-	fs.StringVar(&kind, "kind", "terminal", "pane kind: terminal|agent|code|review")
+	fs.StringVar(&kind, "k", "terminal", "pane kind: terminal|agent|files|diff")
+	fs.StringVar(&kind, "kind", "terminal", "pane kind: terminal|agent|files|diff")
 	fs.StringVar(&cwd, "c", "", "working directory for new terminal pane")
 	fs.StringVar(&cwd, "cwd", "", "working directory for new terminal pane")
 	fs.StringVar(&title, "title", "", "custom pane title")
+	fs.Float64Var(&ratio, "ratio", 0.50, "split ratio (0.15..0.85)")
+	fs.BoolVar(&before, "b", false, "place new pane before (left/top of) target pane")
+	fs.BoolVar(&before, "before", false, "place new pane before (left/top of) target pane")
 	fs.BoolVar(&detach, "d", false, "do not focus the newly created pane")
 	fs.BoolVar(&detach, "detach", false, "do not focus the newly created pane")
 	posArgs, err := parseInterspersedFlags(fs, args)
@@ -1117,6 +1229,8 @@ func muxCmdSplit(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 		Dir:    cwd,
 		Cmd:    cmd,
 		Title:  title,
+		Ratio:  ratio,
+		Before: before,
 		Focus:  &focus,
 	}, &resp); err != nil {
 		return 1, err
@@ -1334,9 +1448,10 @@ func muxCmdLayout(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	fs := flag.NewFlagSet("mux layout", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	bindCommonMuxFlags(fs, &g)
-	var ws string
+	var ws, tab string
 	fs.StringVar(&ws, "w", "", "target workspace")
 	fs.StringVar(&ws, "workspace", "", "target workspace")
+	fs.StringVar(&tab, "tab", "", "target tab")
 	posArgs, err := parseInterspersedFlags(fs, args)
 	if err != nil {
 		return 1, err
@@ -1365,6 +1480,7 @@ func muxCmdLayout(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 	var resp daemon.MuxOKResponse
 	if err := daemon.Control(ctx, rd.SocketPath, daemon.ActionMuxLayout, daemon.MuxLayoutRequest{
 		Workspace: ws,
+		Tab:       tab,
 		Preset:    preset,
 	}, &resp); err != nil {
 		return 1, err
@@ -1421,9 +1537,10 @@ func muxCmdKillWorkspace(g muxGlobalOpts, args []string, env muxCLIEnv) (int, er
 	fs.SetOutput(env.Stderr)
 	bindCommonMuxFlags(fs, &g)
 	bindTargetMuxFlag(fs, &g)
-	var force bool
-	fs.BoolVar(&force, "f", false, "force close workspace with running agents")
-	fs.BoolVar(&force, "force", false, "force close workspace with running agents")
+	var force, removeWT bool
+	fs.BoolVar(&force, "f", false, "force close workspace with busy agents/terminals")
+	fs.BoolVar(&force, "force", false, "force close workspace with busy agents/terminals")
+	fs.BoolVar(&removeWT, "remove-worktree", false, "also safely remove git worktree directory after closing")
 	posArgs, err := parseInterspersedFlags(fs, args)
 	if err != nil {
 		return 1, err
@@ -1436,12 +1553,13 @@ func muxCmdKillWorkspace(g muxGlobalOpts, args []string, env muxCLIEnv) (int, er
 	if err != nil {
 		return 1, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	var resp daemon.MuxOKResponse
 	if err := daemon.Control(ctx, rd.SocketPath, daemon.ActionMuxKillWorkspace, daemon.MuxTargetRequest{
-		Target: target,
-		Force:  force,
+		Target:         target,
+		Force:          force,
+		RemoveWorktree: removeWT,
 	}, &resp); err != nil {
 		return 1, err
 	}

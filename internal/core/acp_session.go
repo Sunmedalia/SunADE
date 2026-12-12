@@ -40,6 +40,7 @@ func (a *AgentController) initACPRunner() (agentRunner, error) {
 	agentID := a.agentID
 	root := a.root
 	backend := a.backend
+	muxEnv := append([]string(nil), a.muxEnv...)
 	a.mu.RUnlock()
 
 	agCfg, ok := cfg.Agents[agentID]
@@ -63,12 +64,22 @@ func (a *AgentController) initACPRunner() (agentRunner, error) {
 		},
 	}
 
+	envMap := make(map[string]string, len(agCfg.Env)+len(muxEnv))
+	for _, kv := range muxEnv {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			envMap[k] = v
+		}
+	}
+	for k, v := range agCfg.Env {
+		envMap[k] = v
+	}
+
 	opts := acp.StartOptions{
 		AgentID:       agentID,
 		Name:          agCfg.Name,
 		Command:       launch.Command,
 		Args:          launch.Args,
-		Env:           agCfg.Env,
+		Env:           envMap,
 		Root:          root,
 		ClientVersion: "0.2.0",
 		Capabilities:  acp.CapabilitiesFromConfig(agCfg),

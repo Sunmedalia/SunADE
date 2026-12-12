@@ -21,6 +21,7 @@ const (
 	FrameResize    byte = 5
 	FrameDetach    byte = 6
 	FrameClientBye byte = 7
+	FrameEvent     byte = 8
 
 	maxFramePayload = 4 << 20 // 4 MiB
 )
@@ -51,6 +52,7 @@ const (
 	CodeControlNotFound    = "not_found"
 	CodeControlInvalid     = "invalid"
 	CodeControlUnsupported = "unsupported"
+	CodeControlBusy        = "busy"
 )
 
 // UnsavedChangesError describes a daemon shutdown refusal caused by dirty buffers.
@@ -122,6 +124,7 @@ const (
 	ModeShutdown     = "shutdown"
 	ModeReloadConfig = "reload_config"
 	ModeControl      = "control"
+	ModeSubscribe    = "subscribe"
 
 	DetachBackground = "background"
 	DetachTakeover   = "takeover"

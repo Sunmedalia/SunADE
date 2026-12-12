@@ -86,13 +86,15 @@ dodo --acp-serve                       # 作为标准 ACP v1 stdio 服务端
 
 ```sh
 dodo mux start .                       # 无界面启动（或复用）项目守护进程
-dodo mux ls --json                     # 列出所有 Workspace 与 Pane
-dodo mux split -v -k terminal          # 纵向分屏打开终端
-dodo mux resize -L                     # 调整当前 Pane 比例
-dodo mux send -t term "go test ./..." Enter --wait-idle --capture
-dodo mux exec "git status -s"          # 执行命令，返回干净输出与真实退出码
-dodo mux capture -t term -S 200 --json # 捕获终端屏幕与结构化元数据
+dodo mux ls --json                     # 列出所有 Workspace、Tab 与 Pane（含实时 CWD/前台进程/Agent 探测）
+dodo mux split -v -k terminal -c ./api --title srv
+dodo mux send -t srv "go test ./..." Enter --wait-idle --capture
+dodo mux exec "git status -s"          # 无状态快速执行（加 --in-pane 可在真实终端 Shell 中保留环境执行）
+dodo mux capture -t srv -S 200 -J --last-cmd --json
+dodo mux events --json                 # 流式订阅工作台实时事件（另支持 follow 跟踪终端输出）
+dodo mux permissions && dodo mux approve --allow
 dodo mux new-workspace --worktree fix-auth --kind terminal
+dodo mux dump-layout > layout.json && dodo mux apply --new-workspace layout.json
 dodo mux attach                        # 附着回交互式 TUI
 ```
 

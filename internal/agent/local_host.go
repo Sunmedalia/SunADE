@@ -27,7 +27,10 @@ type LocalHostEnv struct {
 	AutoApprove  bool
 	// SecretEnv names extra environment variables (e.g. configured provider
 	// apiKeyEnv values) stripped from agent-run commands.
-	SecretEnv    []string
+	SecretEnv []string
+	// ExtraEnv holds key=value pairs appended/overridden on agent-run commands
+	// (e.g. DODO_DAEMON_SOCK / DODO_PANE_ID for mux self-orchestration).
+	ExtraEnv     []string
 	backend      workspace.Backend
 	PermissionFn func(ctx context.Context, req acp.RequestPermissionParams) (acp.RequestPermissionResult, error)
 }
@@ -157,7 +160,50 @@ func (h *LocalHostEnv) RunHostCommand(ctx context.Context, req CommandRequest, o
 	defer cancel()
 
 	env := SanitizedCommandEnv(h.SecretEnv...)
+	if len(h.ExtraEnv) > 0 {
+		env = mergeEnvPairs(env, h.ExtraEnv)
+	}
 	return runPlatformCommand(runCtx, h.Root, cwd, req, env, onOutput)
+}
+
+func envKeyNorm(k string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(k)
+	}
+	return k
+}
+
+func mergeEnvPairs(base, extra []string) []string {
+	if len(extra) == 0 {
+		return base
+	}
+	override := make(map[string]string, len(extra))
+	order := make([]string, 0, len(extra))
+	for _, kv := range extra {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok || strings.TrimSpace(k) == "" {
+			continue
+		}
+		nk := envKeyNorm(k)
+		if _, exists := override[nk]; !exists {
+			order = append(order, nk)
+		}
+		override[nk] = kv
+	}
+	out := make([]string, 0, len(base)+len(order))
+	for _, kv := range base {
+		k, _, ok := strings.Cut(kv, "=")
+		if ok {
+			if _, replaced := override[envKeyNorm(k)]; replaced {
+				continue
+			}
+		}
+		out = append(out, kv)
+	}
+	for _, nk := range order {
+		out = append(out, override[nk])
+	}
+	return out
 }
 
 func (h *LocalHostEnv) RemoteProxyURL(_ context.Context) (string, error) {

@@ -73,6 +73,7 @@ type Server struct {
 	shutdownHandler     func(force bool, timeout time.Duration) error
 	idleShutdownHandler func(force, idleOnly bool, timeout time.Duration) error
 	controlHandler      func(ctx context.Context, action string, payload json.RawMessage) (json.RawMessage, error)
+	subscribeHandler    func(ctx context.Context, payload json.RawMessage, emit func(json.RawMessage) error) error
 
 	wg sync.WaitGroup
 }
@@ -163,6 +164,14 @@ func (s *Server) SetShutdownHandlerWithOptions(fn func(force, idleOnly bool, tim
 func (s *Server) SetControlHandler(fn func(ctx context.Context, action string, payload json.RawMessage) (json.RawMessage, error)) {
 	s.stateMu.Lock()
 	s.controlHandler = fn
+	s.stateMu.Unlock()
+}
+
+// SetSubscribeHandler installs the handler invoked for streaming ModeSubscribe
+// requests (such as `dodo mux events` and `dodo mux follow`).
+func (s *Server) SetSubscribeHandler(fn func(ctx context.Context, payload json.RawMessage, emit func(json.RawMessage) error) error) {
+	s.stateMu.Lock()
+	s.subscribeHandler = fn
 	s.stateMu.Unlock()
 }
 
@@ -325,6 +334,9 @@ func (s *Server) handleConn(conn net.Conn) {
 	case ModeControl:
 		s.handleControl(conn, hello)
 		return
+	case ModeSubscribe:
+		s.handleSubscribe(conn, hello)
+		return
 	case ModeAttach:
 		s.handleAttach(conn, hello)
 	default:
@@ -451,6 +463,7 @@ func (s *Server) handleControl(conn net.Conn, hello HelloRequest) {
 		select {
 		case <-s.shutdownCh:
 			cancel()
+			_ = conn.SetDeadline(time.Now())
 		case <-stopWatch:
 		}
 	}()
@@ -476,6 +489,100 @@ func (s *Server) handleControl(conn net.Conn, hello HelloRequest) {
 	resp := s.currentWelcome(true, "")
 	resp.ControlResult = result
 	_ = WriteJSONFrame(conn, FrameWelcome, resp)
+}
+
+func (s *Server) handleSubscribe(conn net.Conn, hello HelloRequest) {
+	defer conn.Close()
+	select {
+	case <-s.shutdownCh:
+		_ = WriteJSONFrame(conn, FrameWelcome, s.currentWelcome(false, "Dodo daemon is shutting down"))
+		return
+	default:
+	}
+	s.firstAttachOnce.Do(func() { close(s.firstAttachCh) })
+
+	s.stateMu.RLock()
+	handler := s.subscribeHandler
+	s.stateMu.RUnlock()
+	if handler == nil {
+		resp := s.currentWelcome(false, "daemon does not support mux event streaming")
+		resp.Code = CodeControlUnsupported
+		_ = WriteJSONFrame(conn, FrameWelcome, resp)
+		return
+	}
+
+	_ = conn.SetReadDeadline(time.Time{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	stopWatch := make(chan struct{})
+	defer close(stopWatch)
+	go func() {
+		select {
+		case <-s.shutdownCh:
+			cancel()
+			_ = conn.SetDeadline(time.Now())
+		case <-stopWatch:
+		}
+	}()
+	go func() {
+		var buf [1]byte
+		_, err := conn.Read(buf[:])
+		if err != nil {
+			cancel()
+		}
+	}()
+
+	var writeMu sync.Mutex
+	sentWelcome := false
+	ensureWelcome := func() error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		if sentWelcome {
+			return nil
+		}
+		sentWelcome = true
+		return WriteJSONFrame(conn, FrameWelcome, s.currentWelcome(true, ""))
+	}
+	emit := func(raw json.RawMessage) error {
+		if err := ensureWelcome(); err != nil {
+			return err
+		}
+		if len(raw) == 0 {
+			return nil
+		}
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return WriteFrame(conn, FrameEvent, raw)
+	}
+
+	wasWelcomeSent := func() bool {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return sentWelcome
+	}
+
+	// Send Welcome immediately after validation when handler emits or finishes cleanly,
+	// or allow handler to return an upfront validation error before Welcome is sent.
+	err := handler(ctx, hello.ControlPayload, emit)
+	if err != nil && !wasWelcomeSent() {
+		resp := s.currentWelcome(false, err.Error())
+		var ce *ControlError
+		if errors.As(err, &ce) {
+			resp.Code = ce.Code
+			resp.ControlResult = ce.Payload
+		}
+		writeMu.Lock()
+		_ = WriteJSONFrame(conn, FrameWelcome, resp)
+		writeMu.Unlock()
+		return
+	}
+	if !wasWelcomeSent() {
+		_ = ensureWelcome()
+	}
+	writeMu.Lock()
+	_ = WriteJSONFrame(conn, FrameDetach, DetachPayload{Reason: DetachShutdown})
+	writeMu.Unlock()
 }
 
 func (s *Server) handleAttach(conn net.Conn, hello HelloRequest) {

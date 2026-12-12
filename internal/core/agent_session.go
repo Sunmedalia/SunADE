@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"dodo/internal/acp"
@@ -167,6 +168,9 @@ type AgentController struct {
 	cancel                    context.CancelFunc
 	runner                    agentRunner
 	providerFactory           func(id string, cfg config.LLMProviderConfig, apiKey, proxyURL string) (llm.Provider, error)
+	muxEnv                    []string
+	onMuxEvent                func(eventType, detail string)
+	rev                       atomic.Uint64
 }
 
 func NewAgentController(root string, cfg config.Config, backend workspace.Backend, rev *ReviewController, notify func()) *AgentController {
@@ -225,7 +229,34 @@ func (a *AgentController) SetProviderFactory(fn func(id string, cfg config.LLMPr
 	a.mu.Unlock()
 }
 
+// SetMuxHooks injects daemon/pane environment variables for child commands and
+// installs an event callback for mux wait/subscribe consumers.
+func (a *AgentController) SetMuxHooks(env []string, onEvent func(eventType, detail string)) {
+	a.mu.Lock()
+	a.muxEnv = append([]string(nil), env...)
+	a.onMuxEvent = onEvent
+	a.mu.Unlock()
+}
+
+// Revision returns a monotonically increasing state revision counter.
+func (a *AgentController) Revision() uint64 {
+	if a == nil {
+		return 0
+	}
+	return a.rev.Load()
+}
+
+func (a *AgentController) emitMuxEvent(eventType, detail string) {
+	a.mu.RLock()
+	fn := a.onMuxEvent
+	a.mu.RUnlock()
+	if fn != nil {
+		fn(eventType, detail)
+	}
+}
+
 func (a *AgentController) emitNotify() {
+	a.rev.Add(1)
 	if a.notify != nil {
 		a.notify()
 	}
@@ -516,23 +547,23 @@ func (a *AgentController) Snapshot() AgentSnapshot {
 		CacheWriteTokens: a.cacheWriteTokens,
 		CostUSD:          a.costUSD,
 		HasPricing:       hasPricing,
-		Verification:    a.verification,
-		AgentID:         a.agentID,
-		AgentName:       a.agentName,
-		IsNative:        a.isNative,
-		ProviderID:      a.providerID,
-		Model:           a.model,
-		Mode:            a.mode,
-		ReasoningEffort: a.reasoningEffort,
-		ThinkingDisplay: a.cfg.NativeAgent.UI.EffectiveThinkingDisplay(),
-		State:           a.state,
-		TurnActive:      a.turnActive,
-		Items:           items,
-		Plan:            plan,
-		Permissions:     perms,
-		InputTokens:     a.inputTokens,
-		OutputTokens:    a.outputTokens,
-		LastError:       a.lastError,
+		Verification:     a.verification,
+		AgentID:          a.agentID,
+		AgentName:        a.agentName,
+		IsNative:         a.isNative,
+		ProviderID:       a.providerID,
+		Model:            a.model,
+		Mode:             a.mode,
+		ReasoningEffort:  a.reasoningEffort,
+		ThinkingDisplay:  a.cfg.NativeAgent.UI.EffectiveThinkingDisplay(),
+		State:            a.state,
+		TurnActive:       a.turnActive,
+		Items:            items,
+		Plan:             plan,
+		Permissions:      perms,
+		InputTokens:      a.inputTokens,
+		OutputTokens:     a.outputTokens,
+		LastError:        a.lastError,
 	}
 }
 
@@ -811,6 +842,7 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 	runner := a.runner
 	a.mu.Unlock()
 	a.emitNotify()
+	a.emitMuxEvent("agent.turn_start", "")
 
 	go func() {
 		defer cancel()
@@ -890,6 +922,10 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 			a.syncNativeRunnerConfig(rebuildNative)
 		}
 		a.emitNotify()
+		if err != nil && ctx.Err() == nil {
+			a.emitMuxEvent("agent.error", err.Error())
+		}
+		a.emitMuxEvent("agent.turn_end", "")
 		if a.review != nil {
 			go func() { _ = a.review.RefreshFromGit(context.Background()) }()
 		}
@@ -910,6 +946,8 @@ func (a *AgentController) finishTurnError(err error) {
 	})
 	a.mu.Unlock()
 	a.emitNotify()
+	a.emitMuxEvent("agent.error", err.Error())
+	a.emitMuxEvent("agent.turn_end", "")
 }
 
 // Cancel interrupts an in-flight turn and cancels any waiting permission prompts.
@@ -1052,6 +1090,7 @@ func (a *AgentController) ResolvePermission(id, decision string) bool {
 	}
 	perm.Resolve(res)
 	a.emitNotify()
+	a.emitMuxEvent("agent.permission_resolved", decision)
 	return true
 }
 
@@ -1106,6 +1145,7 @@ func (a *AgentController) requestPermission(ctx context.Context, req acp.Request
 	a.permissions = append(a.permissions, perm)
 	a.mu.Unlock()
 	a.emitNotify()
+	a.emitMuxEvent("agent.permission", title)
 
 	waitCtx := ctx
 	var cancelTimeout context.CancelFunc

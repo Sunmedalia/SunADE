@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"dodo/internal/config"
+	"dodo/internal/daemon"
 	gitservice "dodo/internal/git"
 	"dodo/internal/terminal"
 	"dodo/internal/workspace"
@@ -17,15 +18,22 @@ import (
 
 // TerminalTab represents one live PTY session inside a Terminal pane.
 type TerminalTab struct {
-	ID       int
-	Title    string
-	Dir      string
-	VTMu     sync.Mutex
-	Session  *terminal.Session
-	Exited   bool
-	ExitCode int
-	ExitErr  error
-	Scroll   int // lines scrolled up into scrollback (0 = live bottom)
+	ID          int
+	Title       string
+	CustomTitle bool
+	Dir         string
+	VTMu        sync.Mutex
+	Session     *terminal.Session
+	Exited      bool
+	ExitCode    int
+	ExitErr     error
+	Scroll      int // lines scrolled up into scrollback (0 = live bottom)
+}
+
+type terminalSpawnOpts struct {
+	Dir   string
+	Title string
+	Cmd   string
 }
 
 // Pane is one leaf view inside a workspace tab's BSP layout.
@@ -130,6 +138,35 @@ func (ws *Workspace) FindPaneByKind(kind PaneKind) *Pane {
 	return nil
 }
 
+// FindPaneByKindAny searches active tab visible panes, then active tab hidden
+// panes, then all other tabs (visible then hidden) in this workspace.
+func (ws *Workspace) FindPaneByKindAny(kind PaneKind) *Pane {
+	if ws == nil {
+		return nil
+	}
+	if p := ws.FindPaneByKind(kind); p != nil {
+		return p
+	}
+	if ws.WorkspaceTab != nil {
+		if idx := ws.WorkspaceTab.hiddenIndexByKind(kind); idx >= 0 {
+			if p := ws.Panes[ws.WorkspaceTab.Hidden[idx].PaneID]; p != nil {
+				return p
+			}
+		}
+	}
+	for _, tab := range ws.tabs {
+		if tab == ws.WorkspaceTab {
+			continue
+		}
+		for _, id := range tab.allPaneIDs() {
+			if p := ws.Panes[id]; p != nil && p.Kind == kind {
+				return p
+			}
+		}
+	}
+	return nil
+}
+
 func (ws *Workspace) PrimaryAgent() *AgentController {
 	if p := ws.FindPaneByKind(PaneAgent); p != nil {
 		return p.Agent
@@ -190,8 +227,10 @@ type WorkspaceManager struct {
 	workspaces []*Workspace
 	switching  map[string]bool // checkout roots with a branch switch running
 	activeWSID int
+	lastPaneID int
 	nextWSID   int
 	nextPaneID int
+	events     *muxEventBus
 }
 
 func NewWorkspaceManager(opts ManagerOptions) *WorkspaceManager {
@@ -221,6 +260,7 @@ func NewWorkspaceManager(opts ManagerOptions) *WorkspaceManager {
 		skipTermPTY: opts.SkipTermPTY,
 		nextWSID:    1,
 		nextPaneID:  1,
+		events:      newMuxEventBus(),
 	}
 	// Initialize workspace #1 on main repo root with a primary Agent pane.
 	branch := ""
@@ -293,7 +333,25 @@ func (m *WorkspaceManager) newWorkspaceTabLocked(ws *Workspace, kind PaneKind) *
 	return p
 }
 
+func (m *WorkspaceManager) paneMuxEnvLocked(wsID, paneID int) []string {
+	env := []string{
+		fmt.Sprintf("DODO_WORKSPACE_ID=%d", wsID),
+		fmt.Sprintf("DODO_PANE_ID=%%%d", paneID),
+	}
+	if m.daemonID != "" {
+		env = append(env, "DODO_DAEMON_ID="+m.daemonID)
+	}
+	if m.daemonSock != "" {
+		env = append(env, "DODO_DAEMON_SOCK="+m.daemonSock)
+	}
+	return env
+}
+
 func (m *WorkspaceManager) newPaneLocked(ws *Workspace, tab *WorkspaceTab, kind PaneKind) *Pane {
+	return m.newPaneWithOptsLocked(ws, tab, kind, terminalSpawnOpts{})
+}
+
+func (m *WorkspaceManager) newPaneWithOptsLocked(ws *Workspace, tab *WorkspaceTab, kind PaneKind, termOpts terminalSpawnOpts) *Pane {
 	id := m.nextPaneID
 	m.nextPaneID++
 	p := &Pane{
@@ -305,8 +363,20 @@ func (m *WorkspaceManager) newPaneLocked(ws *Workspace, tab *WorkspaceTab, kind 
 	switch kind {
 	case PaneAgent:
 		p.Agent = NewAgentController(ws.Root, m.cfg, m.backend, ws.Review, m.emitChange)
+		wsID := ws.ID
+		tabID := tab.ID
+		paneID := id
+		p.Agent.SetMuxHooks(m.paneMuxEnvLocked(wsID, paneID), func(evType, detail string) {
+			m.publishEvent(daemon.MuxEvent{
+				Type:        evType,
+				WorkspaceID: wsID,
+				TabID:       tabID,
+				PaneID:      paneID,
+				Detail:      detail,
+			})
+		})
 	case PaneTerminal:
-		m.spawnTerminalTabLocked(ws, p, "")
+		m.spawnTerminalTabWithOptsLocked(ws, p, termOpts)
 	case PaneDiff:
 		go func() {
 			_ = ws.Review.RefreshFromGit(context.Background())
@@ -320,40 +390,60 @@ func (m *WorkspaceManager) newPaneLocked(ws *Workspace, tab *WorkspaceTab, kind 
 		}()
 	}
 	ws.Panes[id] = p
+	m.publishEvent(daemon.MuxEvent{
+		Type:        "pane.created",
+		WorkspaceID: ws.ID,
+		TabID:       tab.ID,
+		PaneID:      id,
+		Detail:      string(kind),
+	})
 	return p
 }
 
 func (m *WorkspaceManager) spawnTerminalTabLocked(ws *Workspace, p *Pane, cmdOverride string) *TerminalTab {
+	return m.spawnTerminalTabWithOptsLocked(ws, p, terminalSpawnOpts{Cmd: cmdOverride})
+}
+
+func (m *WorkspaceManager) spawnTerminalTabWithOptsLocked(ws *Workspace, p *Pane, spawnOpts terminalSpawnOpts) *TerminalTab {
 	tabID := p.NextTabID
 	p.NextTabID++
 	shell := m.cfg.Shell
 	if shell == "" {
 		shell = terminal.DefaultShell()
 	}
-	title := filepath.Base(shell)
+	title := strings.TrimSpace(spawnOpts.Title)
+	customTitle := title != ""
 	if title == "" {
-		title = "shell"
+		title = filepath.Base(shell)
+		if title == "" {
+			title = "shell"
+		}
 	}
+	dir := strings.TrimSpace(spawnOpts.Dir)
+	if dir == "" {
+		dir = ws.Root
+	} else if !filepath.IsAbs(dir) {
+		dir = filepath.Join(ws.Root, dir)
+	}
+	dir = filepath.Clean(dir)
 	tab := &TerminalTab{
-		ID:    tabID,
-		Title: title,
-		Dir:   ws.Root,
+		ID:          tabID,
+		Title:       title,
+		CustomTitle: customTitle,
+		Dir:         dir,
 	}
 	if !m.skipTermPTY {
-		env := []string{
-			fmt.Sprintf("DODO_WORKSPACE_ID=%d", ws.ID),
-			fmt.Sprintf("DODO_PANE_ID=%%%d", p.ID),
-		}
-		if m.daemonID != "" {
-			env = append(env, "DODO_DAEMON_ID="+m.daemonID)
-		}
-		if m.daemonSock != "" {
-			env = append(env, "DODO_DAEMON_SOCK="+m.daemonSock)
+		env := m.paneMuxEnvLocked(ws.ID, p.ID)
+		wsID := ws.ID
+		paneID := p.ID
+		wsTabID := 0
+		if p.tab != nil {
+			wsTabID = p.tab.ID
 		}
 		opts := terminal.StartOptions{
 			Shell:           shell,
 			Args:            m.cfg.ShellArgs,
-			Dir:             ws.Root,
+			Dir:             dir,
 			Width:           100,
 			Height:          30,
 			ScrollbackLines: m.cfg.TerminalScrollback,
@@ -364,7 +454,34 @@ func (m *WorkspaceManager) spawnTerminalTabLocked(ws *Workspace, p *Pane, cmdOve
 					tab.Session.Feed(chunk)
 				}
 				tab.VTMu.Unlock()
+				m.publishEvent(daemon.MuxEvent{
+					Type:        "pane.output",
+					WorkspaceID: wsID,
+					TabID:       wsTabID,
+					PaneID:      paneID,
+				})
 				m.emitChange()
+			},
+			OnBell: func() {
+				m.publishEvent(daemon.MuxEvent{
+					Type:        "pane.bell",
+					WorkspaceID: wsID,
+					TabID:       wsTabID,
+					PaneID:      paneID,
+				})
+			},
+			OnCommandFinished: func(exitCode int, hasCode bool) {
+				ev := daemon.MuxEvent{
+					Type:        "pane.cmd_done",
+					WorkspaceID: wsID,
+					TabID:       wsTabID,
+					PaneID:      paneID,
+				}
+				if hasCode {
+					ec := exitCode
+					ev.ExitCode = &ec
+				}
+				m.publishEvent(ev)
 			},
 			OnExited: func(info terminal.ExitInfo) {
 				m.mu.Lock()
@@ -375,6 +492,14 @@ func (m *WorkspaceManager) spawnTerminalTabLocked(ws *Workspace, p *Pane, cmdOve
 					m.closeTerminalTabLocked(ws, p, tab)
 				}
 				m.mu.Unlock()
+				ec := info.Code
+				m.publishEvent(daemon.MuxEvent{
+					Type:        "pane.exited",
+					WorkspaceID: wsID,
+					TabID:       wsTabID,
+					PaneID:      paneID,
+					ExitCode:    &ec,
+				})
 				m.emitChange()
 			},
 		}
@@ -382,8 +507,8 @@ func (m *WorkspaceManager) spawnTerminalTabLocked(ws *Workspace, p *Pane, cmdOve
 			tab.VTMu.Lock()
 			tab.Session = sess
 			tab.VTMu.Unlock()
-			if strings.TrimSpace(cmdOverride) != "" {
-				_ = sess.SendInput(cmdOverride, terminal.InputOptions{Submit: true})
+			if strings.TrimSpace(spawnOpts.Cmd) != "" {
+				_ = sess.SendInput(spawnOpts.Cmd, terminal.InputOptions{Submit: true})
 			}
 		} else {
 			tab.Exited = true
@@ -698,7 +823,9 @@ func (m *WorkspaceManager) CreateSharedWorkspace(title string, initialKind PaneK
 	ws, p := m.newWorkspaceLocked(title, m.root, false, branch, "", initialKind)
 	m.workspaces = append(m.workspaces, ws)
 	m.activeWSID = ws.ID
+	wsID := ws.ID
 	m.mu.Unlock()
+	m.publishEvent(daemon.MuxEvent{Type: "workspace.created", WorkspaceID: wsID, Detail: title})
 	m.emitChange()
 	return ws, p
 }
@@ -722,7 +849,9 @@ func (m *WorkspaceManager) CreateWorktreeWorkspace(ctx context.Context, name, ba
 	ws, p := m.newWorkspaceLocked(slug, info.Path, true, info.Branch, baseRef, initialKind)
 	m.workspaces = append(m.workspaces, ws)
 	m.activeWSID = ws.ID
+	wsID := ws.ID
 	m.mu.Unlock()
+	m.publishEvent(daemon.MuxEvent{Type: "workspace.created", WorkspaceID: wsID, Detail: slug})
 	m.emitChange()
 	return ws, p, nil
 }
@@ -768,6 +897,7 @@ func (m *WorkspaceManager) CloseWorkspace(wsID int) error {
 	for _, p := range panes {
 		closePaneResources(p)
 	}
+	m.publishEvent(daemon.MuxEvent{Type: "workspace.closed", WorkspaceID: ws.ID})
 	m.emitChange()
 	return nil
 }
@@ -849,6 +979,10 @@ func (m *WorkspaceManager) SplitActive(axis SplitAxis, kind PaneKind) (*Pane, er
 }
 
 func (m *WorkspaceManager) splitPaneLocked(ws *Workspace, target *Pane, axis SplitAxis, kind PaneKind, ratio float64) *Pane {
+	return m.splitPaneWithOptsLocked(ws, target, axis, kind, ratio, false, terminalSpawnOpts{})
+}
+
+func (m *WorkspaceManager) splitPaneWithOptsLocked(ws *Workspace, target *Pane, axis SplitAxis, kind PaneKind, ratio float64, before bool, termOpts terminalSpawnOpts) *Pane {
 	if kind == "" {
 		kind = PaneTerminal
 	}
@@ -858,8 +992,11 @@ func (m *WorkspaceManager) splitPaneLocked(ws *Workspace, target *Pane, axis Spl
 	tab := target.tab
 	m.ensureVisibleLocked(target)
 	tab.ZoomedPaneID = 0
-	p := m.newPaneLocked(ws, tab, kind)
-	tab.Layout.SplitLeaf(target.ID, axis, p.ID, ratio)
+	p := m.newPaneWithOptsLocked(ws, tab, kind, termOpts)
+	tab.Layout.SplitLeafAt(target.ID, axis, p.ID, ratio, before)
+	if ws.ID == m.activeWSID && tab.ActivePaneID != 0 && tab.ActivePaneID != p.ID {
+		m.lastPaneID = tab.ActivePaneID
+	}
 	tab.ActivePaneID = p.ID
 	return p
 }
@@ -985,6 +1122,7 @@ func (m *WorkspaceManager) closePaneLocked(ws *Workspace, paneID int) error {
 	if idx := tab.hiddenIndex(paneID); idx >= 0 {
 		tab.Hidden = append(tab.Hidden[:idx], tab.Hidden[idx+1:]...)
 		delete(ws.Panes, paneID)
+		m.publishEvent(daemon.MuxEvent{Type: "pane.closed", WorkspaceID: ws.ID, TabID: tab.ID, PaneID: paneID})
 		go closePaneResources(p)
 		return nil
 	}
@@ -1004,6 +1142,7 @@ func (m *WorkspaceManager) closePaneLocked(ws *Workspace, paneID int) error {
 	if tab.ActivePaneID == paneID {
 		tab.ActivePaneID = tab.Layout.LeafIDs()[0]
 	}
+	m.publishEvent(daemon.MuxEvent{Type: "pane.closed", WorkspaceID: ws.ID, TabID: tab.ID, PaneID: paneID})
 	go closePaneResources(p)
 	return nil
 }
@@ -1042,7 +1181,11 @@ func (m *WorkspaceManager) Navigate(dir NavDir) bool {
 	}
 	nextID, ok := NavigateRects(rects, ws.ActivePaneID, dir)
 	if ok {
+		if ws.ActivePaneID != 0 && ws.ActivePaneID != nextID {
+			m.lastPaneID = ws.ActivePaneID
+		}
 		ws.ActivePaneID = nextID
+		m.publishEvent(daemon.MuxEvent{Type: "pane.focused", WorkspaceID: ws.ID, TabID: ws.WorkspaceTab.ID, PaneID: nextID})
 	}
 	m.mu.Unlock()
 	if ok {
@@ -1081,6 +1224,9 @@ func (m *WorkspaceManager) FocusPane(paneID int) bool {
 }
 
 func (m *WorkspaceManager) focusPaneLocked(ws *Workspace, p *Pane) {
+	if aws := m.activeWorkspaceLocked(); aws != nil && aws.ActivePaneID != 0 && aws.ActivePaneID != p.ID {
+		m.lastPaneID = aws.ActivePaneID
+	}
 	m.ensureVisibleLocked(p)
 	m.activeWSID = ws.ID
 	ws.WorkspaceTab = p.tab
@@ -1088,6 +1234,7 @@ func (m *WorkspaceManager) focusPaneLocked(ws *Workspace, p *Pane) {
 	if ws.ZoomedPaneID != p.ID {
 		ws.ZoomedPaneID = 0
 	}
+	m.publishEvent(daemon.MuxEvent{Type: "pane.focused", WorkspaceID: ws.ID, TabID: p.tab.ID, PaneID: p.ID})
 }
 
 // AddTerminalTab adds a new shell tab to the active (or first) terminal pane.

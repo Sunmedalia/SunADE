@@ -504,6 +504,7 @@ func (a *App) RunDaemon(ctx context.Context) error {
 		return a.Run(ctx)
 	}
 	a.daemon.SetControlHandler(a.mgr.HandleControlRPC)
+	a.daemon.SetSubscribeHandler(a.mgr.HandleSubscribeRPC)
 	a.daemon.SetShutdownHandlerWithOptions(func(force, idleOnly bool, _ time.Duration) error {
 		stats := a.mgr.GlobalStats()
 		if idleOnly && !force {

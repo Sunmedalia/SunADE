@@ -138,6 +138,7 @@ func TestMuxSubcommandsDoNotPanicOnFlagRegistration(t *testing.T) {
 		fn   func(muxGlobalOpts, []string, muxCLIEnv) (int, error)
 	}{
 		{"start", muxCmdStart},
+		{"stop", muxCmdStop},
 		{"attach", muxCmdAttach},
 		{"ls", func(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 			return muxCmdList(g, args, env, "all")
@@ -146,14 +147,36 @@ func TestMuxSubcommandsDoNotPanicOnFlagRegistration(t *testing.T) {
 		{"send", muxCmdSend},
 		{"wait", muxCmdWait},
 		{"exec", muxCmdExec},
+		{"events", muxCmdEvents},
+		{"follow", muxCmdFollow},
+		{"shell-init", muxCmdShellInit},
 		{"split", muxCmdSplit},
 		{"new-workspace", muxCmdNewWorkspace},
 		{"focus", muxCmdFocus},
 		{"zoom", muxCmdZoom},
 		{"resize", muxCmdResize},
 		{"layout", muxCmdLayout},
+		{"hide", muxCmdHide},
+		{"show", muxCmdShow},
+		{"toggle", muxCmdToggle},
+		{"new-tab", muxCmdNewTab},
+		{"list-tabs", muxCmdListTabs},
+		{"switch-tab", muxCmdSwitchTab},
+		{"rename-tab", muxCmdRenameTab},
+		{"kill-tab", muxCmdKillTab},
+		{"rename-workspace", muxCmdRenameWorkspace},
+		{"rename-pane", muxCmdRenamePane},
+		{"respawn-pane", muxCmdRespawnPane},
+		{"swap-pane", muxCmdSwapPane},
 		{"kill-pane", muxCmdKillPane},
 		{"kill-workspace", muxCmdKillWorkspace},
+		{"permissions", muxCmdPermissions},
+		{"approve", muxCmdApprove},
+		{"agent", muxCmdAgent},
+		{"open", muxCmdOpen},
+		{"dump-layout", muxCmdDumpLayout},
+		{"apply", muxCmdApplyLayout},
+		{"batch", muxCmdBatch},
 	}
 	for _, c := range cmds {
 		t.Run(c.name, func(t *testing.T) {
@@ -166,5 +189,32 @@ func TestMuxSubcommandsDoNotPanicOnFlagRegistration(t *testing.T) {
 			}()
 			_, _ = c.fn(muxGlobalOpts{}, []string{"-h"}, env)
 		})
+	}
+}
+
+func TestMuxShellInitAndBatchParsing(t *testing.T) {
+	var out, errb bytes.Buffer
+	code, err := runMuxCLIWithEnv([]string{"shell-init", "zsh"}, muxCLIEnv{Stdout: &out, Stderr: &errb})
+	if err != nil || code != 0 || !strings.Contains(out.String(), "133;D") {
+		t.Fatalf("shell-init zsh failed: code=%d err=%v out=%q", code, err, out.String())
+	}
+
+	items, err := parseMuxBatchItems([]byte(`
+# comment line
+{"action":"mux.list"}
+{"action":"mux.split","payload":{"kind":"terminal"}}
+`))
+	if err != nil || len(items) != 2 || items[0].Action != "mux.list" || items[1].Action != "mux.split" {
+		t.Fatalf("parseMuxBatchItems JSONL failed: %+v err=%v", items, err)
+	}
+
+	arrItems, err := parseMuxBatchItems([]byte(`[{"action":"mux.list"}]`))
+	if err != nil || len(arrItems) != 1 || arrItems[0].Action != "mux.list" {
+		t.Fatalf("parseMuxBatchItems JSON array failed: %+v err=%v", arrItems, err)
+	}
+
+	// Conflicting approve flags must error before dialing daemon.
+	if code, err := runMuxCLIWithEnv([]string{"approve", "--allow", "--deny"}, muxCLIEnv{Stdout: &out, Stderr: &errb}); err == nil || code == 0 {
+		t.Fatalf("expected error on conflicting approve flags, got code=%d err=%v", code, err)
 	}
 }

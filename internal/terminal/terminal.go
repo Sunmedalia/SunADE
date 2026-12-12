@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
@@ -61,10 +62,11 @@ type StartOptions struct {
 	// are buffered and waiting for DrainOutput. Mutually exclusive with OnOutput.
 	OnDataReady func()
 	// OnOutput delivers raw output chunks directly (legacy callback mode).
-	OnOutput    func([]byte)
-	OnExited    func(ExitInfo)
-	OnBell      func()
-	OnClipboard func(string)
+	OnOutput          func([]byte)
+	OnExited          func(ExitInfo)
+	OnBell            func()
+	OnClipboard       func(string)
+	OnCommandFinished func(exitCode int, hasCode bool)
 }
 
 // InputOptions controls how programmatic text (such as plugin output) is
@@ -117,50 +119,54 @@ type Backend interface {
 // Session owns the PTY and emulator. The UI applies output through Feed or
 // DrainOutput, so rendering and emulator mutations stay serialized on the UI loop.
 type Session struct {
-	VT               *vt.Emulator
-	file             *os.File
-	cmd              *exec.Cmd
-	local            *localPTY
-	backend          Backend
-	done             chan struct{}
-	inputDone        chan struct{}
-	sendCh           chan inputJob
-	sendStop         chan struct{}
-	sendDone         chan struct{}
-	reapDone         chan struct{}
-	once             sync.Once
-	reapOnce         sync.Once
-	writeMu          sync.Mutex
-	fdMu             sync.RWMutex
-	fdClosed         bool
-	closeFGPGID      int
-	closeStart       time.Time
-	closeAlive       bool
-	closeReapSession bool
-	exitSurvivors    map[int]int64
-	exitTTYDev       int64
-	outMu            sync.Mutex
-	outCond          *sync.Cond
-	outBuf           []byte
-	outPending       bool
-	outClosed        bool
-	Width, Height    int
-	FeedSeq          uint64
-	MouseReporting   bool
-	BracketedPaste   bool
-	AltScreen        bool
-	AltScroll        bool
-	AppCursorKeys    bool
-	FocusReporting   bool
-	Title            string
-	CWD              string
-	targetOS         string
-	targetHost       string
-	mouseModes       map[ansi.Mode]bool
-	kittyStacks      [2]kittyStack
-	modifyOtherKeys  int
-	onBell           func()
-	onClipboard      func(string)
+	VT                *vt.Emulator
+	file              *os.File
+	cmd               *exec.Cmd
+	local             *localPTY
+	backend           Backend
+	done              chan struct{}
+	inputDone         chan struct{}
+	sendCh            chan inputJob
+	sendStop          chan struct{}
+	sendDone          chan struct{}
+	reapDone          chan struct{}
+	once              sync.Once
+	reapOnce          sync.Once
+	writeMu           sync.Mutex
+	fdMu              sync.RWMutex
+	fdClosed          bool
+	closeFGPGID       int
+	closeStart        time.Time
+	closeAlive        bool
+	closeReapSession  bool
+	exitSurvivors     map[int]int64
+	exitTTYDev        int64
+	outMu             sync.Mutex
+	outCond           *sync.Cond
+	outBuf            []byte
+	outPending        bool
+	outClosed         bool
+	Width, Height     int
+	scrollbackSize    int
+	FeedSeq           uint64
+	feedSeqAtomic     atomic.Uint64
+	MouseReporting    bool
+	BracketedPaste    bool
+	AltScreen         bool
+	AltScroll         bool
+	AppCursorKeys     bool
+	FocusReporting    bool
+	Title             string
+	CWD               string
+	targetOS          string
+	targetHost        string
+	mouseModes        map[ansi.Mode]bool
+	kittyStacks       [2]kittyStack
+	modifyOtherKeys   int
+	osc133            osc133Tracker
+	onBell            func()
+	onClipboard       func(string)
+	onCommandFinished func(exitCode int, hasCode bool)
 }
 
 // Start launches a shell session using the legacy streaming output callback.
@@ -272,26 +278,28 @@ func startSession(rw io.ReadWriter, f *os.File, cmd *exec.Cmd, local *localPTY, 
 	}
 
 	s := &Session{
-		VT:          vt.NewEmulator(w, h),
-		file:        f,
-		cmd:         cmd,
-		local:       local,
-		backend:     backend,
-		done:        make(chan struct{}),
-		inputDone:   make(chan struct{}),
-		sendCh:      make(chan inputJob, 256),
-		sendStop:    make(chan struct{}),
-		sendDone:    make(chan struct{}),
-		reapDone:    make(chan struct{}),
-		Width:       w,
-		Height:      h,
-		AltScroll:   true,
-		CWD:         opts.Dir,
-		targetOS:    targetOS,
-		targetHost:  opts.TargetHost,
-		mouseModes:  map[ansi.Mode]bool{},
-		onBell:      opts.OnBell,
-		onClipboard: opts.OnClipboard,
+		VT:                vt.NewEmulator(w, h),
+		file:              f,
+		cmd:               cmd,
+		local:             local,
+		backend:           backend,
+		done:              make(chan struct{}),
+		inputDone:         make(chan struct{}),
+		sendCh:            make(chan inputJob, 256),
+		sendStop:          make(chan struct{}),
+		sendDone:          make(chan struct{}),
+		reapDone:          make(chan struct{}),
+		Width:             w,
+		Height:            h,
+		scrollbackSize:    scrollback,
+		AltScroll:         true,
+		CWD:               opts.Dir,
+		targetOS:          targetOS,
+		targetHost:        opts.TargetHost,
+		mouseModes:        map[ansi.Mode]bool{},
+		onBell:            opts.OnBell,
+		onClipboard:       opts.OnClipboard,
+		onCommandFinished: opts.OnCommandFinished,
 	}
 	s.outCond = sync.NewCond(&s.outMu)
 	s.VT.SetScrollbackSize(scrollback)
@@ -443,8 +451,11 @@ func (s *Session) registerHandlers() {
 		s.AltScroll = true
 		clear(s.mouseModes)
 		s.MouseReporting = false
+		s.osc133.reset()
 		return false
 	})
+	// OSC 133 shell integration (FinalTerm / Kitty / Ghostty / WezTerm).
+	s.VT.RegisterOscHandler(133, s.handleOSC133)
 	// OSC 52 write-only clipboard support (never answer '?' read queries).
 	s.VT.RegisterOscHandler(52, func(data []byte) bool {
 		if s.onClipboard == nil {
@@ -694,8 +705,21 @@ func (s *Session) KeyEncodingState() KeyEncodingState {
 	}
 }
 
-func (s *Session) Feed(p []byte) {
+func (s *Session) bumpFeedSeq() {
 	s.FeedSeq++
+	s.feedSeqAtomic.Add(1)
+}
+
+// CurrentFeedSeq returns the monotonic output/mutation counter safely from any goroutine.
+func (s *Session) CurrentFeedSeq() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.feedSeqAtomic.Load()
+}
+
+func (s *Session) Feed(p []byte) {
+	s.bumpFeedSeq()
 	_, _ = s.VT.Write(p)
 }
 
@@ -811,7 +835,7 @@ func (s *Session) SetDefaultColors(fg, bg color.Color) {
 // ClearScrollback wipes the main-screen scrollback buffer.
 func (s *Session) ClearScrollback() {
 	if s != nil && s.VT != nil {
-		s.FeedSeq++
+		s.bumpFeedSeq()
 		s.VT.ClearScrollback()
 	}
 }
@@ -819,15 +843,23 @@ func (s *Session) ClearScrollback() {
 // SetScrollbackSize updates the maximum number of retained scrollback lines.
 func (s *Session) SetScrollbackSize(maxLines int) {
 	if s != nil && s.VT != nil && maxLines > 0 {
-		s.FeedSeq++
+		s.scrollbackSize = maxLines
+		s.bumpFeedSeq()
 		s.VT.SetScrollbackSize(maxLines)
 	}
 }
 
-// IsShellIdle reports whether the shell itself currently owns the PTY foreground
-// process group (fast single TIOCGPGRP ioctl, no process-table scan).
+// IsShellIdle reports whether the shell is currently idle at a prompt.
+// When OSC 133 shell integration is active it uses the exact prompt/running
+// state machine; otherwise it falls back to a fast TIOCGPGRP ioctl check.
 func (s *Session) IsShellIdle() bool {
-	if s == nil || s.cmd == nil || s.cmd.Process == nil {
+	if s == nil {
+		return false
+	}
+	if snap := s.osc133.snapshot(); snap.Supported {
+		return snap.State == ShellStatePrompt || snap.State == ShellStateInput
+	}
+	if s.cmd == nil || s.cmd.Process == nil {
 		return false
 	}
 	shellPID := s.cmd.Process.Pid
@@ -854,7 +886,7 @@ func (s *Session) Resize(w, h int) error {
 	}
 	s.Width = w
 	s.Height = h
-	s.FeedSeq++
+	s.bumpFeedSeq()
 	s.VT.Resize(w, h)
 	s.fdMu.RLock()
 	closed := s.fdClosed

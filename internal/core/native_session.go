@@ -61,6 +61,7 @@ func (a *AgentController) initNativeRunnerWithSession(sessionID string) (nativeR
 	overrideProvID := a.providerID
 	overrideModel := a.model
 	factory := a.providerFactory
+	muxEnv := append([]string(nil), a.muxEnv...)
 	a.mu.RUnlock()
 
 	na := cfg.NativeAgent
@@ -105,6 +106,7 @@ func (a *AgentController) initNativeRunnerWithSession(sessionID string) (nativeR
 
 	localHost := agent.NewLocalHostEnv(root, false, false)
 	localHost.SecretEnv = agent.ProviderSecretEnvNames(na)
+	localHost.ExtraEnv = muxEnv
 	bridge := &nativeHostBridge{LocalHostEnv: localHost, ctrl: a}
 
 	configDir := ""

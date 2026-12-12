@@ -1360,3 +1360,122 @@ func TestIdleShutdownProtectsRunningLanes(t *testing.T) {
 		t.Fatal("daemon did not shut down after RunningLanes dropped to 0")
 	}
 }
+
+func TestServerSubscribeStreamingAndValidation(t *testing.T) {
+	if !Supported() {
+		t.Skip("daemon unsupported on this platform")
+	}
+	dir := shortTestDir(t)
+	root := CanonicalPath(t.TempDir())
+	sockPath := filepath.Join(dir, "sub00001.sock")
+	metaPath := filepath.Join(dir, "sub00001.json")
+	srv, err := NewServer("sub00001", sockPath, metaPath, filepath.Join(root, "config.json"), "test", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.SetSubscribeHandler(func(ctx context.Context, payload json.RawMessage, emit func(json.RawMessage) error) error {
+		var req MuxSubscribeRequest
+		_ = json.Unmarshal(payload, &req)
+		if req.Target == "invalid" {
+			return &ControlError{Code: CodeControlNotFound, Message: "target invalid not found"}
+		}
+		if err := emit(nil); err != nil {
+			return err
+		}
+		for i := 1; i <= 2; i++ {
+			raw, _ := json.Marshal(MuxEvent{Seq: uint64(i), Type: "pane.output", PaneID: 7})
+			if err := emit(raw); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	srv.Start(10 * time.Second)
+	defer srv.Close()
+
+	// 1. Upfront validation error returns ControlError.
+	err = Subscribe(context.Background(), sockPath, MuxSubscribeRequest{Kind: "events", Target: "invalid"}, nil)
+	var ce *ControlError
+	if !errors.As(err, &ce) || ce.Code != CodeControlNotFound {
+		t.Fatalf("expected CodeControlNotFound on invalid subscribe target, got %v", err)
+	}
+
+	// 2. Valid subscription receives all emitted FrameEvent payloads cleanly.
+	var got []MuxEvent
+	err = Subscribe(context.Background(), sockPath, MuxSubscribeRequest{Kind: "events"}, func(raw json.RawMessage) error {
+		var ev MuxEvent
+		if err := json.Unmarshal(raw, &ev); err != nil {
+			return err
+		}
+		got = append(got, ev)
+		return nil
+	})
+	if err != nil || len(got) != 2 || got[0].Seq != 1 || got[1].Seq != 2 {
+		t.Fatalf("unexpected subscribe stream result: got=%+v err=%v", got, err)
+	}
+}
+
+func TestServerSubscribeShutdownUnblocksSlowClient(t *testing.T) {
+	if !Supported() {
+		t.Skip("daemon unsupported on this platform")
+	}
+	dir := shortTestDir(t)
+	root := CanonicalPath(t.TempDir())
+	sockPath := filepath.Join(dir, "slow0001.sock")
+	metaPath := filepath.Join(dir, "slow0001.json")
+	srv, err := NewServer("slow0001", sockPath, metaPath, filepath.Join(root, "config.json"), "test", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	srv.SetSubscribeHandler(func(ctx context.Context, _ json.RawMessage, emit func(json.RawMessage) error) error {
+		if err := emit(nil); err != nil {
+			return err
+		}
+		close(started)
+		// Spam large events until socket write blocks or shutdown cancels/deadlines conn.
+		big := json.RawMessage(`{"type":"pane.output","text":"` + strings.Repeat("x", 32*1024) + `"}`)
+		for {
+			if err := emit(big); err != nil {
+				return err
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+		}
+	})
+	srv.Start(10 * time.Second)
+
+	// Dial and complete handshake, then stop reading to fill kernel socket buffer.
+	conn, err := net.DialTimeout("unix", sockPath, time.Second)
+	if err != nil {
+		srv.Close()
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := WriteJSONFrame(conn, FrameHello, HelloRequest{
+		ProtocolVersion: ProtocolVersion,
+		Mode:            ModeSubscribe,
+		ControlPayload:  json.RawMessage(`{"kind":"events"}`),
+	}); err != nil {
+		srv.Close()
+		t.Fatal(err)
+	}
+	if typ, _, err := ReadFrame(conn); err != nil || typ != FrameWelcome {
+		srv.Close()
+		t.Fatalf("expected FrameWelcome, got typ=%d err=%v", typ, err)
+	}
+	<-started
+	time.Sleep(50 * time.Millisecond)
+
+	closed := make(chan struct{})
+	go func() {
+		srv.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Server.Close hung waiting for blocked subscriber write")
+	}
+}

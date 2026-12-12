@@ -261,26 +261,36 @@ dodo --kill-all-daemons     # 停止所有守护进程
 
 ## `dodo mux` 自动化
 
-`dodo mux`（别名 `dodo mx`）是类 tmux 的命令行接口，用于脚本或外部 Agent 操控正在运行的工作台。完整参数见 `dodo mux help`。
+`dodo mux`（别名 `dodo mx`）是类 tmux 的 AI 工作台命令行控制面，支持无头编排、事件驱动等待、OSC 133 Shell Integration、流式订阅与 Agent 远程审批。完整参数见 `dodo mux help`。
 
 ```sh
 dodo mux start .                                   # 无界面启动（或复用）守护进程
-dodo mux ls --json                                 # 列出 Workspace 与面板
+dodo mux stop .                                    # 停止守护进程（-f 强制，--idle 仅空闲时）
+dodo mux ls --json                                 # 列出 Workspace、Tab 与面板（含实时 CWD/前台进程/AI Agent 检测）
 dodo mux list-panes                                # 表格列出面板；* 聚焦，Z 放大，H 已隐藏
-dodo mux split -v -k terminal                      # 向下分出终端（-k agent|terminal|code|review）
-dodo mux send -t term "go test ./..." Enter --wait-idle --capture
-dodo mux exec "git status -s"                      # 执行命令，返回输出与真实退出码
-dodo mux capture -t term -S 200 --json             # 抓取终端屏幕
-dodo mux wait -t term --match 'PASS|FAIL' --timeout 5m
-dodo mux focus %3                                  # 聚焦面板；被隐藏的面板会自动恢复
-dodo mux zoom -t agent --toggle
-dodo mux resize -L --step 0.1
-dodo mux layout main-left                          # main-left | columns | rows | grid
-dodo mux new-workspace --worktree fix-auth --kind terminal
-dodo mux kill-pane %4
+dodo mux split -v -k terminal -c ./api --title srv # 向下分出终端，支持自定义目录、标题、--ratio、-b
+dodo mux send -t srv "go test ./..." Enter --wait-idle --capture
+dodo mux exec "git status -s"                      # 无状态快速执行，返回干净输出与退出码
+dodo mux exec --in-pane -t srv "pwd"               # 在真实终端 Shell 中执行，保留 cd/export/venv 状态
+dodo mux capture -t srv -S 200 -J --last-cmd --json # 抓屏（-J 拼接软换行，--last-cmd 仅取上次 OSC 133 命令输出）
+dodo mux wait -t agent --idle --permission         # 事件驱动等待空闲或 Agent 权限请求
+dodo mux events --json                             # 订阅工作台实时事件流（NDJSON）
+dodo mux follow -t srv                             # 流式跟踪终端新增输出
+dodo mux shell-init zsh                            # 输出 OSC 133 + OSC 7 Shell 集成脚本
+dodo mux permissions --json                        # 列出待审批权限请求
+dodo mux approve --allow                           # 远程审批（--allow | --always | --deny | --cancel）
+dodo mux agent mode plan                           # 控制 Agent（cancel|mode|model|switch|queue|clear|compact|rewind）
+dodo mux open main.go:42                           # 在 Files 只读预览面板打开指定文件
+dodo mux hide -t srv && dodo mux show -t srv       # 隐藏保活 / 恢复面板（或 toggle terminal|diff|files|agent）
+dodo mux new-tab -k terminal --title logs          # 三层模型 Tab 管理（list-tabs/switch-tab/rename-tab/kill-tab）
+dodo mux swap-pane %1 %2                           # 交换面板位置；另有 respawn-pane / rename-pane / rename-workspace
+dodo mux kill-pane %4                              # 关闭面板（忙碌的 Agent/终端需传 -f/--force）
+dodo mux dump-layout > layout.json                 # 导出声明式布局模板
+dodo mux apply --new-workspace layout.json         # 一键重建多 Tab/分屏工作区
+dodo mux batch < ops.jsonl                         # 单连接批量执行多条控制 RPC
 ```
 
-目标（`-t`）写法：留空或 `active` 表示当前面板（在 dodo 终端内默认取 `$DODO_PANE_ID`）；`%3` 表示面板 ID；`term` / `agent` / `code` / `review` 表示当前 Workspace 中第一个该类型的面板；`ws:pane` 表示先按 Workspace（ID、标题或分支）再按面板定位。
+目标（`-t`）写法：留空 / `active` / `.` 表示当前面板（在 dodo 终端与内置/ACP Agent 子进程内默认注入 `$DODO_DAEMON_SOCK` / `$DODO_PANE_ID`）；`%3` 表示面板 ID；`last` / `next` / `prev` / `left` / `right` / `up` / `down` 表示相对/方向定位；`term` / `agent` / `diff` / `files` 会依次检索当前 Tab 可见面板、隐藏保活面板、其他 Tab 与其他 Workspace；`ws:pane` 与 `ws:tab.pane` 支持跨工作区/Tab 精确定位；还支持 `title:`、`cwd:`、`agent:`、`state:busy|idle|perm|hidden` 谓词选择器。
 
 ## 无头运行与 ACP 服务端
 

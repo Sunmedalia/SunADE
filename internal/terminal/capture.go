@@ -22,6 +22,11 @@ type CaptureOptions struct {
 	ANSI bool
 	// Raw preserves trailing spaces on each line and trailing blank lines.
 	Raw bool
+	// JoinWrapped joins consecutive soft-wrapped physical rows (like tmux capture-pane -J).
+	JoinWrapped bool
+	// LastCommand extracts only the last (or currently running) OSC 133 command output
+	// when shell integration markers are available.
+	LastCommand bool
 }
 
 // ScreenCapture holds a structured snapshot of a terminal pane's screen state.
@@ -36,6 +41,10 @@ type ScreenCapture struct {
 	CWD            string   `json:"cwd,omitempty"`
 	Title          string   `json:"title,omitempty"`
 	ScrollbackLen  int      `json:"scrollbackLen"`
+	FeedSeq        uint64   `json:"feedSeq,omitempty"`
+	ShellState     string   `json:"shellState,omitempty"`
+	CmdSeq         uint64   `json:"cmdSeq,omitempty"`
+	LastExitCode   *int     `json:"lastExitCode,omitempty"`
 	Lines          []string `json:"lines"`
 	Text           string   `json:"text"`
 	Hash           string   `json:"hash"`
@@ -51,6 +60,7 @@ func (s *Session) CaptureScreen(opts CaptureOptions) ScreenCapture {
 	v := s.VT
 	w, h := v.Width(), v.Height()
 	pos := v.CursorPosition()
+	oscSnap := s.osc133.snapshot()
 	capOut := ScreenCapture{
 		Width:          w,
 		Height:         h,
@@ -61,6 +71,13 @@ func (s *Session) CaptureScreen(opts CaptureOptions) ScreenCapture {
 		BracketedPaste: s.BracketedPaste,
 		CWD:            s.CWD,
 		Title:          s.Title,
+		FeedSeq:        s.CurrentFeedSeq(),
+		ShellState:     oscSnap.State,
+		CmdSeq:         oscSnap.CmdSeq,
+	}
+	if oscSnap.HasExitCode {
+		ec := oscSnap.LastExitCode
+		capOut.LastExitCode = &ec
 	}
 
 	sbLen := 0
@@ -71,32 +88,53 @@ func (s *Session) CaptureScreen(opts CaptureOptions) ScreenCapture {
 	}
 	capOut.ScrollbackLen = sbLen
 
-	sbStart := sbLen
-	if !s.AltScreen && sbLen > 0 {
-		if opts.ScrollbackLines < 0 {
-			sbStart = 0
-		} else if opts.ScrollbackLines > 0 {
-			sbStart = max(0, sbLen-opts.ScrollbackLines)
+	var lines []string
+	if opts.LastCommand {
+		if lc, ok := s.lastCommandLines(opts); ok {
+			lines = lc
 		}
 	}
+	if lines == nil {
+		sbStart := sbLen
+		if !s.AltScreen && sbLen > 0 {
+			if opts.ScrollbackLines < 0 {
+				sbStart = 0
+			} else if opts.ScrollbackLines > 0 {
+				sbStart = max(0, sbLen-opts.ScrollbackLines)
+			}
+		}
 
-	totalRows := (sbLen - sbStart) + max(0, h)
-	lines := make([]string, 0, totalRows)
+		totalRows := (sbLen - sbStart) + max(0, h)
+		lines = make([]string, 0, totalRows)
+		prevWrapped := false
 
-	for absRow := sbStart; absRow < sbLen; absRow++ {
-		lines = append(lines, renderCaptureRow(w, opts.ANSI, opts.Raw, func(x int) *uv.Cell {
-			return v.ScrollbackCellAt(x, absRow)
-		}))
-	}
-	for scrRow := 0; scrRow < h; scrRow++ {
-		lines = append(lines, renderCaptureRow(w, opts.ANSI, opts.Raw, func(x int) *uv.Cell {
-			return v.CellAt(x, scrRow)
-		}))
-	}
+		for absRow := sbStart; absRow < sbLen; absRow++ {
+			rendered, wrapped := renderCaptureRowWithWrap(w, opts.ANSI, opts.Raw, func(x int) *uv.Cell {
+				return v.ScrollbackCellAt(x, absRow)
+			})
+			if opts.JoinWrapped && prevWrapped && len(lines) > 0 {
+				lines[len(lines)-1] += rendered
+			} else {
+				lines = append(lines, rendered)
+			}
+			prevWrapped = wrapped
+		}
+		for scrRow := 0; scrRow < h; scrRow++ {
+			rendered, wrapped := renderCaptureRowWithWrap(w, opts.ANSI, opts.Raw, func(x int) *uv.Cell {
+				return v.CellAt(x, scrRow)
+			})
+			if opts.JoinWrapped && prevWrapped && len(lines) > 0 {
+				lines[len(lines)-1] += rendered
+			} else {
+				lines = append(lines, rendered)
+			}
+			prevWrapped = wrapped
+		}
 
-	if !opts.Raw {
-		for len(lines) > 0 && strings.TrimSpace(stripANSIForTrim(lines[len(lines)-1], opts.ANSI)) == "" {
-			lines = lines[:len(lines)-1]
+		if !opts.Raw {
+			for len(lines) > 0 && strings.TrimSpace(stripANSIForTrim(lines[len(lines)-1], opts.ANSI)) == "" {
+				lines = lines[:len(lines)-1]
+			}
 		}
 	}
 	if opts.LastLines > 0 && len(lines) > opts.LastLines {
@@ -123,14 +161,20 @@ func stripANSIForTrim(s string, hasANSI bool) string {
 }
 
 func renderCaptureRow(width int, includeANSI, raw bool, cellAt func(x int) *uv.Cell) string {
+	out, _ := renderCaptureRowWithWrap(width, includeANSI, raw, cellAt)
+	return out
+}
+
+func renderCaptureRowWithWrap(width int, includeANSI, raw bool, cellAt func(x int) *uv.Cell) (string, bool) {
 	if width <= 0 {
-		return ""
+		return "", false
 	}
 	var b strings.Builder
 	b.Grow(width)
 
 	var prevStyle uv.Style
 	hasStyle := false
+	lastNonBlankEnd := 0
 
 	for x := 0; x < width; {
 		cell := cellAt(x)
@@ -173,6 +217,9 @@ func renderCaptureRow(width int, includeANSI, raw bool, cellAt func(x int) *uv.C
 		if step <= 0 {
 			step = 1
 		}
+		if content != " " {
+			lastNonBlankEnd = x + step
+		}
 		x += step
 	}
 
@@ -184,7 +231,7 @@ func renderCaptureRow(width int, includeANSI, raw bool, cellAt func(x int) *uv.C
 	if !raw && !includeANSI {
 		out = strings.TrimRight(out, " ")
 	}
-	return out
+	return out, lastNonBlankEnd >= width
 }
 
 func formatCellStyleSGR(st uv.Style) string {
