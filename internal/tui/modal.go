@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"dodo/internal/agent/llm"
 	"dodo/internal/config"
 	"dodo/internal/core"
 	"github.com/gdamore/tcell/v3"
@@ -280,7 +281,10 @@ func (a *App) openCommandPalette() {
 	if ws != nil && ws.PrimaryAgent() != nil {
 		items = append(items,
 			ModalItem{Label: "Agent: Clear Conversation", Detail: "Reset current Agent session", Action: func() {
-				ws.PrimaryAgent().Clear()
+				if err := ws.PrimaryAgent().Clear(); err != nil {
+					a.Toast(err.Error())
+					return
+				}
 				a.Toast("Conversation cleared")
 			}},
 			ModalItem{Label: "Agent: Rewind Last Checkpoint", Detail: "Undo last Native Agent file edits", Action: func() {
@@ -541,13 +545,18 @@ func (a *App) openAgentPickerModal() {
 		return
 	}
 	ag := ws.PrimaryAgent()
+	if p := ws.ActivePane(); p != nil && p.Agent != nil {
+		ag = p.Agent
+	}
 	items := []ModalItem{
 		{
 			Label:  "dodo-native",
 			Detail: "Built-in Go Agent (Anthropic / OpenAI / Gemini / DeepSeek / Ollama)",
 			Badge:  "Native",
 			Action: func() {
-				_ = ag.SwitchAgent("dodo-native")
+				if err := ag.SwitchAgent("dodo-native"); err != nil {
+					a.Toast(err.Error())
+				}
 			},
 		},
 	}
@@ -587,6 +596,10 @@ func (a *App) openModelPickerModal() {
 		return
 	}
 	ag := ws.PrimaryAgent()
+	if p := ws.ActivePane(); p != nil && p.Agent != nil {
+		ag = p.Agent
+	}
+	snap := ag.Snapshot()
 	providers := a.cfg.NativeAgent.Providers
 	if len(providers) == 0 {
 		providers = config.DefaultNativeAgentProviders()
@@ -594,26 +607,53 @@ func (a *App) openModelPickerModal() {
 	var items []ModalItem
 	for _, pid := range config.SortedProviderIDs(providers) {
 		pc := providers[pid]
-		models := pc.Models
-		if pc.DefaultModel != "" && len(models) == 0 {
-			models = []config.ModelConfig{{ID: pc.DefaultModel}}
+		if pc.Disabled {
+			continue
+		}
+		models := append([]config.ModelConfig(nil), pc.Models...)
+		include := func(id string) {
+			if id == "" {
+				return
+			}
+			for _, m := range models {
+				if m.ID == id {
+					return
+				}
+			}
+			models = append(models, config.ModelConfig{ID: id})
+		}
+		include(pc.DefaultModel)
+		if snap.ProviderID == pid {
+			include(snap.Model)
 		}
 		_, keySrc := config.ResolveProviderAPIKey(pid, pc, a.cfg.AgentSecrets)
 		badge := "no key"
 		if keySrc != "" {
 			badge = "ready"
 		}
+		if pid == "ollama" && keySrc == "" {
+			badge = "local"
+		}
 		for _, mod := range models {
 			pID, mID := pid, mod.ID
 			if mID == "" {
 				continue
 			}
-			items = append(items, ModalItem{
-				Label:  fmt.Sprintf("%s / %s", pID, mID),
-				Detail: pc.EffectiveName(pID),
-				Badge:  badge,
+			label := pID + " / " + mID
+			if pID == snap.ProviderID && mID == snap.Model {
+				label = "* " + label
+			}
+			detail := pc.EffectiveName(pID)
+			if win := llm.KnownContextWindow(mID, pc, a.cfg.NativeAgent.ContextWindow); win > 0 {
+				detail = fmt.Sprintf("%dk · %s", win/1000, detail)
+			}
+			items = append(items, ModalItem{Label: label, Detail: detail,
+				Badge: badge,
 				Action: func() {
-					ag.SetNativeProviderModel(pID, mID)
+					if err := ag.SetNativeProviderModel(pID, mID); err != nil {
+						a.Toast(err.Error())
+						return
+					}
 					a.Toast(fmt.Sprintf("Model: %s / %s", pID, mID))
 				},
 			})
@@ -622,7 +662,7 @@ func (a *App) openModelPickerModal() {
 	a.openModal(&Modal{
 		Title:       "Select LLM Provider & Model",
 		Placeholder: "Filter models…",
-		Hint:        "Enter selects model for current task",
+		Hint:        "* Current model · Enter selects for current task",
 		Filterable:  true,
 		Items:       items,
 	})

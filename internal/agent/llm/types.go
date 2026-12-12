@@ -368,6 +368,20 @@ func isLocalEndpoint(baseURL string) bool {
 	return false
 }
 
+// KnownContextWindow excludes fallback budgets for uncatalogued models.
+func KnownContextWindow(modelID string, pc config.LLMProviderConfig, global int) int {
+	_, known := lookupBuiltinModel(modelID)
+	for _, m := range pc.Models {
+		if strings.EqualFold(m.ID, modelID) && m.ContextWindow > 0 {
+			known = true
+		}
+	}
+	if !known && pc.ContextWindow <= 0 && global <= 0 {
+		return 0
+	}
+	return ResolveModelInfoWithOverrides(modelID, pc, global, 0).ContextWindow
+}
+
 // ResolveModelInfo resolves context window and pricing metadata for modelID,
 // giving precedence to explicit overrides in providerCfg.Models and providerCfg.
 func ResolveModelInfo(modelID string, providerCfg config.LLMProviderConfig) ModelInfo {

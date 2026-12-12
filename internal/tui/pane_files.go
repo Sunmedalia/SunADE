@@ -233,9 +233,9 @@ func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, p *core.Pane, _ *co
 			a.drawPill(rx, y, refLbl, a.styles.Surface.Foreground(a.palette.Info))
 			rel := snap.RelPath
 			a.registerClick(core.Rect{X: rx, Y: y, W: rw, H: 1}, func() {
-				ref := "@" + rel
+				ref := mentionPath(rel)
 				if lo, hi, ok := v.selectedRange(); ok {
-					ref = fmt.Sprintf("@%s:L%d-L%d", rel, lo+1, hi+1)
+					ref = fmt.Sprintf("%s:L%d-L%d", ref, lo+1, hi+1)
 					v.selAnchor = -1
 				}
 				a.sendRefToAgent(ws, ref)
@@ -558,12 +558,12 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 		}
 	case "enter", "@":
 		if snap.RelPath != "" {
-			ref := "@" + snap.RelPath
+			ref := mentionPath(snap.RelPath)
 			if lo, hi, ok := v.selectedRange(); ok {
-				ref = fmt.Sprintf("@%s:L%d-L%d", snap.RelPath, lo+1, hi+1)
+				ref = fmt.Sprintf("%s:L%d-L%d", ref, lo+1, hi+1)
 				v.selAnchor = -1
 			} else if len(snap.Lines) > 0 && name == "@" {
-				ref = fmt.Sprintf("@%s:L%d", snap.RelPath, v.codeLine+1)
+				ref = fmt.Sprintf("%s:L%d", ref, v.codeLine+1)
 			}
 			a.sendRefToAgent(ws, ref)
 		}

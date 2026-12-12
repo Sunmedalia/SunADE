@@ -190,7 +190,7 @@ func paneBusy(p *Pane) bool {
 		return false
 	}
 	if p.Agent != nil {
-		snap := p.Agent.Snapshot()
+		snap := p.Agent.summary()
 		if snap.TurnActive || len(snap.Permissions) > 0 {
 			return true
 		}

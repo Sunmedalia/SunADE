@@ -46,6 +46,7 @@ const (
 	// EventUserMessageInjected reports a queued steering / follow-up user
 	// message delivered into the running turn (SystemKind = "steering" | "follow_up").
 	EventUserMessageInjected
+	EventVerification
 )
 
 // Event carries one streaming harness notification.
@@ -85,6 +86,7 @@ type Event struct {
 
 // Options configures a Harness Session.
 type Options struct {
+	Interactive   bool // Native workbench references and post-edit verification
 	AgentName     string
 	WorkspaceKey  string
 	SessionID     string
@@ -117,6 +119,7 @@ var ErrSessionBusy = errors.New("harness: a prompt turn is already running for t
 
 // Session owns the full stateful Agent Harness runtime for one workspace conversation.
 type Session struct {
+	interactive         bool
 	mu                  sync.Mutex
 	emitMu              sync.Mutex // serializes onEvent callbacks (tools may run in parallel)
 	busy                atomic.Bool
@@ -227,6 +230,7 @@ func NewSession(opts Options) (*Session, error) {
 	}
 	sessCtx, sessCancel := context.WithCancel(context.Background())
 	s := &Session{
+		interactive:         opts.Interactive,
 		agentName:           opts.AgentName,
 		workspaceKey:        wsKey,
 		sessionDir:          opts.SessionDir,
@@ -828,6 +832,13 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	checkpoints.BeginTurn(turnID, summarizeLabel(userPrompt), beforeNodeID)
 	s.emit(Event{Kind: EventTurnStart, TurnID: turnID, Mode: mode})
 
+	if s.interactive {
+		extraContext = append(extraContext, s.referenceContext(ctx, focusPaths)...)
+		if ctx.Err() != nil {
+			s.emit(Event{Kind: EventTurnDone, TurnID: turnID, StopReason: acp.StopReasonCancelled})
+			return acp.StopReasonCancelled, nil
+		}
+	}
 	// Assemble user message (context blocks + prompt text).
 	var userParts []llm.ContentPart
 	for _, cb := range extraContext {
@@ -859,9 +870,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	}
 
 	// Lazily load project memory and session-pinned Tree-sitter Repo Map.
-	// Deliberately ignore ephemeral active-tab focusPaths so the static system
-	// prefix stays byte-identical across turns and preserves provider KV caches.
-	_ = focusPaths
+	// References live in user messages to keep the system prefix cacheable.
 	pm := s.ensureProjectMemory(ctx)
 	cfgSnap := s.runtimeConfigSnapshot()
 	repoMap := ""
@@ -870,6 +879,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	}
 
 	doom := &DoomLoopDetector{}
+	var checks verification
 	var (
 		editedAnyFile     bool
 		stopReason        = acp.StopReasonEndTurn
@@ -885,7 +895,24 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	// If persisting fails, the batch is put back at the front of its queue so the
 	// accepted input (text and context) stays recoverable via ClearQueues.
 	injectQueued := func(kind string, msgs []QueuedInput) error {
-		m := queuedUserMessage(msgs)
+		enriched := make([]QueuedInput, len(msgs))
+		copy(enriched, msgs)
+		if s.interactive {
+			for i := range enriched {
+				refs := s.referenceContext(ctx, enriched[i].Labels)
+				if len(refs) > 0 {
+					merged := make([]string, 0, len(enriched[i].ExtraContext)+len(refs))
+					merged = append(merged, enriched[i].ExtraContext...)
+					merged = append(merged, refs...)
+					enriched[i].ExtraContext = merged
+				}
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			s.requeueFront(kind, msgs)
+			return err
+		}
+		m := queuedUserMessage(enriched)
 		if _, err := store.Append(SessionNode{Kind: NodeMessage, Mode: mode, Provider: providerID, Model: model, Message: &m}); err != nil {
 			s.requeueFront(kind, msgs)
 			return fmt.Errorf("persist %s message: %w", kind, err)
@@ -905,6 +932,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	defer s.closeQueue()
 	s.turnCostNano.Store(0)
 
+turnLoop:
 	for step := 1; ; step++ {
 		if err := ctx.Err(); err != nil {
 			stopReason = acp.StopReasonCancelled
@@ -947,6 +975,10 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 		// Repeat until empty: input can arrive while a batch is being injected.
 		for steer := s.drainSteering(); len(steer) > 0; steer = s.drainSteering() {
 			if err := injectQueued(queueKindSteering, steer); err != nil {
+				if ctx.Err() != nil {
+					stopReason = acp.StopReasonCancelled
+					break turnLoop
+				}
 				return failTurn(err)
 			}
 		}
@@ -1008,7 +1040,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 							Kind:       EventCompacted,
 							TurnID:     turnID,
 							SystemKind: "compaction",
-							Text:       fmt.Sprintf("Pruned %d older tool output(s) to preserve context headroom (~%s tokens saved)", prunedCount, formatTokenCount(saved)),
+							Text:       fmt.Sprintf("Pruned %d tool outputs (%s → %s tokens, ~%s saved)", prunedCount, formatTokenCount(estTokens), formatTokenCount(prunedEst), formatTokenCount(saved)),
 						})
 					}
 				}
@@ -1070,6 +1102,10 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 		lateSteered := false
 		for steer := s.drainSteering(); len(steer) > 0; steer = s.drainSteering() {
 			if err := injectQueued(queueKindSteering, steer); err != nil {
+				if ctx.Err() != nil {
+					stopReason = acp.StopReasonCancelled
+					break turnLoop
+				}
 				return failTurn(err)
 			}
 			lateSteered = true
@@ -1147,6 +1183,10 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 			}
 		})
 
+		// Chat-compatible providers may stream reasoning without a block-end event.
+		if s.interactive && !thinkingStarted.IsZero() {
+			s.emit(Event{Kind: EventThinkingDone, TurnID: turnID, MessageID: msgID, DurationMs: time.Since(thinkingStarted).Milliseconds()})
+		}
 		if err != nil {
 			if errors.Is(err, llm.ErrContextOverflow) && !overflowRetried {
 				overflowRetried = true
@@ -1211,16 +1251,31 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 			if s.hasSteering() {
 				continue
 			}
+			if s.interactive && checks.edited && !checks.reminded && checks.result == "" && config.IsWritableMode(mode) && mapStopReason(stepStop) == acp.StopReasonEndTurn && ctx.Err() == nil {
+				checks.reminded = true
+				reminder := llm.Message{Role: llm.RoleUser, Parts: []llm.ContentPart{{Type: "text", Text: "[Dodo verification] Unless the user declined checks, run a relevant targeted test, build or lint check for your latest edits using Bash. Respect approval decisions. If unavailable or inappropriate, explain why. Report failures accurately."}}}
+				if _, err := store.Append(SessionNode{Kind: NodeMessage, Mode: mode, Message: &reminder}); err != nil {
+					return failTurn(err)
+				}
+				s.emit(Event{Kind: EventVerification, TurnID: turnID, Status: "running", Text: "Checking latest edits"})
+				continue
+			}
 			// The turn would end here: deliver queued input atomically or close the
 			// queue so later Steer/FollowUp calls are rejected (never lost).
 			switch kind, msgs := s.takeQueuedOrClose(); kind {
 			case queueKindSteering:
 				continue // delivered at the loop top after the budget gate
 			case queueKindFollowUp:
+				checks.finish(s, turnID)
 				if err := injectQueued(kind, msgs); err != nil {
+					if ctx.Err() != nil {
+						stopReason = acp.StopReasonCancelled
+						break turnLoop
+					}
 					return failTurn(err)
 				}
 				// A follow-up is a new user request: per-request budgets restart.
+				checks = verification{}
 				step = 0
 				s.turnCostNano.Store(0)
 				stage2Compactions = 0
@@ -1232,7 +1287,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 		}
 
 		// Execute tool calls: parallel for pure read-only batches, strictly serial for mutations.
-		results, doomHalt, doomNotice, stepEdited := s.executeToolBatch(ctx, turnID, mode, cfgSnap, pendingCalls, argErrs, doom)
+		results, doomHalt, doomNotice, stepEdited := s.executeToolBatch(ctx, turnID, mode, cfgSnap, pendingCalls, argErrs, doom, &checks)
 		if stepEdited {
 			editedAnyFile = true
 		}
@@ -1255,6 +1310,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 		}
 	}
 
+	checks.finish(s, turnID)
 	if cp, err := checkpoints.CommitTurn(); err != nil {
 		s.emit(Event{Kind: EventSystemNotice, TurnID: turnID, IsError: true, Text: "Failed to save checkpoint: " + err.Error()})
 	} else if cp != nil {
@@ -1282,7 +1338,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	return stopReason, nil
 }
 
-func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfgSnap config.NativeAgentConfig, calls []llm.ContentPart, argErrs []string, doom *DoomLoopDetector) (parts []llm.ContentPart, doomHalt bool, doomNotice string, edited bool) {
+func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfgSnap config.NativeAgentConfig, calls []llm.ContentPart, argErrs []string, doom *DoomLoopDetector, checks *verification) (parts []llm.ContentPart, doomHalt bool, doomNotice string, edited bool) {
 	outputs := make([]tools.ToolOutput, len(calls))
 	durations := make([]time.Duration, len(calls))
 	skipped := make([]bool, len(calls))
@@ -1440,6 +1496,11 @@ func (s *Session) executeToolBatch(ctx context.Context, turnID, mode string, cfg
 		}
 		if len(out.Diffs) > 0 && !out.IsError {
 			edited = true
+			if s.interactive {
+				*checks = verification{edited: true, reminded: checks.reminded}
+			}
+		} else if s.interactive && checks.edited && !skipped[i] && call.ToolName == "Bash" {
+			checks.observe(out)
 		}
 
 		if !skipped[i] {

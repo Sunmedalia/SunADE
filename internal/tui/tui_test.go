@@ -43,6 +43,7 @@ func newTestApp(t *testing.T, w, h int) (*App, tcell.Screen, vt.MockTerm, string
 		Screen:  scr,
 		Version: "0.2.0-test",
 	})
+	app.ascii = false // Glyph assertions are independent of the test runner terminal.
 	app.Draw()
 	return app, scr, mt, dir
 }
@@ -590,6 +591,76 @@ func TestFilesMouseWheelScrollsCode(t *testing.T) {
 	}
 }
 
+func TestWorkbenchResponsiveTranscript(t *testing.T) {
+	for _, size := range [][2]int{{140, 40}, {120, 32}, {80, 24}, {60, 20}} {
+		app, scr, _, _ := newTestApp(t, size[0], size[1])
+		ws := app.mgr.ActiveWorkspace()
+		p := ws.ActivePane()
+		v := app.agentView(p.ID)
+		v.insertText("请读 @\"my file.go\":L1-L3 和 @main.go")
+		if got := mentions(string(v.input)); len(got) != 2 || got[0] != "my file.go:L1-L3" {
+			t.Fatal(got)
+		}
+		v.removeMention("my file.go:L1-L3")
+		if got := mentions(string(v.input)); len(got) != 1 || got[0] != "main.go" {
+			t.Fatal(got)
+		}
+		for _, ascii := range []bool{true, false} {
+			app.ascii = ascii
+			if ascii {
+				preset, _ := config.FindTheme("dodo-paper")
+				app.palette, app.styles = buildTheme(preset.Theme)
+			}
+			app.Draw()
+			if !strings.Contains(screenText(scr), "@main.go") {
+				t.Fatal("reference missing")
+			}
+			r := core.Rect{X: 0, Y: 0, W: size[0], H: size[1]}
+			snap := core.AgentSnapshot{Items: []core.TranscriptItem{
+				{ID: "1", Kind: core.ItemUser, Text: "这是一个测试"},
+				{ID: "2", Kind: core.ItemToolCall, ToolName: "Read", ToolStatus: "done", Title: "Read x"},
+				{ID: "3", Kind: core.ItemToolCall, ToolName: "Grep", ToolStatus: "done", Title: "Find y"},
+				{ID: "4", Kind: core.ItemAssistant, Text: "## Result\n- hello\n`code`\n| X | Y |\n|---|---|\n| 1 | 2 |\n```go\nfunc demo() {}\n```"},
+			}}
+			v.expanded = nil
+			app.drawAgentTranscript(r, snap, v, p.Agent)
+			if len(v.blocks) != 1 || v.blocks[0] != "group:2" || !strings.Contains(screenText(scr), "Explored") {
+				t.Fatal("grouping failed")
+			}
+			v.selectBlock("[")
+			v.toggle(p.Agent, v.selected)
+			app.drawAgentTranscript(r, snap, v, p.Agent)
+			if len(v.blocks) != 3 || !strings.Contains(screenText(scr), "Read x") {
+				t.Fatal("expansion failed")
+			}
+		}
+	}
+}
+
+func TestLongTranscriptAnchor(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 80, 24)
+	ag := app.mgr.ActiveWorkspace().PrimaryAgent()
+	for i := 0; i < 1000; i++ {
+		ag.AppendSystem("history")
+	}
+	app.Draw()
+	v := app.agentView(app.mgr.ActiveWorkspace().ActivePane().ID)
+	v.scrollBy(50)
+	app.Draw()
+	ag.AppendSystem("another message")
+	app.Draw()
+	if v.scrollLines != 51 || len(v.cache) != 1001 {
+		t.Fatalf("scroll=%d cache=%d", v.scrollLines, len(v.cache))
+	}
+	if err := ag.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	app.Draw()
+	if len(v.cache) != 0 {
+		t.Fatal("stale cache")
+	}
+}
+
 func TestUppercaseLocalKeysReachTheirHandlers(t *testing.T) {
 	app, _, _, dir := newTestApp(t, 140, 40)
 	ws := app.mgr.ActiveWorkspace()
@@ -622,9 +693,10 @@ func TestUppercaseLocalKeysReachTheirHandlers(t *testing.T) {
 		t.Fatalf("expected G to jump back to the bottom, got %d", av.scrollLines)
 	}
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "g", tcell.ModNone))
+	av.selected = "block-1"
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "G", tcell.ModShift))
-	if av.scrollLines != 0 {
-		t.Fatalf("expected Shift+G to jump back to the bottom, got %d", av.scrollLines)
+	if av.scrollLines != 0 || av.selected != "" {
+		t.Fatalf("expected Shift+G to jump back to the bottom and clear selection, got scroll=%d selected=%q", av.scrollLines, av.selected)
 	}
 }
 

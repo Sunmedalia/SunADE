@@ -436,7 +436,7 @@ func (m *WorkspaceManager) WorkspaceStatuses() []WorkspaceStatus {
 		}
 		for _, p := range ws.Panes {
 			if p.Agent != nil {
-				as := p.Agent.Snapshot()
+				as := p.Agent.summary()
 				if as.TurnActive {
 					st.RunningCount++
 				}
@@ -464,7 +464,7 @@ func (m *WorkspaceManager) GlobalStats() GlobalStats {
 		for _, p := range ws.Panes {
 			if p.Agent != nil {
 				g.ActiveAgents++
-				as := p.Agent.Snapshot()
+				as := p.Agent.summary()
 				if as.TurnActive {
 					g.RunningAgents++
 				}
@@ -902,7 +902,7 @@ func (m *WorkspaceManager) JumpToPendingPermission() (*Workspace, *Pane, *Pendin
 			for _, id := range tab.allPaneIDs() {
 				p := ws.Panes[id]
 				if p != nil && p.Agent != nil {
-					snap := p.Agent.Snapshot()
+					snap := p.Agent.summary()
 					if len(snap.Permissions) > 0 {
 						m.focusPaneLocked(ws, p)
 						tab.ZoomedPaneID = 0

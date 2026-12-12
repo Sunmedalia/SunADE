@@ -279,6 +279,8 @@ func (a *App) Run(ctx context.Context) error {
 	defer signal.Stop(sigCh)
 
 	ticker := time.NewTicker(80 * time.Millisecond)
+	frames := time.NewTicker(time.Second / 30)
+	defer frames.Stop()
 	defer ticker.Stop()
 
 	a.Draw()
@@ -299,7 +301,12 @@ func (a *App) Run(ctx context.Context) error {
 			}
 			a.HandleEvent(ev)
 			a.Draw()
-		case <-a.notifyCh:
+		case <-frames.C:
+			select {
+			case <-a.notifyCh:
+			default:
+				continue
+			}
 			a.Draw()
 		case <-ticker.C:
 			stats := a.mgr.GlobalStats()
@@ -313,7 +320,7 @@ func (a *App) Run(ctx context.Context) error {
 				needDraw = true
 			}
 			if needDraw {
-				a.Draw()
+				a.Notify()
 			}
 		}
 	}
@@ -389,6 +396,8 @@ func (a *App) RunDaemon(ctx context.Context) error {
 	}
 
 	ticker := time.NewTicker(100 * time.Millisecond)
+	frames := time.NewTicker(time.Second / 30)
+	defer frames.Stop()
 	defer ticker.Stop()
 	defer detachScreen(daemon.DetachShutdown)
 
@@ -426,17 +435,23 @@ func (a *App) RunDaemon(ctx context.Context) error {
 				continue
 			}
 			a.Draw()
-		case <-a.notifyCh:
+		case <-frames.C:
+			select {
+			case <-a.notifyCh:
+			default:
+				continue
+			}
 			a.updateDaemonState(a.screen != nil)
 			a.Draw()
 		case <-ticker.C:
 			stats := a.mgr.GlobalStats()
 			if stats.RunningAgents > 0 {
 				a.animFrame++
-				a.Draw()
-			} else if a.toast != "" && time.Now().After(a.toastUntil) {
+				a.Notify()
+			}
+			if a.toast != "" && time.Now().After(a.toastUntil) {
 				a.toast = ""
-				a.Draw()
+				a.Notify()
 			}
 		}
 	}

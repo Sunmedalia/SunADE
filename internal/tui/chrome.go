@@ -381,9 +381,14 @@ func (a *App) taskBadge(st core.WorkspaceStatus, rowSt tcell.Style) (string, tce
 func (a *App) focusHints() string {
 	switch a.focus {
 	case FocusAgentInput:
+		if ws := a.mgr.ActiveWorkspace(); ws != nil {
+			if p := ws.ActivePane(); p != nil && p.Agent != nil && p.Agent.RunningNative() {
+				return "Enter Steer · Ctrl+G Queue · Ctrl+C Cancel · Esc Browse"
+			}
+		}
 		return "Enter Send · Alt+Enter Newline · Tab Mode · / Cmd · @ File"
 	case FocusAgentLog:
-		return "j/k Scroll · Space Collapse · Esc Input"
+		return "[ / ] Select · Space Toggle · j/k Scroll · G Latest · Esc Input"
 	case FocusTerminal:
 		return "PTY Live · Shift+PgUp Scroll · Alt+T Hide · ^Space Prefix"
 	case FocusDiff:
