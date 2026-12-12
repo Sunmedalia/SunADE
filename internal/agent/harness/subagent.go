@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -19,10 +20,14 @@ import (
 // never gain capabilities its parent does not have (verify, which may run
 // commands, requires a writable workspace and a parent in code mode).
 func (s *Session) runSubagent(ctx context.Context, parentMode string, req tools.SubagentRequest) (string, error) {
-	return s.runSubagentWithConfig(ctx, parentMode, s.runtimeConfigSnapshot(), req)
+	return s.runSubagentTurn(ctx, "", parentMode, s.runtimeConfigSnapshot(), req)
 }
 
 func (s *Session) runSubagentWithConfig(ctx context.Context, parentMode string, cfgSnap config.NativeAgentConfig, req tools.SubagentRequest) (string, error) {
+	return s.runSubagentTurn(ctx, "", parentMode, cfgSnap, req)
+}
+
+func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string, cfgSnap config.NativeAgentConfig, req tools.SubagentRequest) (string, error) {
 	role := strings.ToLower(strings.TrimSpace(req.Role))
 	if role == "" {
 		role = "explore"
@@ -60,6 +65,7 @@ func (s *Session) runSubagentWithConfig(ctx context.Context, parentMode string, 
 	subID := fmt.Sprintf("sub-%s-%s", role, randomHex(3))
 	s.emit(Event{
 		Kind:         EventSubagentStart,
+		TurnID:       turnID,
 		SubagentID:   subID,
 		SubagentRole: role,
 		Title:        fmt.Sprintf("Subagent[%s] (%s)", role, subModel),
@@ -98,6 +104,7 @@ func (s *Session) runSubagentWithConfig(ctx context.Context, parentMode string, 
 	toolSpecs := subReg.SpecsForMode(mode, false)
 
 	streamRetries := 0
+	overflowTrimmed := false
 	doom := &DoomLoopDetector{}
 	finished := false
 	budgetPaused := false
@@ -106,7 +113,7 @@ func (s *Session) runSubagentWithConfig(ctx context.Context, parentMode string, 
 	}
 	for step := 1; step <= maxSteps; step++ {
 		if err := ctx.Err(); err != nil {
-			s.emit(Event{Kind: EventSubagentDone, SubagentID: subID, SubagentRole: role, IsError: true, Text: "cancelled"})
+			s.emit(Event{Kind: EventSubagentDone, TurnID: turnID, SubagentID: subID, SubagentRole: role, IsError: true, Text: "cancelled"})
 			return "", err
 		}
 		if s.costBudgetExceeded(maxCostUSD()) {
@@ -137,6 +144,19 @@ func (s *Session) runSubagentWithConfig(ctx context.Context, parentMode string, 
 		})
 		subUsage.Add(u)
 		s.recordSubagentUsage(u)
+		if err != nil && ctx.Err() == nil && errors.Is(err, llm.ErrContextOverflow) && !overflowTrimmed && len(messages) > 3 {
+			overflowTrimmed = true
+			summary := BuildExtractiveFallbackSummary(messages, "")
+			tailStart := max(1, len(messages)-2)
+			trimmed := []llm.Message{
+				messages[0],
+				{Role: llm.RoleUser, Parts: []llm.ContentPart{{Type: "text", Text: "[Subagent Context Compacted]\n" + summary}}},
+			}
+			trimmed = append(trimmed, messages[tailStart:]...)
+			messages = trimmed
+			step--
+			continue
+		}
 		if err != nil && ctx.Err() == nil && isRetryableStreamError(err) && streamRetries < maxStreamRetries {
 			streamRetries++
 			if sleepCtx(ctx, time.Duration(streamRetries)*streamRetryBackoff) {
@@ -145,9 +165,10 @@ func (s *Session) runSubagentWithConfig(ctx context.Context, parentMode string, 
 			}
 		}
 		if err != nil {
-			s.emit(Event{Kind: EventSubagentDone, SubagentID: subID, SubagentRole: role, IsError: true, Text: err.Error()})
+			s.emit(Event{Kind: EventSubagentDone, TurnID: turnID, SubagentID: subID, SubagentRole: role, IsError: true, Text: err.Error()})
 			return "", err
 		}
+		streamRetries = 0
 
 		aParts := append([]llm.ContentPart(nil), thinkingParts...)
 		if assistantText.Len() > 0 {
@@ -260,6 +281,7 @@ func (s *Session) runSubagentWithConfig(ctx context.Context, parentMode string, 
 	}
 	s.emit(Event{
 		Kind:         EventSubagentDone,
+		TurnID:       turnID,
 		SubagentID:   subID,
 		SubagentRole: role,
 		Title:        fmt.Sprintf("Subagent[%s] finished (%d in / %d out)", role, subUsage.TotalPromptTokens(), subUsage.OutputTokens),
@@ -280,6 +302,7 @@ var subagentDeniedTools = map[string]bool{
 	"Write":          true,
 	"spawn_subagent": true,
 	"update_plan":    true,
+	"load_skill":     true,
 }
 
 // buildSubagentRegistry builds a strict WHITELIST registry for a subagent role:

@@ -62,11 +62,8 @@ func (p *GeminiProvider) Stream(ctx context.Context, req StreamRequest, onEvent 
 	if req.Temperature != nil {
 		genCfg["temperature"] = *req.Temperature
 	}
-	if budget := geminiThinkingBudget(req.ReasoningEffort, modelInfo.SupportsThinking); budget > 0 {
-		genCfg["thinkingConfig"] = map[string]any{
-			"thinkingBudget":  budget,
-			"includeThoughts": true,
-		}
+	if tc := geminiThinkingConfig(req.Model, req.ReasoningEffort, modelInfo.SupportsThinking); len(tc) > 0 {
+		genCfg["thinkingConfig"] = tc
 	}
 
 	payload := map[string]any{
@@ -134,6 +131,19 @@ func (p *GeminiProvider) Stream(ctx context.Context, req StreamRequest, onEvent 
 	hasToolCalls := false
 	sawFinish := false
 
+	var thinkBuf strings.Builder
+	flushThinking := func() {
+		if thinkBuf.Len() == 0 {
+			return
+		}
+		txt := thinkBuf.String()
+		thinkBuf.Reset()
+		if onEvent != nil {
+			blk := ContentPart{Type: "thinking", Text: txt}
+			onEvent(StreamEvent{Kind: EventThinkingBlockDone, Block: &blk})
+		}
+	}
+
 	err = scanSSE(ctx, resp.Body, func(ev sseEvent) error {
 		data := strings.TrimSpace(ev.Data)
 		if data == "" || data == "[DONE]" {
@@ -183,6 +193,7 @@ func (p *GeminiProvider) Stream(ctx context.Context, req StreamRequest, onEvent 
 		for _, cand := range chunk.Candidates {
 			for _, part := range cand.Content.Parts {
 				if part.FunctionCall != nil {
+					flushThinking()
 					hasToolCalls = true
 					callSeq++
 					callID := part.FunctionCall.ID
@@ -199,15 +210,22 @@ func (p *GeminiProvider) Stream(ctx context.Context, req StreamRequest, onEvent 
 					continue
 				}
 				if part.Thought {
-					// Thought summaries are display-only; their signatures are not
-					// replayed (never merged into a combined thinking signature).
-					if onEvent != nil && part.Text != "" {
-						onEvent(StreamEvent{Kind: EventThinkingDelta, Text: part.Text})
+					if part.Text != "" {
+						if thinkBuf.Len() == 0 && onEvent != nil {
+							onEvent(StreamEvent{Kind: EventThinkingStart})
+						}
+						thinkBuf.WriteString(part.Text)
+						if onEvent != nil {
+							onEvent(StreamEvent{Kind: EventThinkingDelta, Text: part.Text})
+						}
 					}
 					continue
 				}
-				if part.Text != "" && onEvent != nil {
-					onEvent(StreamEvent{Kind: EventTextDelta, Text: part.Text})
+				if part.Text != "" {
+					flushThinking()
+					if onEvent != nil {
+						onEvent(StreamEvent{Kind: EventTextDelta, Text: part.Text})
+					}
 				}
 			}
 			if cand.FinishReason != "" {
@@ -225,6 +243,7 @@ func (p *GeminiProvider) Stream(ctx context.Context, req StreamRequest, onEvent 
 	if err != nil {
 		return usage, stopReason, err
 	}
+	flushThinking()
 	if !sawFinish {
 		return usage, stopReason, newTruncatedError(p.id, "missing finishReason")
 	}
@@ -348,6 +367,88 @@ func newGeminiCallPrefix() string {
 		return fmt.Sprintf("gemini_call_%x", time.Now().UnixNano())
 	}
 	return "gemini_call_" + hex.EncodeToString(b[:])
+}
+
+func geminiThinkingConfig(model, effort string, supported bool) map[string]any {
+	if !supported {
+		return nil
+	}
+	eff := strings.ToLower(strings.TrimSpace(effort))
+	lower := strings.ToLower(strings.TrimSpace(model))
+	if i := strings.LastIndex(lower, "/"); i >= 0 {
+		lower = lower[i+1:]
+	}
+	if eff == "off" || eff == "none" {
+		// Explicitly disable or minimize thinking and suppress thought summaries.
+		if strings.HasPrefix(lower, "gemini-3") {
+			return map[string]any{
+				"thinkingLevel":   gemini3ThinkingLevel(lower, eff),
+				"includeThoughts": false,
+			}
+		}
+		if strings.HasPrefix(lower, "gemini-2.5-pro") {
+			// Gemini 2.5 Pro does not permit budget 0; 128 is the minimum supported budget.
+			return map[string]any{
+				"thinkingBudget":  128,
+				"includeThoughts": false,
+			}
+		}
+		return map[string]any{
+			"thinkingBudget":  0,
+			"includeThoughts": false,
+		}
+	}
+	if strings.HasPrefix(lower, "gemini-3") {
+		if eff == "" {
+			return map[string]any{"includeThoughts": true}
+		}
+		return map[string]any{
+			"thinkingLevel":   gemini3ThinkingLevel(lower, eff),
+			"includeThoughts": true,
+		}
+	}
+	if eff == "" {
+		// Gemini 2.5 models think by default; requesting includeThoughts exposes summaries.
+		if strings.HasPrefix(lower, "gemini-2.5") {
+			return map[string]any{"includeThoughts": true}
+		}
+		return nil
+	}
+	if budget := geminiThinkingBudget(eff, supported); budget > 0 {
+		return map[string]any{
+			"thinkingBudget":  budget,
+			"includeThoughts": true,
+		}
+	}
+	return nil
+}
+
+// gemini3ThinkingLevel maps an effort level to the nearest valid thinkingLevel supported
+// by the given Gemini 3 model family:
+//   - gemini-3-pro* / gemini-3.0-pro*: low, high (minimum is "low"; no "minimal" or "medium")
+//   - gemini-3.1-pro* (and other gemini-3.*-pro*): low, medium, high (minimum is "low"; no "minimal")
+//   - gemini-3-flash* / other gemini-3*: minimal, low, medium, high (minimum is "minimal")
+func gemini3ThinkingLevel(lowerModel, effort string) string {
+	isPro := strings.Contains(lowerModel, "-pro")
+	is30Pro := strings.HasPrefix(lowerModel, "gemini-3-pro") || strings.HasPrefix(lowerModel, "gemini-3.0-pro")
+	switch effort {
+	case "off", "none":
+		if isPro {
+			return "low"
+		}
+		return "minimal"
+	case "low":
+		return "low"
+	case "medium":
+		if is30Pro {
+			return "high"
+		}
+		return "medium"
+	case "high", "max":
+		return "high"
+	default:
+		return effort
+	}
 }
 
 func geminiThinkingBudget(effort string, supported bool) int {

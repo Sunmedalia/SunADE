@@ -37,15 +37,23 @@
   "nativeAgent": {
     "defaultProvider": "anthropic",
     "defaultModel": "claude-sonnet-4-5",
+    "subagentProvider": "",
+    "subagentModel": "",
     "defaultMode": "auto",
+    "reasoningEffort": "medium",
     "maxStepsPerTurn": 0,
+    "maxCostUSDPerTurn": 0,
     "autoCompact": true,
     "compactionThreshold": 0.80,
     "enableRepoMap": true,
     "sandboxCommands": false,
     "sensitiveFilePolicy": "confirm",
+    "requireCommandPermission": false,
+    "permissionTimeoutSec": 0,
     "ui": {
-      "thinkingDisplay": "stream_collapse"
+      "thinkingDisplay": "stream_collapse",
+      "showToolArgs": true,
+      "showTimestamps": true
     },
     "skills": {
       "disabled": []
@@ -72,6 +80,13 @@
         "baseURL": "https://generativelanguage.googleapis.com/v1beta",
         "apiKeyEnv": "GEMINI_API_KEY",
         "defaultModel": "gemini-2.5-pro"
+      },
+      "deepseek": {
+        "kind": "openai-chat",
+        "name": "DeepSeek",
+        "baseURL": "https://api.deepseek.com/v1",
+        "apiKeyEnv": "DEEPSEEK_API_KEY",
+        "defaultModel": "deepseek-reasoner"
       },
       "ollama": {
         "kind": "openai-chat",

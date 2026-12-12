@@ -38,11 +38,28 @@ type nativeRunner struct {
 	ctrl *AgentController
 }
 
-func (a *AgentController) initNativeRunner() (agentRunner, error) {
+type nativeRunnerInit struct {
+	runner     *nativeRunner
+	cfgVersion uint64
+	providerID string
+	model      string
+	mode       string
+	effort     string
+}
+
+func (a *AgentController) initNativeRunner() (nativeRunnerInit, error) {
+	return a.initNativeRunnerWithSession("")
+}
+
+func (a *AgentController) initNativeRunnerWithSession(sessionID string) (nativeRunnerInit, error) {
 	a.mu.RLock()
+	initVer := a.cfgVersion
 	cfg := a.cfg
 	root := a.root
 	mode := a.mode
+	modelOverridden := a.modelOverridden
+	overrideProvID := a.providerID
+	overrideModel := a.model
 	factory := a.providerFactory
 	a.mu.RUnlock()
 
@@ -54,16 +71,36 @@ func (a *AgentController) initNativeRunner() (agentRunner, error) {
 		na.DefaultMode = mode
 	}
 	provID, provCfg, model := config.ResolveActiveNativeProvider(na, cfg.AgentSecrets)
+	if modelOverridden && overrideProvID != "" && overrideModel != "" {
+		if pc, ok := na.Providers[overrideProvID]; ok && !pc.Disabled {
+			provID, provCfg, model = overrideProvID, pc, overrideModel
+		}
+	}
 	if provID == "" || model == "" {
-		return nil, errors.New("no LLM provider/model configured — open Command Palette (Ctrl+K) → Configure Model / API Key, or set ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY")
+		return nativeRunnerInit{}, errors.New("no LLM provider/model configured — open Command Palette (Ctrl+K) → Configure Model / API Key, or set ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY")
 	}
 	apiKey, _ := config.ResolveProviderAPIKey(provID, provCfg, cfg.AgentSecrets)
 	if factory == nil {
-		return nil, errors.New("LLM provider factory is not set")
+		return nativeRunnerInit{}, errors.New("LLM provider factory is not set")
 	}
 	prov, err := factory(provID, provCfg, apiKey, "")
 	if err != nil {
-		return nil, fmt.Errorf("init %s provider: %w", provID, err)
+		return nativeRunnerInit{}, fmt.Errorf("init %s provider: %w", provID, err)
+	}
+
+	var subProv llm.Provider
+	subModel := strings.TrimSpace(na.SubagentModel)
+	subProvID := strings.TrimSpace(na.SubagentProvider)
+	if subProvID != "" {
+		if spCfg, ok := na.Providers[subProvID]; ok && !spCfg.Disabled {
+			spKey, _ := config.ResolveProviderAPIKey(subProvID, spCfg, cfg.AgentSecrets)
+			if sp, spErr := factory(subProvID, spCfg, spKey, ""); spErr == nil {
+				subProv = sp
+				if subModel == "" {
+					subModel = spCfg.DefaultModel
+				}
+			}
+		}
 	}
 
 	localHost := agent.NewLocalHostEnv(root, false, false)
@@ -78,6 +115,7 @@ func (a *AgentController) initNativeRunner() (agentRunner, error) {
 		Interactive:         true,
 		AgentName:           config.NativeAgentID,
 		WorkspaceKey:        root,
+		SessionID:           sessionID,
 		ConfigDir:           configDir,
 		Config:              na,
 		MCPSecrets:          cfg.AgentMCPSecrets,
@@ -86,21 +124,30 @@ func (a *AgentController) initNativeRunner() (agentRunner, error) {
 		ProviderCfg:         provCfg,
 		Provider:            prov,
 		Model:               model,
+		SubagentProvider:    subProv,
+		SubagentModel:       subModel,
 		Host:                bridge,
 		OnEvent:             a.handleHarnessEvent,
 	})
 	if err != nil {
-		return nil, err
+		return nativeRunnerInit{}, err
 	}
 
-	a.mu.Lock()
-	a.providerID = provID
-	a.model = model
-	a.mode = sess.Mode()
-	a.mu.Unlock()
-	a.emitNotify()
+	// Connect configured MCP servers asynchronously without blocking first prompt.
+	go func() {
+		mcpCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_ = sess.ConnectMCPServers(mcpCtx)
+	}()
 
-	return &nativeRunner{sess: sess, ctrl: a}, nil
+	return nativeRunnerInit{
+		runner:     &nativeRunner{sess: sess, ctrl: a},
+		cfgVersion: initVer,
+		providerID: provID,
+		model:      model,
+		mode:       sess.Mode(),
+		effort:     na.ReasoningEffort,
+	}, nil
 }
 
 func boundedDetail(text string) string {
@@ -160,48 +207,101 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 			a.state = "paused"
 			a.appendSystemLocked("Stopped · " + ev.StopReason)
 		}
+		a.finishOpenThinkingLocked(ui)
 		for i := range a.items {
 			it := &a.items[i]
 			if it.ToolStatus == "running" {
 				it.ToolStatus = "stopped"
 			}
 		}
+	case harness.EventStepReset:
+		if ev.MessageID != "" {
+			kept := a.items[:0]
+			for _, it := range a.items {
+				if it.StepID == ev.MessageID {
+					continue
+				}
+				if it.ToolStatus == "running" {
+					continue
+				}
+				kept = append(kept, it)
+			}
+			a.items = kept
+		}
+	case harness.EventEffortChanged:
+		a.reasoningEffort = ev.Effort
 	case harness.EventSubagentStart:
+		subKey := fmt.Sprintf("%d/sub/%s", a.sessionSeq, ev.SubagentID)
 		title := strings.SplitN(ev.Text, "\n", 2)[0]
-		a.upsertToolCallLocked(ev.SubagentID, "agent", "Agent · "+ev.SubagentRole+" · "+title, "running", boundedDetail(ev.Text), 0)
+		a.upsertToolCallLocked(subKey, "agent", "Agent · "+ev.SubagentRole+" · "+title, "running", boundedDetail(ev.Text), 0)
 	case harness.EventSubagentDone:
+		subKey := fmt.Sprintf("%d/sub/%s", a.sessionSeq, ev.SubagentID)
 		status := "done"
 		if ev.IsError {
 			status = "failed"
 		}
-		it := a.upsertToolCallLocked(ev.SubagentID, "agent", "", status, boundedDetail(ev.Text), 0)
+		it := a.upsertToolCallLocked(subKey, "agent", "", status, boundedDetail(ev.Text), 0)
 		it.DurationMs = time.Since(it.CreatedAt).Milliseconds()
-		if ev.IsError {
+		if ev.IsError && !it.Manual {
 			it.Collapsed = false
 		}
+	case harness.EventThinkingStart:
+		if n := len(a.items); n == 0 || a.items[n-1].Kind != ItemThinking || a.items[n-1].Finished {
+			a.appendItemLocked(TranscriptItem{
+				Kind:      ItemThinking,
+				StepID:    ev.MessageID,
+				Collapsed: ui.EffectiveThinkingDisplay() == config.ThinkingDisplayCollapsed,
+				CreatedAt: time.Now(),
+			})
+		}
 	case harness.EventThinkingDone:
+		found := false
 		for i := len(a.items) - 1; i >= 0; i-- {
 			it := &a.items[i]
 			if it.Kind == ItemThinking && !it.Finished {
+				found = true
 				it.Finished = true
 				it.DurationMs = ev.DurationMs
 				if !it.Manual {
 					it.Collapsed = ui.EffectiveThinkingDisplay() != config.ThinkingDisplayExpanded
 				}
 				if ev.Redacted {
-					it.Text = "[redacted]"
-					it.Collapsed = true
+					if strings.TrimSpace(it.Text) == "" {
+						it.Text = "[Encrypted reasoning (redacted)]"
+					}
+					if !it.Manual {
+						it.Collapsed = true
+					}
 				}
 				break
 			}
 		}
+		if !found && ev.Redacted {
+			a.appendItemLocked(TranscriptItem{
+				Kind:       ItemThinking,
+				StepID:     ev.MessageID,
+				Text:       "[Encrypted reasoning (redacted)]",
+				Finished:   true,
+				DurationMs: ev.DurationMs,
+				Collapsed:  true,
+				CreatedAt:  time.Now(),
+			})
+		}
 
 	case harness.EventTextDelta:
 		a.appendDeltaLocked(ItemAssistant, ev.Text)
+		if n := len(a.items); n > 0 && a.items[n-1].Kind == ItemAssistant && a.items[n-1].StepID == "" {
+			a.items[n-1].StepID = ev.MessageID
+		}
 	case harness.EventThinkingDelta:
 		a.appendDeltaLocked(ItemThinking, ev.Text)
-		if n := len(a.items); n > 0 && a.items[n-1].Kind == ItemThinking && !a.items[n-1].Manual {
-			a.items[n-1].Collapsed = ui.EffectiveThinkingDisplay() == config.ThinkingDisplayCollapsed
+		if n := len(a.items); n > 0 && a.items[n-1].Kind == ItemThinking {
+			if a.items[n-1].StepID == "" {
+				a.items[n-1].StepID = ev.MessageID
+			}
+			if !a.items[n-1].Manual {
+				a.items[n-1].Collapsed = ui.EffectiveThinkingDisplay() == config.ThinkingDisplayCollapsed
+			}
 		}
 	case harness.EventPlanUpdate:
 		a.plan = append([]acp.PlanEntry(nil), ev.Plan...)
@@ -245,7 +345,7 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 			if len(providers) == 0 {
 				providers = config.DefaultNativeAgentProviders()
 			}
-			if llm.KnownContextWindow(a.model, providers[a.providerID], a.cfg.NativeAgent.ContextWindow) > 0 {
+			if ev.ContextWindowExplicit || llm.KnownContextWindow(a.model, providers[a.providerID], a.cfg.NativeAgent.ContextWindow) > 0 {
 				a.contextWindow = ev.ContextWindow
 			} else {
 				a.contextWindow = 0
@@ -278,21 +378,25 @@ func (r *nativeRunner) SetMode(mode string) error {
 	return r.sess.SetMode(mode)
 }
 
-func (r *nativeRunner) Rewind(ctx context.Context) (string, error) {
+func (r *nativeRunner) Rewind(ctx context.Context, checkpointID string) (string, error) {
 	cps := r.sess.Checkpoints()
 	if len(cps) == 0 {
 		return "", errors.New("no checkpoints available to rewind")
 	}
-	last := cps[len(cps)-1]
-	restored, err := r.sess.Rewind(ctx, last.ID)
+	targetID := strings.TrimSpace(checkpointID)
+	if targetID == "" {
+		// Checkpoints() returns newest-first, so cps[0] is the latest checkpoint.
+		targetID = cps[0].ID
+	}
+	restored, err := r.sess.Rewind(ctx, targetID)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("Rewound checkpoint %s (%d file(s) restored)", last.ID, len(restored)), nil
+	return fmt.Sprintf("Rewound checkpoint %s (%d file(s) restored)", targetID, len(restored)), nil
 }
 
-func (r *nativeRunner) Compact(ctx context.Context) (string, error) {
-	summary, err := r.sess.Compact(ctx)
+func (r *nativeRunner) Compact(ctx context.Context, focus string) (string, error) {
+	summary, err := r.sess.CompactWithFocus(ctx, focus)
 	if err != nil {
 		return "", err
 	}

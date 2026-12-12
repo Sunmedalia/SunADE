@@ -86,12 +86,16 @@ type ContentPart struct {
 	// "tool_use" part, the Gemini thoughtSignature of that functionCall part.
 	Signature string `json:"signature,omitempty"`
 	// Data holds the opaque payload of an Anthropic "redacted_thinking" block.
-	Data       string          `json:"data,omitempty"`
-	ToolCallID string          `json:"toolCallId,omitempty"`
-	ToolName   string          `json:"toolName,omitempty"`
-	Input      json.RawMessage `json:"input,omitempty"`
-	IsError    bool            `json:"isError,omitempty"`
-	CachePoint bool            `json:"cachePoint,omitempty"`
+	Data string `json:"data,omitempty"`
+	// ItemID and EncryptedContent preserve OpenAI Responses API reasoning items
+	// across stateless (store:false) multi-turn tool loops.
+	ItemID           string          `json:"itemId,omitempty"`
+	EncryptedContent string          `json:"encryptedContent,omitempty"`
+	ToolCallID       string          `json:"toolCallId,omitempty"`
+	ToolName         string          `json:"toolName,omitempty"`
+	Input            json.RawMessage `json:"input,omitempty"`
+	IsError          bool            `json:"isError,omitempty"`
+	CachePoint       bool            `json:"cachePoint,omitempty"`
 }
 
 // Message is one normalized turn message in the conversation history.
@@ -169,6 +173,8 @@ const (
 	// Anthropic "thinking" (with its own Signature) or "redacted_thinking"
 	// (with Data). Thinking deltas are still emitted for live display.
 	EventThinkingBlockDone
+	// EventThinkingStart signals that a reasoning/thinking segment has begun.
+	EventThinkingStart
 )
 
 // StreamEvent carries one streaming update emitted by a Provider.
@@ -272,53 +278,65 @@ type ModelInfo struct {
 	SupportsTools          bool
 }
 
+// HasPricing reports whether any non-zero token price is known for this model.
+func (m ModelInfo) HasPricing() bool {
+	return m.InputPricePerMTok > 0 || m.OutputPricePerMTok > 0 || m.CacheReadPricePerMTok > 0 || m.CacheWritePricePerMTok > 0
+}
+
+// BuiltinCatalog returns a copy of the built-in model metadata catalog.
+func BuiltinCatalog() []ModelInfo {
+	return slices.Clone(builtinModelCatalog)
+}
+
 // builtinModelCatalog is matched by longest ID prefix. Prices are USD per
 // million tokens and only filled in where they are known; entries with zero
 // prices (family fallbacks such as "claude-opus-4") deliberately report unknown
 // cost rather than a guess for newer, unlisted versions.
 var builtinModelCatalog = []ModelInfo{
 	// Anthropic
-	{ID: "claude-opus-4-6", ContextWindow: 200000, MaxOutputTokens: 32000, InputPricePerMTok: 5.0, OutputPricePerMTok: 25.0, CacheReadPricePerMTok: 0.50, CacheWritePricePerMTok: 6.25, SupportsThinking: true, SupportsTools: true},
-	{ID: "claude-opus-4-5", ContextWindow: 200000, MaxOutputTokens: 32000, InputPricePerMTok: 5.0, OutputPricePerMTok: 25.0, CacheReadPricePerMTok: 0.50, CacheWritePricePerMTok: 6.25, SupportsThinking: true, SupportsTools: true},
+	{ID: "claude-opus-4-6", ContextWindow: 200000, MaxOutputTokens: 128000, InputPricePerMTok: 5.0, OutputPricePerMTok: 25.0, CacheReadPricePerMTok: 0.50, CacheWritePricePerMTok: 6.25, SupportsThinking: true, SupportsTools: true},
+	{ID: "claude-opus-4-5", ContextWindow: 200000, MaxOutputTokens: 64000, InputPricePerMTok: 5.0, OutputPricePerMTok: 25.0, CacheReadPricePerMTok: 0.50, CacheWritePricePerMTok: 6.25, SupportsThinking: true, SupportsTools: true},
 	{ID: "claude-opus-4-1", ContextWindow: 200000, MaxOutputTokens: 32000, InputPricePerMTok: 15.0, OutputPricePerMTok: 75.0, CacheReadPricePerMTok: 1.5, CacheWritePricePerMTok: 18.75, SupportsThinking: true, SupportsTools: true},
 	{ID: "claude-opus-4-0", ContextWindow: 200000, MaxOutputTokens: 32000, InputPricePerMTok: 15.0, OutputPricePerMTok: 75.0, CacheReadPricePerMTok: 1.5, CacheWritePricePerMTok: 18.75, SupportsThinking: true, SupportsTools: true},
 	{ID: "claude-opus-4-2025", ContextWindow: 200000, MaxOutputTokens: 32000, InputPricePerMTok: 15.0, OutputPricePerMTok: 75.0, CacheReadPricePerMTok: 1.5, CacheWritePricePerMTok: 18.75, SupportsThinking: true, SupportsTools: true},
 	{ID: "claude-opus-4", ContextWindow: 200000, MaxOutputTokens: 32000, SupportsThinking: true, SupportsTools: true},
-	{ID: "claude-sonnet-4-6", ContextWindow: 200000, MaxOutputTokens: 16384, InputPricePerMTok: 3.0, OutputPricePerMTok: 15.0, CacheReadPricePerMTok: 0.30, CacheWritePricePerMTok: 3.75, SupportsThinking: true, SupportsTools: true},
-	{ID: "claude-sonnet-4-5", ContextWindow: 200000, MaxOutputTokens: 16384, InputPricePerMTok: 3.0, OutputPricePerMTok: 15.0, CacheReadPricePerMTok: 0.30, CacheWritePricePerMTok: 3.75, SupportsThinking: true, SupportsTools: true},
-	{ID: "claude-sonnet-4", ContextWindow: 200000, MaxOutputTokens: 16384, InputPricePerMTok: 3.0, OutputPricePerMTok: 15.0, CacheReadPricePerMTok: 0.30, CacheWritePricePerMTok: 3.75, SupportsThinking: true, SupportsTools: true},
-	{ID: "claude-haiku-4-5", ContextWindow: 200000, MaxOutputTokens: 16384, InputPricePerMTok: 1.0, OutputPricePerMTok: 5.0, CacheReadPricePerMTok: 0.10, CacheWritePricePerMTok: 1.25, SupportsThinking: true, SupportsTools: true},
+	{ID: "claude-sonnet-4-6", ContextWindow: 200000, MaxOutputTokens: 64000, InputPricePerMTok: 3.0, OutputPricePerMTok: 15.0, CacheReadPricePerMTok: 0.30, CacheWritePricePerMTok: 3.75, SupportsThinking: true, SupportsTools: true},
+	{ID: "claude-sonnet-4-5", ContextWindow: 200000, MaxOutputTokens: 64000, InputPricePerMTok: 3.0, OutputPricePerMTok: 15.0, CacheReadPricePerMTok: 0.30, CacheWritePricePerMTok: 3.75, SupportsThinking: true, SupportsTools: true},
+	{ID: "claude-sonnet-4", ContextWindow: 200000, MaxOutputTokens: 64000, InputPricePerMTok: 3.0, OutputPricePerMTok: 15.0, CacheReadPricePerMTok: 0.30, CacheWritePricePerMTok: 3.75, SupportsThinking: true, SupportsTools: true},
+	{ID: "claude-haiku-4-5", ContextWindow: 200000, MaxOutputTokens: 64000, InputPricePerMTok: 1.0, OutputPricePerMTok: 5.0, CacheReadPricePerMTok: 0.10, CacheWritePricePerMTok: 1.25, SupportsThinking: true, SupportsTools: true},
 	{ID: "claude-haiku-4", ContextWindow: 200000, MaxOutputTokens: 8192, SupportsThinking: true, SupportsTools: true},
-	{ID: "claude-3-7-sonnet", ContextWindow: 200000, MaxOutputTokens: 16384, InputPricePerMTok: 3.0, OutputPricePerMTok: 15.0, CacheReadPricePerMTok: 0.30, CacheWritePricePerMTok: 3.75, SupportsThinking: true, SupportsTools: true},
+	{ID: "claude-3-7-sonnet", ContextWindow: 200000, MaxOutputTokens: 64000, InputPricePerMTok: 3.0, OutputPricePerMTok: 15.0, CacheReadPricePerMTok: 0.30, CacheWritePricePerMTok: 3.75, SupportsThinking: true, SupportsTools: true},
 	{ID: "claude-3-5-sonnet", ContextWindow: 200000, MaxOutputTokens: 8192, InputPricePerMTok: 3.0, OutputPricePerMTok: 15.0, CacheReadPricePerMTok: 0.30, CacheWritePricePerMTok: 3.75, SupportsThinking: false, SupportsTools: true},
 	{ID: "claude-3-5-haiku", ContextWindow: 200000, MaxOutputTokens: 8192, InputPricePerMTok: 0.80, OutputPricePerMTok: 4.0, CacheReadPricePerMTok: 0.08, CacheWritePricePerMTok: 1.0, SupportsThinking: false, SupportsTools: true},
 	// OpenAI
-	{ID: "gpt-5.4", ContextWindow: 400000, MaxOutputTokens: 32768, SupportsThinking: true, SupportsTools: true},
-	{ID: "gpt-5.3", ContextWindow: 400000, MaxOutputTokens: 32768, SupportsThinking: true, SupportsTools: true},
-	{ID: "gpt-5.2", ContextWindow: 400000, MaxOutputTokens: 32768, SupportsThinking: true, SupportsTools: true},
-	{ID: "gpt-5.1", ContextWindow: 400000, MaxOutputTokens: 32768, SupportsThinking: true, SupportsTools: true},
-	{ID: "gpt-5-mini", ContextWindow: 400000, MaxOutputTokens: 32768, InputPricePerMTok: 0.25, OutputPricePerMTok: 2.0, CacheReadPricePerMTok: 0.025, SupportsThinking: true, SupportsTools: true},
-	{ID: "gpt-5-nano", ContextWindow: 400000, MaxOutputTokens: 32768, InputPricePerMTok: 0.05, OutputPricePerMTok: 0.40, CacheReadPricePerMTok: 0.005, SupportsThinking: true, SupportsTools: true},
-	{ID: "gpt-5", ContextWindow: 400000, MaxOutputTokens: 32768, InputPricePerMTok: 1.25, OutputPricePerMTok: 10.0, CacheReadPricePerMTok: 0.125, SupportsThinking: true, SupportsTools: true},
-	{ID: "gpt-4.1-nano", ContextWindow: 1000000, MaxOutputTokens: 16384, InputPricePerMTok: 0.10, OutputPricePerMTok: 0.40, CacheReadPricePerMTok: 0.025, SupportsThinking: false, SupportsTools: true},
-	{ID: "gpt-4.1-mini", ContextWindow: 1000000, MaxOutputTokens: 16384, InputPricePerMTok: 0.40, OutputPricePerMTok: 1.60, CacheReadPricePerMTok: 0.10, SupportsThinking: false, SupportsTools: true},
+	{ID: "gpt-5.4", ContextWindow: 400000, MaxOutputTokens: 128000, SupportsThinking: true, SupportsTools: true},
+	{ID: "gpt-5.3", ContextWindow: 400000, MaxOutputTokens: 128000, SupportsThinking: true, SupportsTools: true},
+	{ID: "gpt-5.2", ContextWindow: 400000, MaxOutputTokens: 128000, SupportsThinking: true, SupportsTools: true},
+	{ID: "gpt-5.1", ContextWindow: 400000, MaxOutputTokens: 128000, SupportsThinking: true, SupportsTools: true},
+	{ID: "gpt-5-mini", ContextWindow: 400000, MaxOutputTokens: 128000, InputPricePerMTok: 0.25, OutputPricePerMTok: 2.0, CacheReadPricePerMTok: 0.025, SupportsThinking: true, SupportsTools: true},
+	{ID: "gpt-5-nano", ContextWindow: 400000, MaxOutputTokens: 128000, InputPricePerMTok: 0.05, OutputPricePerMTok: 0.40, CacheReadPricePerMTok: 0.005, SupportsThinking: true, SupportsTools: true},
+	{ID: "gpt-5", ContextWindow: 400000, MaxOutputTokens: 128000, InputPricePerMTok: 1.25, OutputPricePerMTok: 10.0, CacheReadPricePerMTok: 0.125, SupportsThinking: true, SupportsTools: true},
+	{ID: "gpt-4.1-nano", ContextWindow: 1000000, MaxOutputTokens: 32768, InputPricePerMTok: 0.10, OutputPricePerMTok: 0.40, CacheReadPricePerMTok: 0.025, SupportsThinking: false, SupportsTools: true},
+	{ID: "gpt-4.1-mini", ContextWindow: 1000000, MaxOutputTokens: 32768, InputPricePerMTok: 0.40, OutputPricePerMTok: 1.60, CacheReadPricePerMTok: 0.10, SupportsThinking: false, SupportsTools: true},
 	{ID: "gpt-4.1", ContextWindow: 1000000, MaxOutputTokens: 32768, InputPricePerMTok: 2.0, OutputPricePerMTok: 8.0, CacheReadPricePerMTok: 0.50, SupportsThinking: false, SupportsTools: true},
 	{ID: "gpt-4o-mini", ContextWindow: 128000, MaxOutputTokens: 16384, InputPricePerMTok: 0.15, OutputPricePerMTok: 0.60, CacheReadPricePerMTok: 0.075, SupportsThinking: false, SupportsTools: true},
 	{ID: "gpt-4o", ContextWindow: 128000, MaxOutputTokens: 16384, InputPricePerMTok: 2.5, OutputPricePerMTok: 10.0, CacheReadPricePerMTok: 1.25, SupportsThinking: false, SupportsTools: true},
-	{ID: "o3-mini", ContextWindow: 200000, MaxOutputTokens: 32768, InputPricePerMTok: 1.10, OutputPricePerMTok: 4.40, CacheReadPricePerMTok: 0.55, SupportsThinking: true, SupportsTools: true},
-	{ID: "o3", ContextWindow: 200000, MaxOutputTokens: 32768, InputPricePerMTok: 2.0, OutputPricePerMTok: 8.0, CacheReadPricePerMTok: 0.50, SupportsThinking: true, SupportsTools: true},
-	{ID: "o4-mini", ContextWindow: 200000, MaxOutputTokens: 32768, InputPricePerMTok: 1.10, OutputPricePerMTok: 4.40, CacheReadPricePerMTok: 0.275, SupportsThinking: true, SupportsTools: true},
+	{ID: "o3-mini", ContextWindow: 200000, MaxOutputTokens: 100000, InputPricePerMTok: 1.10, OutputPricePerMTok: 4.40, CacheReadPricePerMTok: 0.55, SupportsThinking: true, SupportsTools: true},
+	{ID: "o3", ContextWindow: 200000, MaxOutputTokens: 100000, InputPricePerMTok: 2.0, OutputPricePerMTok: 8.0, CacheReadPricePerMTok: 0.50, SupportsThinking: true, SupportsTools: true},
+	{ID: "o4-mini", ContextWindow: 200000, MaxOutputTokens: 100000, InputPricePerMTok: 1.10, OutputPricePerMTok: 4.40, CacheReadPricePerMTok: 0.275, SupportsThinking: true, SupportsTools: true},
 	// Google
 	{ID: "gemini-3", ContextWindow: 1000000, MaxOutputTokens: 65536, SupportsThinking: true, SupportsTools: true},
 	{ID: "gemini-2.5-pro", ContextWindow: 1000000, MaxOutputTokens: 65536, InputPricePerMTok: 1.25, OutputPricePerMTok: 10.0, CacheReadPricePerMTok: 0.31, SupportsThinking: true, SupportsTools: true},
 	{ID: "gemini-2.5-flash", ContextWindow: 1000000, MaxOutputTokens: 65536, InputPricePerMTok: 0.30, OutputPricePerMTok: 2.50, CacheReadPricePerMTok: 0.075, SupportsThinking: true, SupportsTools: true},
-	// DeepSeek, Qwen, GLM, Kimi, MiniMax, Llama (leave volatile pricing unknown)
-	{ID: "deepseek-reasoner", ContextWindow: 128000, MaxOutputTokens: 16384, SupportsThinking: true, SupportsTools: true},
-	{ID: "deepseek-chat", ContextWindow: 128000, MaxOutputTokens: 8192, SupportsThinking: false, SupportsTools: true},
-	{ID: "deepseek-r1", ContextWindow: 128000, MaxOutputTokens: 16384, SupportsThinking: true, SupportsTools: true},
+	// DeepSeek, Qwen, GLM, Kimi, MiniMax, Llama
+	{ID: "deepseek-reasoner", ContextWindow: 128000, MaxOutputTokens: 64000, SupportsThinking: true, SupportsTools: true},
+	{ID: "deepseek-chat", ContextWindow: 128000, MaxOutputTokens: 8192, SupportsThinking: true, SupportsTools: true},
+	{ID: "deepseek-r1", ContextWindow: 128000, MaxOutputTokens: 64000, SupportsThinking: true, SupportsTools: true},
 	{ID: "deepseek-v3", ContextWindow: 128000, MaxOutputTokens: 8192, SupportsThinking: false, SupportsTools: true},
-	{ID: "qwen3", ContextWindow: 262144, MaxOutputTokens: 16384, SupportsThinking: true, SupportsTools: true},
-	{ID: "qwen", ContextWindow: 128000, MaxOutputTokens: 16384, SupportsThinking: true, SupportsTools: true},
+	{ID: "qwen3", ContextWindow: 262144, MaxOutputTokens: 32768, SupportsThinking: true, SupportsTools: true},
+	{ID: "qwq", ContextWindow: 131072, MaxOutputTokens: 32768, SupportsThinking: true, SupportsTools: true},
+	{ID: "qvq", ContextWindow: 131072, MaxOutputTokens: 32768, SupportsThinking: true, SupportsTools: true},
+	{ID: "qwen", ContextWindow: 128000, MaxOutputTokens: 16384, SupportsThinking: false, SupportsTools: true},
 	{ID: "glm-5", ContextWindow: 200000, MaxOutputTokens: 16384, SupportsThinking: true, SupportsTools: true},
 	{ID: "glm-4", ContextWindow: 128000, MaxOutputTokens: 16384, SupportsThinking: true, SupportsTools: true},
 	{ID: "kimi", ContextWindow: 256000, MaxOutputTokens: 16384, SupportsThinking: true, SupportsTools: true},
@@ -516,6 +534,9 @@ func classifyProviderError(provider string, status int, code, msg string, retryA
 		kind = ErrRateLimit
 	case strings.Contains(lower, "context_length_exceeded") ||
 		strings.Contains(lower, "maximum context length") ||
+		strings.Contains(lower, "exceeds the context window") ||
+		strings.Contains(lower, "maximum prompt length") ||
+		strings.Contains(lower, "num_ctx") ||
 		strings.Contains(lower, "prompt is too long") ||
 		strings.Contains(lower, "too many tokens") ||
 		strings.Contains(lower, "exceeds the maximum number of tokens") ||

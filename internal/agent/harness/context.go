@@ -398,14 +398,17 @@ func BuildExtractiveFallbackSummary(msgs []llm.Message, focus string) string {
 					if len(p.Input) > 0 {
 						arg := safeUTF8Prefix(string(p.Input), 140)
 						entry += "(" + arg + ")"
-						// Extract rough "path":"..." hits.
-						if idx := strings.Index(arg, `"path":"`); idx >= 0 {
-							rest := arg[idx+len(`"path":"`):]
-							if end := strings.IndexByte(rest, '"'); end > 0 {
-								fp := rest[:end]
-								if !seenFile[fp] && len(filesMentioned) < 20 {
-									seenFile[fp] = true
-									filesMentioned = append(filesMentioned, fp)
+						// Extract rough "file_path":"..." or "path":"..." hits.
+						for _, key := range []string{`"file_path":"`, `"path":"`} {
+							if idx := strings.Index(arg, key); idx >= 0 {
+								rest := arg[idx+len(key):]
+								if end := strings.IndexByte(rest, '"'); end > 0 {
+									fp := rest[:end]
+									if !seenFile[fp] && len(filesMentioned) < 20 {
+										seenFile[fp] = true
+										filesMentioned = append(filesMentioned, fp)
+									}
+									break
 								}
 							}
 						}

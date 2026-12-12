@@ -349,10 +349,15 @@ func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, p *core.Pane, _ *co
 }
 
 func (a *App) drawHighlightedLine(x, y, maxW int, line string, spans []syntax.Span, bg tcell.Color) {
+	a.drawStyledHighlightedLine(x, y, maxW, line, spans, tcell.StyleDefault.Background(bg).Foreground(a.palette.FG))
+}
+
+func (a *App) drawStyledHighlightedLine(x, y, maxW int, line string, spans []syntax.Span, baseSt tcell.Style) {
 	if len(spans) == 0 {
-		a.put(x, y, maxW, strings.ReplaceAll(line, "\t", "  "), tcell.StyleDefault.Background(bg).Foreground(a.palette.FG))
+		a.put(x, y, maxW, strings.ReplaceAll(line, "\t", "  "), baseSt)
 		return
 	}
+	bg := baseSt.GetBackground()
 	pos := 0
 	byteIdx := 0
 	writeSeg := func(seg string, st tcell.Style) {
@@ -362,7 +367,6 @@ func (a *App) drawHighlightedLine(x, y, maxW int, line string, spans []syntax.Sp
 		seg = strings.ReplaceAll(seg, "\t", "  ")
 		pos += a.put(x+pos, y, maxW-pos, seg, st)
 	}
-	baseSt := tcell.StyleDefault.Background(bg).Foreground(a.palette.FG)
 	for _, sp := range spans {
 		if sp.Start > len(line) {
 			break
@@ -373,7 +377,14 @@ func (a *App) drawHighlightedLine(x, y, maxW int, line string, spans []syntax.Sp
 			writeSeg(line[byteIdx:s], baseSt)
 		}
 		if e > s {
-			writeSeg(line[s:e], a.palette.syntaxStyle(sp.Token, bg))
+			spSt := a.palette.syntaxStyle(sp.Token, bg)
+			if baseSt.HasBold() {
+				spSt = spSt.Bold(true)
+			}
+			if baseSt.HasItalic() {
+				spSt = spSt.Italic(true)
+			}
+			writeSeg(line[s:e], spSt)
 			byteIdx = e
 		}
 	}

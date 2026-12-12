@@ -12,6 +12,7 @@ import (
 
 	"dodo/internal/acp"
 	"dodo/internal/agent"
+	"dodo/internal/config"
 	"dodo/internal/workspace"
 )
 
@@ -110,11 +111,11 @@ func (r *acpRunner) SetMode(mode string) error {
 	return r.client.SetMode(context.Background(), r.sessionID, mode)
 }
 
-func (r *acpRunner) Rewind(_ context.Context) (string, error) {
+func (r *acpRunner) Rewind(_ context.Context, _ string) (string, error) {
 	return "", errors.New("rewind is only supported by the built-in dodo agent")
 }
 
-func (r *acpRunner) Compact(_ context.Context) (string, error) {
+func (r *acpRunner) Compact(_ context.Context, _ string) (string, error) {
 	return "", errors.New("compact is only supported by the built-in dodo agent")
 }
 
@@ -137,18 +138,24 @@ func (r *acpRunner) Close() {
 func (r *acpRunner) OnSessionUpdate(_ string, up acp.ParsedUpdate) {
 	a := r.ctrl
 	a.mu.Lock()
+	ui := a.cfg.NativeAgent.UI
 	switch up.Kind {
 	case acp.UpdateAgentMessageChunk:
 		if up.Content != nil && up.Content.Text != "" {
+			a.finishOpenThinkingLocked(ui)
 			a.appendDeltaLocked(ItemAssistant, up.Content.Text)
 		}
 	case acp.UpdateAgentThoughtChunk:
 		if up.Content != nil && up.Content.Text != "" {
 			a.appendDeltaLocked(ItemThinking, up.Content.Text)
+			if n := len(a.items); n > 0 && a.items[n-1].Kind == ItemThinking && !a.items[n-1].Manual {
+				a.items[n-1].Collapsed = ui.EffectiveThinkingDisplay() == config.ThinkingDisplayCollapsed
+			}
 		}
 	case acp.UpdatePlan:
 		a.plan = append([]acp.PlanEntry(nil), up.Plan...)
 	case acp.UpdateToolCall, acp.UpdateToolCallUpdate:
+		a.finishOpenThinkingLocked(ui)
 		if up.ToolCall != nil {
 			st := "running"
 			if up.ToolCall.Status != nil {

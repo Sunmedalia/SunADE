@@ -44,6 +44,8 @@ type SessionNode struct {
 	PreservedTail []llm.Message   `json:"preservedTail,omitempty"`
 	CheckpointID  string          `json:"checkpointId,omitempty"`
 	Label         string          `json:"label,omitempty"`
+	MetaKind      string          `json:"metaKind,omitempty"`
+	LeafID        string          `json:"leafId,omitempty"`
 	Usage         *llm.Usage      `json:"usage,omitempty"`
 }
 
@@ -177,18 +179,47 @@ func (s *SessionStore) HasNode(nodeID string) bool {
 	return ok
 }
 
-func (s *SessionStore) SetLeaf(nodeID string) bool {
+func (s *SessionStore) SetLeaf(nodeID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if nodeID == "" {
-		s.leafID = ""
-		return true
+	if nodeID != "" {
+		if _, ok := s.byID[nodeID]; !ok {
+			return fmt.Errorf("session node %q not found", nodeID)
+		}
 	}
-	if _, ok := s.byID[nodeID]; !ok {
-		return false
+	// Persist branch pointer before mutating in-memory leafID so a write failure
+	// cannot leave memory and disk out of sync.
+	if s.path != "" {
+		meta := SessionNode{
+			ID:        fmt.Sprintf("meta-%s", randomHex(4)),
+			Kind:      NodeMeta,
+			MetaKind:  "leaf",
+			LeafID:    nodeID,
+			Timestamp: time.Now().UTC(),
+		}
+		raw, err := json.Marshal(meta)
+		if err != nil {
+			return fmt.Errorf("encode branch pointer: %w", err)
+		}
+		f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			return fmt.Errorf("open session file for branch pointer: %w", err)
+		}
+		_, werr := f.Write(append(raw, '\n'))
+		serr := f.Sync()
+		cerr := f.Close()
+		if werr != nil {
+			return fmt.Errorf("write branch pointer: %w", werr)
+		}
+		if serr != nil {
+			return fmt.Errorf("sync branch pointer: %w", serr)
+		}
+		if cerr != nil {
+			return fmt.Errorf("close session file: %w", cerr)
+		}
 	}
 	s.leafID = nodeID
-	return true
+	return nil
 }
 
 func (s *SessionStore) Append(node SessionNode) (SessionNode, error) {
@@ -647,6 +678,14 @@ func (s *SessionStore) load() error {
 		}
 		var n SessionNode
 		if json.Unmarshal([]byte(line), &n) != nil || n.ID == "" {
+			continue
+		}
+		if n.Kind == NodeMeta && n.MetaKind == "leaf" {
+			if n.LeafID == "" {
+				s.leafID = ""
+			} else if _, ok := s.byID[n.LeafID]; ok {
+				s.leafID = n.LeafID
+			}
 			continue
 		}
 		s.byID[n.ID] = len(s.nodes)

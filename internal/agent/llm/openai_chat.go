@@ -59,9 +59,13 @@ func (p *OpenAIChatProvider) Stream(ctx context.Context, req StreamRequest, onEv
 		maxOut = 8192
 	}
 
+	lowerModel := strings.ToLower(strings.TrimSpace(req.Model))
+	lowerBase := strings.ToLower(strings.TrimSpace(p.baseURL))
+	isDeepSeek := strings.Contains(lowerBase, "deepseek") || strings.HasPrefix(lowerModel, "deepseek")
+
 	payload := map[string]any{
 		"model":          req.Model,
-		"messages":       encodeOpenAIChatMessages(req.SystemSections, req.Messages),
+		"messages":       encodeOpenAIChatMessagesForProvider(req.SystemSections, req.Messages, isDeepSeek),
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},
 	}
@@ -81,12 +85,18 @@ func (p *OpenAIChatProvider) Stream(ctx context.Context, req StreamRequest, onEv
 	if req.SessionAffinity != "" && isOfficialOpenAIEndpoint(p.baseURL) {
 		payload["prompt_cache_key"] = req.SessionAffinity
 	}
-	if req.ReasoningEffort != "" && modelInfo.SupportsThinking {
-		effort := strings.ToLower(req.ReasoningEffort)
-		if effort == "max" {
-			effort = "high"
+	if effort := strings.ToLower(strings.TrimSpace(req.ReasoningEffort)); effort != "" && effort != "off" && modelInfo.SupportsThinking {
+		switch {
+		case isDeepSeek:
+			payload["thinking"] = map[string]any{"type": "enabled"}
+		case strings.Contains(lowerBase, ":11434") || strings.EqualFold(p.id, "ollama"):
+			payload["think"] = true
+		default:
+			if effort == "max" {
+				effort = "high"
+			}
+			payload["reasoning_effort"] = effort
 		}
-		payload["reasoning_effort"] = effort
 	}
 
 	bodyBytes, err := json.Marshal(payload)
@@ -130,17 +140,49 @@ func (p *OpenAIChatProvider) Stream(ctx context.Context, req StreamRequest, onEv
 	stopReason := "end_turn"
 	sawTerminal := false // [DONE] or a finish_reason
 	var thinkSplit thinkTagSplitter
+	var thinkBuf strings.Builder
 
-	emitText := func(delta string) {
-		if onEvent == nil || delta == "" {
+	flushThinking := func() {
+		if thinkBuf.Len() == 0 {
 			return
 		}
-		think, text := thinkSplit.Push(delta)
+		txt := thinkBuf.String()
+		thinkBuf.Reset()
+		if onEvent != nil {
+			blk := ContentPart{Type: "thinking", Text: txt}
+			onEvent(StreamEvent{Kind: EventThinkingBlockDone, Block: &blk})
+		}
+	}
+
+	emitThinking := func(delta string) {
+		if delta == "" {
+			return
+		}
+		if thinkBuf.Len() == 0 && onEvent != nil {
+			onEvent(StreamEvent{Kind: EventThinkingStart})
+		}
+		thinkBuf.WriteString(delta)
+		if onEvent != nil {
+			onEvent(StreamEvent{Kind: EventThinkingDelta, Text: delta})
+		}
+	}
+
+	emitText := func(delta string) {
+		if delta == "" {
+			return
+		}
+		think, text, closedThink := thinkSplit.PushWithClose(delta)
 		if think != "" {
-			onEvent(StreamEvent{Kind: EventThinkingDelta, Text: think})
+			emitThinking(think)
+		}
+		if closedThink {
+			flushThinking()
 		}
 		if text != "" {
-			onEvent(StreamEvent{Kind: EventTextDelta, Text: text})
+			flushThinking()
+			if onEvent != nil {
+				onEvent(StreamEvent{Kind: EventTextDelta, Text: text})
+			}
 		}
 	}
 
@@ -204,15 +246,16 @@ func (p *OpenAIChatProvider) Stream(ctx context.Context, req StreamRequest, onEv
 			}
 		}
 		for _, ch := range chunk.Choices {
-			if rc := ch.Delta.ReasoningContent; rc != "" && onEvent != nil {
-				onEvent(StreamEvent{Kind: EventThinkingDelta, Text: rc})
-			} else if r := ch.Delta.Reasoning; r != "" && onEvent != nil {
-				onEvent(StreamEvent{Kind: EventThinkingDelta, Text: r})
+			if rc := ch.Delta.ReasoningContent; rc != "" {
+				emitThinking(rc)
+			} else if r := ch.Delta.Reasoning; r != "" {
+				emitThinking(r)
 			}
 			if ch.Delta.Content != "" {
 				emitText(ch.Delta.Content)
 			}
 			for _, tc := range ch.Delta.ToolCalls {
+				flushThinking()
 				pt := toolMap[tc.Index]
 				if pt == nil {
 					pt = &pendingTool{index: tc.Index}
@@ -263,14 +306,18 @@ func (p *OpenAIChatProvider) Stream(ctx context.Context, req StreamRequest, onEv
 		return usage, stopReason, newTruncatedError(p.id, "missing finish_reason / [DONE]")
 	}
 
-	if think, text := thinkSplit.Flush(); onEvent != nil {
+	if think, text := thinkSplit.Flush(); think != "" || text != "" {
 		if think != "" {
-			onEvent(StreamEvent{Kind: EventThinkingDelta, Text: think})
+			emitThinking(think)
 		}
 		if text != "" {
-			onEvent(StreamEvent{Kind: EventTextDelta, Text: text})
+			flushThinking()
+			if onEvent != nil {
+				onEvent(StreamEvent{Kind: EventTextDelta, Text: text})
+			}
 		}
 	}
+	flushThinking()
 
 	if len(toolMap) > 0 && onEvent != nil {
 		indices := make([]int, 0, len(toolMap))
@@ -306,6 +353,10 @@ func (p *OpenAIChatProvider) Stream(ctx context.Context, req StreamRequest, onEv
 }
 
 func encodeOpenAIChatMessages(sections []SystemSection, msgs []Message) []map[string]any {
+	return encodeOpenAIChatMessagesForProvider(sections, msgs, false)
+}
+
+func encodeOpenAIChatMessagesForProvider(sections []SystemSection, msgs []Message, includeAllReasoning bool) []map[string]any {
 	var out []map[string]any
 	var sysParts []string
 	for _, s := range sections {
@@ -319,7 +370,16 @@ func encodeOpenAIChatMessages(sections []SystemSection, msgs []Message) []map[st
 			"content": strings.Join(sysParts, "\n\n"),
 		})
 	}
-	for _, m := range msgs {
+	// Find the last user message so reasoning_content is replayed for assistant
+	// tool_calls within the active turn (required by DeepSeek/Kimi/GLM multi-step loops).
+	lastUserIdx := -1
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == RoleUser {
+			lastUserIdx = i
+			break
+		}
+	}
+	for idx, m := range msgs {
 		switch m.Role {
 		case RoleUser:
 			var sb strings.Builder
@@ -336,11 +396,19 @@ func encodeOpenAIChatMessages(sections []SystemSection, msgs []Message) []map[st
 			}
 		case RoleAssistant:
 			var textBuf strings.Builder
+			var thinkBuf strings.Builder
 			var toolCalls []map[string]any
 			for _, p := range m.Parts {
 				switch p.Type {
 				case "text":
 					textBuf.WriteString(p.Text)
+				case "thinking":
+					if p.Text != "" {
+						if thinkBuf.Len() > 0 {
+							thinkBuf.WriteString("\n")
+						}
+						thinkBuf.WriteString(p.Text)
+					}
 				case "tool_use":
 					args := strings.TrimSpace(string(p.Input))
 					if args == "" {
@@ -367,6 +435,12 @@ func encodeOpenAIChatMessages(sections []SystemSection, msgs []Message) []map[st
 			}
 			if len(toolCalls) > 0 {
 				entry["tool_calls"] = toolCalls
+			}
+			// DeepSeek thinking mode with tools requires reasoning_content on historical
+			// assistant messages (including prior turns and text-only turns); other
+			// OpenAI-compatible reasoning models only need it on active-turn tool_calls.
+			if thinkBuf.Len() > 0 && (includeAllReasoning || (len(toolCalls) > 0 && idx > lastUserIdx)) {
+				entry["reasoning_content"] = thinkBuf.String()
 			}
 			out = append(out, entry)
 		case RoleTool:
@@ -456,23 +530,52 @@ func normalizeOpenAIStopReason(r string) string {
 // open-weight reasoning models (e.g. DeepSeek-R1, Qwen3) across streaming chunks.
 type thinkTagSplitter struct {
 	inThink bool
+	inFence bool
 	pending string
 }
 
 func (s *thinkTagSplitter) Push(chunk string) (think, text string) {
+	think, text, _ = s.PushWithClose(chunk)
+	return think, text
+}
+
+func (s *thinkTagSplitter) PushWithClose(chunk string) (think, text string, closedThink bool) {
 	buf := s.pending + chunk
 	s.pending = ""
 	var tBuf, oBuf strings.Builder
 	for len(buf) > 0 {
 		if !s.inThink {
-			idx := strings.Index(buf, "<think>")
-			if idx >= 0 {
-				oBuf.WriteString(buf[:idx])
-				buf = buf[idx+len("<think>"):]
+			if s.inFence {
+				if idx := strings.Index(buf, "```"); idx >= 0 {
+					oBuf.WriteString(buf[:idx+3])
+					buf = buf[idx+3:]
+					s.inFence = false
+					continue
+				}
+				if cut := partialSuffixPrefix(buf, "```"); cut > 0 {
+					oBuf.WriteString(buf[:len(buf)-cut])
+					s.pending = buf[len(buf)-cut:]
+					break
+				}
+				oBuf.WriteString(buf)
+				break
+			}
+			fenceIdx := strings.Index(buf, "```")
+			thinkIdx := strings.Index(buf, "<think>")
+			if fenceIdx >= 0 && (thinkIdx < 0 || fenceIdx < thinkIdx) {
+				oBuf.WriteString(buf[:fenceIdx+3])
+				buf = buf[fenceIdx+3:]
+				s.inFence = true
+				continue
+			}
+			if thinkIdx >= 0 {
+				oBuf.WriteString(buf[:thinkIdx])
+				buf = buf[thinkIdx+len("<think>"):]
 				s.inThink = true
 				continue
 			}
-			if cut := partialSuffixPrefix(buf, "<think>"); cut > 0 {
+			cut := max(partialSuffixPrefix(buf, "<think>"), partialSuffixPrefix(buf, "```"))
+			if cut > 0 {
 				oBuf.WriteString(buf[:len(buf)-cut])
 				s.pending = buf[len(buf)-cut:]
 				break
@@ -485,6 +588,7 @@ func (s *thinkTagSplitter) Push(chunk string) (think, text string) {
 			tBuf.WriteString(buf[:idx])
 			buf = buf[idx+len("</think>"):]
 			s.inThink = false
+			closedThink = true
 			continue
 		}
 		if cut := partialSuffixPrefix(buf, "</think>"); cut > 0 {
@@ -495,7 +599,7 @@ func (s *thinkTagSplitter) Push(chunk string) (think, text string) {
 		tBuf.WriteString(buf)
 		break
 	}
-	return tBuf.String(), oBuf.String()
+	return tBuf.String(), oBuf.String(), closedThink
 }
 
 func (s *thinkTagSplitter) Flush() (think, text string) {
