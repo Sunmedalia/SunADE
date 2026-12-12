@@ -244,6 +244,8 @@ func (m *WorkspaceManager) paneInfoLocked(ws *Workspace, p *Pane) daemon.MuxPane
 		} else {
 			info.Title = "Files"
 		}
+	case PaneConfig:
+		info.Title = "Config"
 	}
 	return info
 }
@@ -431,6 +433,8 @@ func (m *WorkspaceManager) muxCapture(req daemon.MuxCaptureRequest) (daemon.MuxC
 		}
 		snap := fc.Snapshot()
 		text = strings.Join(snap.Lines, "\n")
+	case PaneConfig:
+		text = "Native Agent Settings"
 	}
 	m.mu.RUnlock()
 

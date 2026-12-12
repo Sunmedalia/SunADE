@@ -201,6 +201,14 @@ func (a *App) openNativeSettingsModal() {
 }
 
 func (a *App) openEffortPickerModal() {
+	a.openEffortPicker(nil)
+}
+
+func (a *App) openEffortDropdown(anchor core.Rect) {
+	a.openEffortPicker(&anchor)
+}
+
+func (a *App) openEffortPicker(anchor *core.Rect) {
 	ag := a.activeAgent()
 	cur := a.cfg.NativeAgent.ReasoningEffort
 	if ag != nil {
@@ -231,12 +239,67 @@ func (a *App) openEffortPickerModal() {
 			Action: func() { a.applyEffortPreference(ag, val) },
 		})
 	}
+	title := "Reasoning Effort"
+	if anchor != nil {
+		title = "Effort"
+	}
 	a.openModal(&Modal{
-		Title:       "Reasoning Effort",
+		Title:       title,
 		Placeholder: "Select effort level…",
 		Hint:        "* Current · Enter applies live & saves to config.json",
 		Items:       items,
 		Selected:    selected,
+		Dropdown:    anchor != nil,
+		Anchor:      anchor,
+		mouseSelect: true,
+	})
+}
+
+func (a *App) openModeDropdown(ag *core.AgentController, anchor *core.Rect) {
+	if ag == nil {
+		ag = a.activeAgent()
+	}
+	if ag == nil {
+		return
+	}
+	cur := ag.Snapshot().Mode
+	options := []struct {
+		id, detail, badge string
+	}{
+		{"auto", "Auto-approve low-risk commands & edits", ""},
+		{"plan", "Read-only planning & analysis", "read-only"},
+		{"ask", "Confirm before file edits & commands", "confirm"},
+		{"review", "Read-only code review", "read-only"},
+		{"bypass", "Skip permission prompts in workspace", "bypass"},
+	}
+	var items []ModalItem
+	selected := 0
+	for i, opt := range options {
+		val := opt.id
+		lbl := opt.id
+		if val == cur {
+			lbl = "* " + lbl
+			selected = i
+		}
+		items = append(items, ModalItem{
+			Label:  lbl,
+			Detail: opt.detail,
+			Badge:  opt.badge,
+			Action: func() { a.changeMode(ag, val) },
+		})
+	}
+	title := "Mode"
+	if anchor == nil {
+		title = "Select Agent Mode"
+	}
+	a.openModal(&Modal{
+		Title:       title,
+		Placeholder: "Select mode…",
+		Hint:        "* Current · Tab cycles modes · Esc closes",
+		Items:       items,
+		Selected:    selected,
+		Dropdown:    anchor != nil,
+		Anchor:      anchor,
 		mouseSelect: true,
 	})
 }
@@ -390,7 +453,7 @@ func (a *App) openEditProviderModal(pID string) {
 		{
 			Label:  "Fetch Live Models from Provider API",
 			Detail: "Query /models endpoint and open Model Picker",
-			Action: func() { a.fetchAndOpenModelPicker(pID) },
+			Action: func() { a.fetchAndOpenModelPicker(pID, nil) },
 		},
 	}
 	a.openModal(&Modal{
@@ -446,7 +509,7 @@ func (a *App) openCustomModelModal(ag *core.AgentController, pID string) {
 	})
 }
 
-func (a *App) fetchAndOpenModelPicker(targetProvider string) {
+func (a *App) fetchAndOpenModelPicker(targetProvider string, anchor *core.Rect) {
 	providers := a.cfg.NativeAgent.Providers
 	if len(providers) == 0 {
 		providers = config.DefaultNativeAgentProviders()
@@ -467,6 +530,11 @@ func (a *App) fetchAndOpenModelPicker(targetProvider string) {
 	}
 	key, _ := config.ResolveProviderAPIKey(pID, pc, a.cfg.AgentSecrets)
 	a.Toast("Fetching models from " + pID + "…")
+	var anchorCopy *core.Rect
+	if anchor != nil {
+		c := *anchor
+		anchorCopy = &c
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -480,7 +548,7 @@ func (a *App) fetchAndOpenModelPicker(targetProvider string) {
 				a.Toast("Provider returned no models")
 				return
 			}
-			a.openModelPickerWithRemote(pID, remote)
+			a.openModelPickerWithRemote(pID, remote, anchorCopy)
 		})
 	}()
 }

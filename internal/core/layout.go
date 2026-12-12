@@ -23,6 +23,7 @@ const (
 	PaneTerminal PaneKind = "terminal"
 	PaneDiff     PaneKind = "diff"
 	PaneFiles    PaneKind = "files"
+	PaneConfig   PaneKind = "config"
 )
 
 // NormalizePaneKind maps aliases (including legacy "code" / "review") to canonical PaneKind values.
@@ -36,6 +37,8 @@ func NormalizePaneKind(raw string) (PaneKind, bool) {
 		return PaneDiff, true
 	case "files", "file", "code", "viewer":
 		return PaneFiles, true
+	case "config", "settings":
+		return PaneConfig, true
 	default:
 		return "", false
 	}

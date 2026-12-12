@@ -35,6 +35,11 @@ type Modal struct {
 	// Confirm modals accept y/n shortcuts in addition to Enter/Esc.
 	Confirm bool
 
+	// Dropdown renders as a compact anchored menu at Anchor instead of a centered dialog.
+	Dropdown bool
+	Anchor   *core.Rect
+	NoBack   bool
+
 	rect        core.Rect
 	mouseSelect bool
 	itemRect    core.Rect
@@ -65,13 +70,34 @@ func (m *Modal) refilter() {
 }
 
 func (a *App) openModal(m *Modal) {
+	if !a.inModalAction {
+		a.modalStack = nil
+	}
 	m.refilter()
 	a.modal = m
+}
+
+func (a *App) closeModalOrBack() {
+	if n := len(a.modalStack); n > 0 {
+		a.modal = a.modalStack[n-1]
+		a.modalStack = a.modalStack[:n-1]
+		return
+	}
+	a.modal = nil
+}
+
+func (a *App) dismissAllModals() {
+	a.modal = nil
+	a.modalStack = nil
 }
 
 func (a *App) drawModal(screenW, screenH int) {
 	m := a.modal
 	if m == nil {
+		return
+	}
+	if m.Dropdown && m.Anchor != nil {
+		a.drawDropdown(screenW, screenH, m)
 		return
 	}
 	w := min(74, screenW-2, max(36, screenW-8))
@@ -90,7 +116,11 @@ func (a *App) drawModal(screenW, screenH int) {
 	m.itemRect = core.Rect{}
 
 	a.fill(m.rect, a.styles.Raised)
-	inner := a.drawPaneFrame(m.rect, m.Title, "Esc", a.styles.Muted, true, 0)
+	escBadge := "Esc"
+	if len(a.modalStack) > 0 {
+		escBadge = "Esc back"
+	}
+	inner := a.drawPaneFrame(m.rect, m.Title, escBadge, a.styles.Muted, true, 0)
 
 	// Input field row
 	inR := core.Rect{X: inner.X + 1, Y: inner.Y, W: max(0, inner.W-2), H: 1}
@@ -152,13 +182,168 @@ func (a *App) drawModal(screenW, screenH int) {
 	}
 }
 
+// drawDropdown renders a compact menu anchored directly below (or above) m.Anchor
+// so clicking controls like branch, split, mode, effort, and model stays contextual.
+func (a *App) drawDropdown(screenW, screenH int, m *Modal) {
+	anchor := *m.Anchor
+
+	maxRowW := displayWidth(m.Title) + 6
+	for _, it := range m.Items {
+		rw := displayWidth(it.Label)
+		if it.Detail != "" {
+			rw += 5 + min(30, displayWidth(it.Detail))
+		}
+		if it.Badge != "" {
+			rw += displayWidth(it.Badge) + 3
+		}
+		if rw > maxRowW {
+			maxRowW = rw
+		}
+	}
+	w := max(24, min(56, screenW-2, maxRowW+4))
+
+	filterRows := 0
+	if m.Filterable && m.Input != "" {
+		filterRows = 1
+	}
+	visibleCount := len(m.Visible)
+	wantRows := max(1, min(12, visibleCount))
+	wantH := wantRows + 2 + filterRows
+
+	spaceBelow := max(0, screenH-1-(anchor.Y+anchor.H))
+	spaceAbove := max(0, anchor.Y-1)
+	openBelow := spaceBelow >= wantH || (spaceAbove < wantH && spaceBelow >= spaceAbove)
+
+	var availH int
+	if openBelow {
+		availH = max(3+filterRows, spaceBelow)
+	} else {
+		availH = max(3+filterRows, spaceAbove)
+	}
+	h := min(wantH, availH)
+	if h > screenH-2 {
+		h = max(3, screenH-2)
+	}
+	listH := max(1, h-2-filterRows)
+
+	var y int
+	if openBelow {
+		y = anchor.Y + anchor.H
+		if y+h > screenH-1 {
+			y = max(1, screenH-1-h)
+		}
+	} else {
+		y = anchor.Y - h
+		if y < 1 {
+			y = 1
+		}
+	}
+
+	x := anchor.X
+	if x+w > screenW-1 {
+		x = anchor.X + anchor.W - w
+	}
+	if x+w > screenW {
+		x = screenW - w
+	}
+	if x < 0 {
+		x = 0
+	}
+
+	m.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	m.itemRect = core.Rect{}
+
+	a.fill(m.rect, a.styles.Raised)
+	badge := ""
+	if visibleCount > listH {
+		badge = fmt.Sprintf("%d/%d", m.Selected+1, visibleCount)
+	} else if m.Filterable && m.Input == "" {
+		badge = "type to filter"
+	}
+	inner := a.drawPaneFrame(m.rect, m.Title, badge, a.styles.Muted, true, 0)
+	if inner.W <= 0 || inner.H <= 0 {
+		return
+	}
+
+	listY := inner.Y
+	if filterRows == 1 {
+		inR := core.Rect{X: inner.X, Y: inner.Y, W: inner.W, H: 1}
+		a.fill(inR, a.styles.Surface)
+		qText := "/ " + m.Input
+		a.put(inR.X+1, inR.Y, max(0, inR.W-2), fitLabel(qText, max(0, inR.W-2)), a.styles.Surface.Foreground(a.palette.FG))
+		if a.screen != nil {
+			cx := min(inR.X+inR.W-1, inR.X+1+displayWidth(qText))
+			a.screen.ShowCursor(cx, inR.Y)
+		}
+		listY++
+	}
+
+	if visibleCount == 0 {
+		a.put(inner.X+1, listY, max(0, inner.W-2), "No matches", a.styles.Muted)
+		return
+	}
+	start := 0
+	if m.Selected >= listH {
+		start = m.Selected - listH + 1
+	}
+	rows := min(listH, visibleCount-start)
+	m.itemRect = core.Rect{X: inner.X, Y: listY, W: inner.W, H: rows}
+	m.firstItem = start
+	sep := "  ·  "
+	if a.ascii {
+		sep = "  |  "
+	}
+	for row := 0; row < rows; row++ {
+		idx := start + row
+		it := m.Visible[idx]
+		rowR := core.Rect{X: m.itemRect.X, Y: listY + row, W: m.itemRect.W, H: 1}
+		st := a.styles.Raised
+		if idx == m.Selected {
+			st = a.styles.Selection.Bold(true)
+			a.fill(rowR, st)
+		}
+		bw := 0
+		if it.Badge != "" {
+			bw = displayWidth(it.Badge) + 2
+			badgeSt := st.Foreground(a.palette.Accent)
+			if strings.EqualFold(it.Badge, "bypass") || strings.EqualFold(it.Badge, "danger") {
+				badgeSt = st.Foreground(a.palette.Warning).Bold(true)
+			}
+			a.put(rowR.X+rowR.W-bw, rowR.Y, bw, " "+it.Badge+" ", badgeSt)
+		}
+		avail := max(4, rowR.W-bw-2)
+		lbl := it.Label
+		lw := displayWidth(lbl)
+		if it.Detail != "" && lw+displayWidth(sep)+4 < avail {
+			a.put(rowR.X+1, rowR.Y, avail, fitLabel(lbl, avail), st)
+			detailX := rowR.X + 1 + lw
+			detailAvail := avail - lw
+			detailSt := st.Foreground(a.palette.Muted)
+			if idx == m.Selected {
+				detailSt = st
+			}
+			a.put(detailX, rowR.Y, detailAvail, fitLabel(sep+it.Detail, detailAvail), detailSt)
+		} else {
+			a.put(rowR.X+1, rowR.Y, avail, fitLabel(lbl, avail), st)
+		}
+	}
+}
+
 func (a *App) activateModalItem(idx int) bool {
-	m := a.modal
-	if idx < 0 || idx >= len(m.Visible) || m.Visible[idx].Action == nil {
+	prev := a.modal
+	if prev == nil || idx < 0 || idx >= len(prev.Visible) || prev.Visible[idx].Action == nil {
 		return false
 	}
+	action := prev.Visible[idx].Action
 	a.modal = nil
-	m.Visible[idx].Action()
+	a.inModalAction = true
+	action()
+	a.inModalAction = false
+	if a.modal != nil && a.modal != prev && !a.modal.NoBack && !prev.Confirm && a.modal.Title != prev.Title {
+		a.modalStack = append(a.modalStack, prev)
+	} else if a.modal == nil {
+		a.modalStack = nil
+	}
 	return true
 }
 
@@ -173,13 +358,18 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 			a.activateModalItem(0)
 			return
 		case "n":
-			a.modal = nil
+			a.closeModalOrBack()
 			return
 		}
 	}
 	switch name {
 	case "escape":
-		a.modal = nil
+		if m.Dropdown && m.Filterable && m.Input != "" {
+			m.Input = ""
+			m.refilter()
+			return
+		}
+		a.closeModalOrBack()
 	case "up", "ctrl+p":
 		if m.Selected > 0 {
 			m.Selected--
@@ -197,10 +387,18 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 			return
 		}
 		if m.OnSubmit != nil {
+			prev := m
 			inp := m.Input
 			cb := m.OnSubmit
 			a.modal = nil
+			a.inModalAction = true
 			cb(inp)
+			a.inModalAction = false
+			if a.modal != nil && a.modal != prev && !a.modal.NoBack && a.modal.Title != prev.Title {
+				a.modalStack = append(a.modalStack, prev)
+			} else if a.modal == nil {
+				a.modalStack = nil
+			}
 		}
 	case "backspace":
 		if len(m.Input) > 0 {
@@ -214,9 +412,25 @@ func (a *App) handleModalKey(e *tcell.EventKey, name string) {
 			m.refilter()
 		}
 	default:
+		if !m.Filterable && m.OnSubmit == nil && !m.Confirm {
+			switch name {
+			case "j":
+				if m.Selected+1 < len(m.Visible) {
+					m.Selected++
+				}
+				return
+			case "k":
+				if m.Selected > 0 {
+					m.Selected--
+				}
+				return
+			}
+		}
 		if s := e.Str(); s != "" && !m.Confirm && e.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) == 0 {
-			m.Input += s
-			m.refilter()
+			if m.Filterable || m.OnSubmit != nil {
+				m.Input += s
+				m.refilter()
+			}
 		}
 	}
 }
@@ -265,7 +479,7 @@ func (a *App) openCommandPalette() {
 			a.mgr.AddTerminalTab()
 			a.SyncFocusWithActivePane()
 		}},
-		{Label: "Native Agent Settings…", Detail: "Model, reasoning effort, thinking display, endpoints, safety & budgets", Badge: "/config", Action: a.openNativeSettingsModal},
+		{Label: "Native Agent Settings…", Detail: "Open Settings pane (model, mode, effort, endpoints, safety & budgets)", Badge: "/config", Action: a.openConfigPane},
 		{Label: "Switch Agent", Detail: "Choose built-in dodo or an external ACP Agent (Claude/Codex/Gemini)", Action: func() {
 			a.openAgentPickerModal()
 		}},
@@ -454,6 +668,8 @@ func paneKindLabel(kind core.PaneKind) string {
 		return "Diff Review"
 	case core.PaneFiles:
 		return "Files"
+	case core.PaneConfig:
+		return "Config"
 	}
 	return string(kind)
 }
@@ -495,15 +711,29 @@ func (a *App) openQuickOpenModal() {
 }
 
 func (a *App) openSplitPickerModal(axis core.SplitAxis) {
+	a.openSplitPicker(axis, nil)
+}
+
+func (a *App) openSplitDropdown(axis core.SplitAxis, anchor core.Rect) {
+	a.openSplitPicker(axis, &anchor)
+}
+
+func (a *App) openSplitPicker(axis core.SplitAxis, anchor *core.Rect) {
 	dirLbl := "Right"
 	if axis == core.SplitVertical {
 		dirLbl = "Down"
 	}
+	title := "Split " + dirLbl
+	if anchor == nil {
+		title = "Split " + dirLbl + " — Choose Pane Type"
+	}
 	a.openModal(&Modal{
-		Title:       "Split " + dirLbl + " — Choose Pane Type",
+		Title:       title,
 		Placeholder: "Select pane type…",
 		Hint:        "Click or Enter to split · Esc cancels",
-		Filterable:  true,
+		Filterable:  anchor == nil,
+		Dropdown:    anchor != nil,
+		Anchor:      anchor,
 		mouseSelect: true,
 		Items: []ModalItem{
 			{Label: "Terminal Pane", Detail: "Live PTY shell in current workspace", Badge: "term", Action: func() {
@@ -520,6 +750,10 @@ func (a *App) openSplitPickerModal(axis core.SplitAxis) {
 			}},
 			{Label: "Agent Pane", Detail: "Additional concurrent AI Agent session", Badge: "agent", Action: func() {
 				_, _ = a.mgr.SplitActive(axis, core.PaneAgent)
+				a.SyncFocusWithActivePane()
+			}},
+			{Label: "Config Pane", Detail: "Interactive settings & provider configuration", Badge: "config", Action: func() {
+				_, _ = a.mgr.SplitActive(axis, core.PaneConfig)
 				a.SyncFocusWithActivePane()
 			}},
 		},
@@ -628,10 +862,14 @@ func (a *App) openAgentPickerModal() {
 }
 
 func (a *App) openModelPickerModal() {
-	a.openModelPickerWithRemote("", nil)
+	a.openModelPickerWithRemote("", nil, nil)
 }
 
-func (a *App) openModelPickerWithRemote(remotePID string, remote []llm.RemoteModel) {
+func (a *App) openModelDropdown(anchor core.Rect) {
+	a.openModelPickerWithRemote("", nil, &anchor)
+}
+
+func (a *App) openModelPickerWithRemote(remotePID string, remote []llm.RemoteModel, anchor *core.Rect) {
 	ag := a.activeAgent()
 	if ag == nil {
 		return
@@ -719,12 +957,17 @@ func (a *App) openModelPickerWithRemote(remotePID string, remote []llm.RemoteMod
 	if curPID == "" {
 		curPID, _, _ = config.ResolveActiveNativeProvider(a.cfg.NativeAgent, a.cfg.AgentSecrets)
 	}
+	var anchorCopy *core.Rect
+	if anchor != nil {
+		c := *anchor
+		anchorCopy = &c
+	}
 	items = append(items,
 		ModalItem{
 			Label:  "↻ Fetch live models from " + curPID + " API…",
 			Detail: "Discover latest models dynamically via /models endpoint",
 			Badge:  "Live",
-			Action: func() { a.fetchAndOpenModelPicker(curPID) },
+			Action: func() { a.fetchAndOpenModelPicker(curPID, anchorCopy) },
 		},
 		ModalItem{
 			Label:  "+ Enter custom model ID…",
@@ -733,11 +976,17 @@ func (a *App) openModelPickerWithRemote(remotePID string, remote []llm.RemoteMod
 			Action: func() { a.openCustomModelModal(ag, curPID) },
 		},
 	)
+	title := "Select LLM Provider & Model"
+	if anchorCopy != nil {
+		title = "Model"
+	}
 	a.openModal(&Modal{
-		Title:       "Select LLM Provider & Model",
+		Title:       title,
 		Placeholder: "Filter models…",
 		Hint:        "* Current model · Enter selects & saves to config.json",
 		Filterable:  true,
+		Dropdown:    anchorCopy != nil,
+		Anchor:      anchorCopy,
 		mouseSelect: true,
 		Selected:    selected,
 		Items:       items,

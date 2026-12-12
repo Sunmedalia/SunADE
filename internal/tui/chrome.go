@@ -98,7 +98,8 @@ func (a *App) drawTopBar(singleTab bool) {
 			}
 			label := fitLabel(brMark+branch+caret, rx-bx)
 			bw := a.put(bx, r.Y, rx-bx, label, a.styles.Chrome.Foreground(a.palette.Info).Bold(true))
-			a.registerClick(core.Rect{X: bx, Y: r.Y, W: bw, H: 1}, a.openBranchModal)
+			branchRect := core.Rect{X: bx, Y: r.Y, W: bw, H: 1}
+			a.registerClick(branchRect, func() { a.openBranchDropdown(branchRect) })
 		}
 	}
 }
@@ -348,11 +349,12 @@ func (a *App) drawSidebar() {
 				sub = "wt:" + strings.TrimPrefix(st.Branch, "dodo/")
 			}
 			a.put(r.X+4, y, max(0, r.W-5), fitLabel(sub, max(0, r.W-5)), a.styles.Surface.Foreground(a.palette.Disabled))
-			a.registerClick(core.Rect{X: r.X, Y: y, W: r.W, H: 1}, func() {
+			branchRowRect := core.Rect{X: r.X, Y: y, W: r.W, H: 1}
+			a.registerClick(branchRowRect, func() {
 				a.mgr.SwitchWorkspaceByID(wsID)
 				a.sidebarIdx = slot - 1
 				a.SyncFocusWithActivePane()
-				a.openBranchModal()
+				a.openBranchDropdown(branchRowRect)
 			})
 			y++
 		}
@@ -409,6 +411,8 @@ func (a *App) focusHints() string {
 		return "n/N Hunk · a/r Hunk · A/R File · v Split · o Open · Tab Files↔Diff"
 	case FocusFiles:
 		return "l/Enter Open · h/Esc Back · / Filter · v Select · @ Agent"
+	case FocusConfig:
+		return "j/k Move · Enter Select/Edit · / Filter · Esc Back"
 	case FocusSidebar:
 		return "j/k Select · Enter Switch · n New · r Rename · x Close · Esc Back"
 	}

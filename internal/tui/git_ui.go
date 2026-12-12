@@ -22,12 +22,25 @@ const ghTimeout = 20 * time.Second
 // openBranchModal lists the local branches of the active task's repository.
 // Selecting another branch asks before switching the task's checkout to it.
 func (a *App) openBranchModal() {
+	a.openBranchPicker(nil)
+}
+
+func (a *App) openBranchDropdown(anchor core.Rect) {
+	a.openBranchPicker(&anchor)
+}
+
+func (a *App) openBranchPicker(anchor *core.Rect) {
 	ws := a.mgr.ActiveWorkspace()
 	if ws == nil {
 		return
 	}
 	root, wsID := ws.Root, ws.ID
 	backend := a.mgr.Backend()
+	var anchorCopy *core.Rect
+	if anchor != nil {
+		c := *anchor
+		anchorCopy = &c
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -37,12 +50,16 @@ func (a *App) openBranchModal() {
 				a.Toast("Branches: " + err.Error())
 				return
 			}
-			a.showBranchModal(wsID, root, branches)
+			a.showBranchPicker(wsID, root, branches, anchorCopy)
 		})
 	}()
 }
 
 func (a *App) showBranchModal(wsID int, root string, branches []gitservice.Branch) {
+	a.showBranchPicker(wsID, root, branches, nil)
+}
+
+func (a *App) showBranchPicker(wsID int, root string, branches []gitservice.Branch, anchor *core.Rect) {
 	var items []ModalItem
 	current := ""
 	for _, b := range branches {
@@ -89,6 +106,8 @@ func (a *App) showBranchModal(wsID int, root string, branches []gitservice.Branc
 		Hint:        "On " + fallback(current, "detached HEAD") + " · Enter switches · Esc closes",
 		Filterable:  true,
 		Items:       items,
+		Dropdown:    anchor != nil,
+		Anchor:      anchor,
 		mouseSelect: true,
 	})
 }

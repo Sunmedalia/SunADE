@@ -146,11 +146,13 @@ func (a *App) drawWorkbenchPaneFrame(r core.Rect, title, badge string, badgeSt t
 			{rightGlyph, core.SplitHorizontal},
 			{downGlyph, core.SplitVertical},
 		} {
+			btnRect := core.Rect{X: x, Y: r.Y, W: controlW, H: 1}
+			axis := split.axis
 			a.put(x, r.Y, controlW, " "+split.glyph+" ", a.styles.Accent.Bold(true))
-			a.registerClick(core.Rect{X: x, Y: r.Y, W: controlW, H: 1}, func() {
+			a.registerClick(btnRect, func() {
 				if a.mgr.FocusPane(paneID) {
 					a.SyncFocusWithActivePane()
-					a.openSplitPickerModal(split.axis)
+					a.openSplitDropdown(axis, btnRect)
 				}
 			})
 			x += controlW

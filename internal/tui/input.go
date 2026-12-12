@@ -147,6 +147,8 @@ func (a *App) handleKey(e *tcell.EventKey) {
 		a.handleDiffKey(e, name)
 	case FocusFiles:
 		a.handleFilesKey(e, name)
+	case FocusConfig:
+		a.handleConfigKey(e, name)
 	}
 }
 
@@ -395,9 +397,21 @@ func (a *App) handleMouse(e *tcell.EventMouse) {
 	}
 
 	if m := a.modal; m != nil {
+		if btns&tcell.WheelUp != 0 {
+			if m.Selected > 0 {
+				m.Selected--
+			}
+			return
+		}
+		if btns&tcell.WheelDown != 0 {
+			if m.Selected+1 < len(m.Visible) {
+				m.Selected++
+			}
+			return
+		}
 		if pressed {
 			if !m.rect.Contains(x, y) {
-				a.modal = nil
+				a.dismissAllModals()
 			} else if m.mouseSelect && m.itemRect.Contains(x, y) {
 				a.activateModalItem(m.firstItem + y - m.itemRect.Y)
 			}
@@ -490,6 +504,10 @@ func (a *App) handleMouseScroll(x, y, delta int) {
 				fv.followCode = false
 				fv.codeScroll = max(0, fv.codeScroll+delta)
 			}
+		case core.PaneConfig:
+			cv := a.configView(p.ID)
+			cur := cv.current()
+			cur.selected = max(0, cur.selected+delta)
 		}
 		return
 	}

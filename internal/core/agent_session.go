@@ -87,6 +87,9 @@ type AgentSnapshot struct {
 	Pending                   int
 	Draft                     string
 	LastPrompt, ContextWindow int
+	LastCacheRead             int
+	CacheReadTokens           int
+	CacheWriteTokens          int
 	CostUSD                   float64
 	HasPricing                bool
 	Verification              string
@@ -149,6 +152,9 @@ type AgentController struct {
 	sessionSeq                int
 	draft                     string
 	lastPrompt, contextWindow int
+	lastCacheRead             int
+	cacheReadTokens           int
+	cacheWriteTokens          int
 	costUSD                   float64
 	verification              string
 	closed                    bool
@@ -493,15 +499,23 @@ func (a *AgentController) Snapshot() AgentSnapshot {
 	if len(providers) == 0 {
 		providers = config.DefaultNativeAgentProviders()
 	}
-	hasPricing := a.isNative && llm.ResolveModelInfoWithOverrides(a.model, providers[a.providerID], a.cfg.NativeAgent.ContextWindow, a.cfg.NativeAgent.MaxOutputTokens).HasPricing()
+	provCfg := providers[a.providerID]
+	ctxWin := a.contextWindow
+	if ctxWin <= 0 && a.isNative && a.model != "" {
+		ctxWin = llm.KnownContextWindow(a.model, provCfg, a.cfg.NativeAgent.ContextWindow)
+	}
+	hasPricing := a.isNative && llm.ResolveModelInfoWithOverrides(a.model, provCfg, a.cfg.NativeAgent.ContextWindow, a.cfg.NativeAgent.MaxOutputTokens).HasPricing()
 	return AgentSnapshot{
-		Pending:         len(queued),
-		Queued:          queued,
-		Draft:           a.draft,
-		LastPrompt:      a.lastPrompt,
-		ContextWindow:   a.contextWindow,
-		CostUSD:         a.costUSD,
-		HasPricing:      hasPricing,
+		Pending:          len(queued),
+		Queued:           queued,
+		Draft:            a.draft,
+		LastPrompt:       a.lastPrompt,
+		ContextWindow:    ctxWin,
+		LastCacheRead:    a.lastCacheRead,
+		CacheReadTokens:  a.cacheReadTokens,
+		CacheWriteTokens: a.cacheWriteTokens,
+		CostUSD:          a.costUSD,
+		HasPricing:       hasPricing,
 		Verification:    a.verification,
 		AgentID:         a.agentID,
 		AgentName:       a.agentName,
@@ -594,7 +608,7 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 }
 
 func (a *AgentController) resetUsageLocked() {
-	a.inputTokens, a.outputTokens, a.lastPrompt, a.contextWindow, a.costUSD = 0, 0, 0, 0, 0
+	a.inputTokens, a.outputTokens, a.lastPrompt, a.lastCacheRead, a.cacheReadTokens, a.cacheWriteTokens, a.contextWindow, a.costUSD = 0, 0, 0, 0, 0, 0, 0, 0
 	a.verification = ""
 	a.plan = nil
 }
@@ -656,7 +670,13 @@ func (a *AgentController) CycleMode() (string, error) {
 	a.mu.RLock()
 	cur := a.mode
 	a.mu.RUnlock()
-	next := map[string]string{"auto": "plan", "plan": "ask", "ask": "review"}[cur]
+	next := map[string]string{
+		"auto":   "plan",
+		"plan":   "ask",
+		"ask":    "review",
+		"review": "bypass",
+		"bypass": "auto",
+	}[cur]
 	if next == "" {
 		next = "auto"
 	}
@@ -1361,9 +1381,12 @@ func (a *AgentController) ResumeSession(sessionID string) error {
 		a.appendSystemLocked("Resumed session " + sessionID)
 		tot, lastP, win := nr.sess.Telemetry()
 		a.inputTokens = tot.TotalPromptTokens()
+		a.cacheReadTokens = tot.CacheReadTokens
+		a.cacheWriteTokens = tot.CacheWriteTokens
 		a.outputTokens = tot.OutputTokens
 		a.costUSD = tot.EstimatedCostUSD()
 		a.lastPrompt = lastP
+		a.lastCacheRead = nr.sess.LastCacheReadTokens()
 		a.contextWindow = win
 	})
 	if !installed {

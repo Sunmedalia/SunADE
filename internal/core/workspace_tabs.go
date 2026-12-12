@@ -65,6 +65,8 @@ func tabTitleLocked(ws *Workspace, tab *WorkspaceTab) string {
 		return "Diff"
 	case PaneFiles:
 		return "Files"
+	case PaneConfig:
+		return "Config"
 	}
 	return "Tab"
 }

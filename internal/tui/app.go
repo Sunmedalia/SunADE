@@ -26,6 +26,7 @@ const (
 	FocusTerminal
 	FocusDiff
 	FocusFiles
+	FocusConfig
 	FocusSidebar
 )
 
@@ -41,6 +42,8 @@ func (f FocusTarget) Label() string {
 		return "Diff Review"
 	case FocusFiles:
 		return "Files (RO)"
+	case FocusConfig:
+		return "Config"
 	case FocusSidebar:
 		return "Workspaces"
 	default:
@@ -86,14 +89,17 @@ type App struct {
 	prefix        string // "ctrl+space" when tmux-style fallback prefix is armed
 
 	// Per-pane / per-workspace lightweight view state
-	agentViews map[int]*agentPaneView
-	diffViews  map[int]*diffPaneView
-	filesViews map[int]*filesPaneView
-	prStates   map[string]*prState // gh pull request cache keyed by workspace root
-	prSeq      uint64              // monotonic gh request id; rejects stale results
+	agentViews  map[int]*agentPaneView
+	diffViews   map[int]*diffPaneView
+	filesViews  map[int]*filesPaneView
+	configViews map[int]*configPaneView
+	prStates    map[string]*prState // gh pull request cache keyed by workspace root
+	prSeq       uint64              // monotonic gh request id; rejects stale results
 
-	// Modal overlay (Tier 1 input)
-	modal *Modal
+	// Modal overlay (Tier 1 input) with hierarchical back stack
+	modal         *Modal
+	modalStack    []*Modal
+	inModalAction bool
 
 	// Per-frame geometry & mouse hitboxes
 	topBarRect    core.Rect
@@ -151,6 +157,7 @@ func New(opts AppOptions) *App {
 		agentViews:  map[int]*agentPaneView{},
 		diffViews:   map[int]*diffPaneView{},
 		filesViews:  map[int]*filesPaneView{},
+		configViews: map[int]*configPaneView{},
 		notifyCh:    make(chan struct{}, 1),
 		postCh:      make(chan func(), 64),
 		quitCh:      make(chan struct{}),
@@ -303,6 +310,8 @@ func (a *App) SyncFocusWithActivePane() {
 		a.focus = FocusDiff
 	case core.PaneFiles:
 		a.focus = FocusFiles
+	case core.PaneConfig:
+		a.focus = FocusConfig
 	}
 }
 
@@ -770,7 +779,7 @@ func (a *App) Draw() {
 // pruneClosedPaneViews drops cached view state for panes that no longer exist
 // in any workspace so long-running daemons do not retain stale transcript caches.
 func (a *App) pruneClosedPaneViews() {
-	if len(a.agentViews)+len(a.diffViews)+len(a.filesViews) == 0 {
+	if len(a.agentViews)+len(a.diffViews)+len(a.filesViews)+len(a.configViews) == 0 {
 		return
 	}
 	live := make(map[int]struct{})
@@ -792,6 +801,11 @@ func (a *App) pruneClosedPaneViews() {
 	for id := range a.filesViews {
 		if _, ok := live[id]; !ok {
 			delete(a.filesViews, id)
+		}
+	}
+	for id := range a.configViews {
+		if _, ok := live[id]; !ok {
+			delete(a.configViews, id)
 		}
 	}
 }
@@ -834,6 +848,8 @@ func (a *App) reconcileFocus() {
 		a.focus = FocusDiff
 	case core.PaneFiles:
 		a.focus = FocusFiles
+	case core.PaneConfig:
+		a.focus = FocusConfig
 	}
 }
 
@@ -883,6 +899,8 @@ func (a *App) drawCanvas() {
 			a.drawDiffPane(ws, p, r, focused)
 		case core.PaneFiles:
 			a.drawFilesPane(ws, p, r, focused)
+		case core.PaneConfig:
+			a.drawConfigPane(ws, p, r, focused)
 		}
 	}
 }

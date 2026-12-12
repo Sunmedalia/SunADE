@@ -339,8 +339,11 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 	case harness.EventUsageUpdate:
 		if ev.TotalUsage != nil {
 			a.inputTokens = ev.TotalUsage.TotalPromptTokens()
+			a.cacheReadTokens = ev.TotalUsage.CacheReadTokens
+			a.cacheWriteTokens = ev.TotalUsage.CacheWriteTokens
 			a.costUSD = ev.TotalUsage.EstimatedCostUSD()
 			a.lastPrompt = ev.LastPromptTokens
+			a.lastCacheRead = ev.LastCacheReadTokens
 			providers := a.cfg.NativeAgent.Providers
 			if len(providers) == 0 {
 				providers = config.DefaultNativeAgentProviders()

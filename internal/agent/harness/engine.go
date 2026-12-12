@@ -81,6 +81,7 @@ type Event struct {
 	Usage                 *llm.Usage
 	TotalUsage            *llm.Usage
 	LastPromptTokens      int
+	LastCacheReadTokens   int
 	ContextWindow         int
 	ContextWindowExplicit bool
 	MCPServers            []tools.MCPServerStatus
@@ -173,6 +174,7 @@ type Session struct {
 
 	totalUsage            llm.Usage
 	lastPromptTokens      int
+	lastCacheReadTokens   int
 	explicitContextWindow bool
 	turnSeq               atomic.Uint64
 	activeCancel          context.CancelFunc
@@ -289,6 +291,7 @@ func (s *Session) restoreFromStore() {
 			s.totalUsage.Add(*n.Usage)
 			if p := n.Usage.TotalPromptTokens(); p > 0 {
 				s.lastPromptTokens = p
+				s.lastCacheReadTokens = n.Usage.CacheReadTokens
 			}
 		}
 		if n.Mode != "" {
@@ -669,12 +672,14 @@ func (s *Session) SetProviderModel(providerID string, cfg config.LLMProviderConf
 	explicitWin := s.explicitContextWindow || s.cfg.ContextWindow > 0 || llm.KnownContextWindow(model, cfg, s.cfg.ContextWindow) > 0
 	tot := s.totalUsage
 	lastP := s.lastPromptTokens
+	lastCache := s.lastCacheReadTokens
 	s.mu.Unlock()
 	tCopy := tot
 	s.emit(Event{
 		Kind:                  EventUsageUpdate,
 		TotalUsage:            &tCopy,
 		LastPromptTokens:      lastP,
+		LastCacheReadTokens:   lastCache,
 		ContextWindow:         win,
 		ContextWindowExplicit: explicitWin,
 	})
@@ -727,6 +732,7 @@ func (s *Session) UpdateRuntimeConfig(naCfg config.NativeAgentConfig, provCfg co
 	explicitWin := s.hasKnownContextWindowLocked()
 	tot := s.totalUsage
 	lastP := s.lastPromptTokens
+	lastCache := s.lastCacheReadTokens
 	s.mu.Unlock()
 	if effortChanged {
 		s.emit(Event{Kind: EventEffortChanged, Effort: normEffort})
@@ -736,6 +742,7 @@ func (s *Session) UpdateRuntimeConfig(naCfg config.NativeAgentConfig, provCfg co
 		Kind:                  EventUsageUpdate,
 		TotalUsage:            &tCopy,
 		LastPromptTokens:      lastP,
+		LastCacheReadTokens:   lastCache,
 		ContextWindow:         win,
 		ContextWindowExplicit: explicitWin,
 	})
@@ -773,12 +780,14 @@ func (s *Session) SetContextWindow(contextWindow, maxOutput int) {
 	explicitWin := s.explicitContextWindow || s.cfg.ContextWindow > 0 || llm.KnownContextWindow(s.model, s.providerCfg, s.cfg.ContextWindow) > 0
 	tot := s.totalUsage
 	lastP := s.lastPromptTokens
+	lastCache := s.lastCacheReadTokens
 	s.mu.Unlock()
 	tCopy := tot
 	s.emit(Event{
 		Kind:                  EventUsageUpdate,
 		TotalUsage:            &tCopy,
 		LastPromptTokens:      lastP,
+		LastCacheReadTokens:   lastCache,
 		ContextWindow:         win,
 		ContextWindowExplicit: explicitWin,
 	})
@@ -806,6 +815,13 @@ func (s *Session) Telemetry() (total llm.Usage, lastPrompt int, ctxWindow int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.totalUsage, s.lastPromptTokens, s.modelInfo.ContextWindow
+}
+
+// LastCacheReadTokens returns the cache-read tokens of the most recent main-session prompt.
+func (s *Session) LastCacheReadTokens() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastCacheReadTokens
 }
 
 func (s *Session) Checkpoints() []Checkpoint {
@@ -2069,6 +2085,7 @@ func (s *Session) compactInternal(ctx context.Context, focus string, allowFallba
 	s.microCompactCutoff = 0
 	s.repoMapCache = ""
 	s.lastPromptTokens = afterEst
+	s.lastCacheReadTokens = 0
 	s.lastPromptMsgCount = len(afterMsgs)
 	tot := s.totalUsage
 	win := s.modelInfo.ContextWindow
@@ -2080,6 +2097,7 @@ func (s *Session) compactInternal(ctx context.Context, focus string, allowFallba
 		Kind:                  EventUsageUpdate,
 		TotalUsage:            &tCopy,
 		LastPromptTokens:      afterEst,
+		LastCacheReadTokens:   0,
 		ContextWindow:         win,
 		ContextWindowExplicit: explicitWin,
 	})
@@ -2493,12 +2511,14 @@ func (s *Session) recordUsageWithCount(delta llm.Usage, promptTokens int, msgCou
 	s.totalUsage.Add(delta)
 	if promptTokens > 0 {
 		s.lastPromptTokens = promptTokens
+		s.lastCacheReadTokens = delta.CacheReadTokens
 		if msgCount >= 0 {
 			s.lastPromptMsgCount = msgCount
 		}
 	}
 	tot := s.totalUsage
 	lastP := s.lastPromptTokens
+	lastCache := s.lastCacheReadTokens
 	win := s.modelInfo.ContextWindow
 	explicitWin := s.hasKnownContextWindowLocked()
 	s.mu.Unlock()
@@ -2510,6 +2530,7 @@ func (s *Session) recordUsageWithCount(delta llm.Usage, promptTokens int, msgCou
 		Usage:                 &dCopy,
 		TotalUsage:            &tCopy,
 		LastPromptTokens:      lastP,
+		LastCacheReadTokens:   lastCache,
 		ContextWindow:         win,
 		ContextWindowExplicit: explicitWin,
 	})

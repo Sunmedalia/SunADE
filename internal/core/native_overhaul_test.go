@@ -336,3 +336,83 @@ func TestHotReloadDuringInitialSessionInitNotLost(t *testing.T) {
 		t.Fatalf("expected first turn to use updated model openai/gpt-5-mini, got %v", gotSeen)
 	}
 }
+
+type usageCacheProvider struct {
+	usage llm.Usage
+}
+
+func (p *usageCacheProvider) ID() string   { return "anthropic" }
+func (p *usageCacheProvider) Kind() string { return "anthropic" }
+func (p *usageCacheProvider) Capabilities() llm.ProviderCapabilities {
+	return llm.ProviderCapabilities{SupportsPromptCache: true, SupportsTools: true}
+}
+func (p *usageCacheProvider) Stream(_ context.Context, _ llm.StreamRequest, onEvent func(llm.StreamEvent)) (llm.Usage, string, error) {
+	onEvent(llm.StreamEvent{Kind: llm.EventTextDelta, Text: "done"})
+	return p.usage, "end_turn", nil
+}
+
+func TestAgentSnapshotExposesInitialContextWindowAndCacheTelemetry(t *testing.T) {
+	cfg := config.Default()
+	cfg.NativeAgent.DefaultProvider = "anthropic"
+	cfg.NativeAgent.DefaultModel = "claude-sonnet-4-6"
+	cfg.AgentSecrets = map[string]string{"anthropic": "sk-ant"}
+
+	ac := NewAgentController(t.TempDir(), cfg, nil, nil, nil)
+	defer ac.Close()
+
+	// Before any turn, Snapshot must already expose the model's known context window so TUI can show 0% 0/200k.
+	initial := ac.Snapshot()
+	if initial.ContextWindow <= 0 || initial.LastPrompt != 0 || initial.LastCacheRead != 0 {
+		t.Fatalf("expected initial known ContextWindow>0 and zero usage, got win=%d lastPrompt=%d lastCache=%d",
+			initial.ContextWindow, initial.LastPrompt, initial.LastCacheRead)
+	}
+
+	ac.SetProviderFactory(func(_ string, _ config.LLMProviderConfig, _, _ string) (llm.Provider, error) {
+		return &usageCacheProvider{
+			usage: llm.Usage{
+				InputTokens:      6_000,
+				CacheReadTokens:  78_000,
+				CacheWriteTokens: 0,
+				OutputTokens:     500,
+			},
+		}, nil
+	})
+
+	if err := ac.Send("hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && ac.Snapshot().TurnActive {
+		time.Sleep(10 * time.Millisecond)
+	}
+	after := ac.Snapshot()
+	if after.LastPrompt != 84_000 {
+		t.Fatalf("expected LastPrompt=84000, got %d", after.LastPrompt)
+	}
+	if after.LastCacheRead != 78_000 {
+		t.Fatalf("expected LastCacheRead=78000, got %d", after.LastCacheRead)
+	}
+	if after.CacheReadTokens != 78_000 {
+		t.Fatalf("expected CacheReadTokens=78000, got %d", after.CacheReadTokens)
+	}
+	if after.ContextWindow != 200_000 {
+		t.Fatalf("expected ContextWindow=200000, got %d", after.ContextWindow)
+	}
+}
+
+func TestCycleModeIncludesBypass(t *testing.T) {
+	cfg := config.Default()
+	ac := NewAgentController(t.TempDir(), cfg, nil, nil, nil)
+	defer ac.Close()
+
+	wantOrder := []string{"plan", "ask", "review", "bypass", "auto"}
+	for _, want := range wantOrder {
+		got, err := ac.CycleMode()
+		if err != nil {
+			t.Fatalf("CycleMode() error: %v", err)
+		}
+		if got != want {
+			t.Fatalf("CycleMode() = %q, want %q", got, want)
+		}
+	}
+}

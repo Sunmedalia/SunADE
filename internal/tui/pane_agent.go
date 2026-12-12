@@ -23,10 +23,11 @@ type slashCmd struct {
 }
 
 var builtinSlashCmds = []slashCmd{
-	{"/mode", "Cycle or set mode: auto | plan | ask | review | bypass"},
+	{"/mode", "Select or set mode: auto | plan | ask | review | bypass"},
+	{"/bypass", "Switch to Bypass mode (skip confirmation prompts in workspace)"},
 	{"/effort", "Set reasoning effort (off / low / medium / high / max)"},
 	{"/thinking", "Set thinking display (stream_collapse / expanded / collapsed / hidden)"},
-	{"/config", "Open Native Agent Settings hub"},
+	{"/config", "Open Settings pane (Esc steps back one level)"},
 	{"/agent", "Switch agent (dodo / Claude Code / Codex / Gemini)"},
 	{"/model", "Select LLM provider & model"},
 	{"/apikey", "Configure LLM provider API key (0600 secrets)"},
@@ -62,6 +63,11 @@ type agentPaneView struct {
 	acStart int    // rune index of trigger char
 	acItems []string
 	acIdx   int
+
+	// Cached anchor hitboxes for composer footer dropdown triggers
+	modeRect   core.Rect
+	effortRect core.Rect
+	modelRect  core.Rect
 }
 
 func newAgentPaneView() *agentPaneView {
@@ -164,12 +170,13 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 		}
 		permH = min(3+detailLines, inner.H-3)
 	}
+	footerH := a.composerFooterHeight(inner.W, inner.H-permH, snap)
 	extra := 0
-	if (snap.Pending > 0 || len(mentions(string(v.input))) > 0) && inner.H-permH >= 7 {
+	if (snap.Pending > 0 || len(mentions(string(v.input))) > 0) && inner.H-permH-footerH >= 6 {
 		extra = 1
 	}
-	inputH := min(6, max(1, len(wrapText(string(v.input), max(1, inner.W-4)))), max(1, inner.H-permH-extra-3))
-	composerH := inputH + 2 + extra
+	inputH := min(6, max(1, len(wrapText(string(v.input), max(1, inner.W-4)))), max(1, inner.H-permH-extra-footerH-2))
+	composerH := inputH + 1 + footerH + extra
 	planH := 0
 	if len(snap.Plan) > 0 && inner.H-permH-composerH >= 6 {
 		allDone := true
@@ -203,7 +210,7 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 
 	// 4. Multi-line Composer at bottom
 	compRect := core.Rect{X: inner.X, Y: y, W: inner.W, H: composerH}
-	a.drawAgentComposer(compRect, snap, v, focused && a.focus == FocusAgentInput, extra)
+	a.drawAgentComposer(compRect, p.ID, p.Agent, snap, v, focused && a.focus == FocusAgentInput, extra, footerH)
 
 	// 5. Optional Slash / @File Autocomplete Popup hovering just above Composer
 	if focused && a.focus == FocusAgentInput && v.acMode != "" && len(v.acItems) > 0 {
@@ -333,7 +340,21 @@ func (a *App) drawInlinePermission(r core.Rect, ag *core.AgentController, perm *
 	}
 }
 
-func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPaneView, focused bool, extra int) {
+func anchorPtr(r core.Rect) *core.Rect {
+	if r.W <= 0 || r.H <= 0 {
+		return nil
+	}
+	c := r
+	return &c
+}
+
+func (a *App) drawAgentComposer(r core.Rect, paneID int, ag *core.AgentController, snap core.AgentSnapshot, v *agentPaneView, focused bool, extra, footerH int) {
+	if footerH < 1 {
+		footerH = 1
+	}
+	v.modeRect = core.Rect{}
+	v.effortRect = core.Rect{}
+	v.modelRect = core.Rect{}
 	g := a.glyphs()
 	divSt := a.styles.Border
 	if focused {
@@ -365,7 +386,7 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 		r.Y++
 		r.H--
 	}
-	inputAreaH := max(1, r.H-2)
+	inputAreaH := max(1, r.H-1-footerH)
 	a.fill(core.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: inputAreaH}, a.styles.Surface)
 	inputW := max(1, r.W-4)
 	promptGlyph := "› "
@@ -414,36 +435,81 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 		}
 	}
 
-	// Interactive meta footer line: Mode · Effort · Context% · Tokens · Cost · Model
-	footY := r.Y + r.H - 1
+	// Interactive footer: single line by default (Mode · Effort · CTX · CACHE · Tokens · Cost · Model).
+	// Only splits into 2 lines (footerH >= 2) when horizontal space is too narrow to fit full bars inline.
+	showMeters := hasUsageMeters(snap)
+	metaY := r.Y + r.H - footerH
 	fx := r.X + 2
 	maxFX := r.X + r.W - 2
-	putSeg := func(text string, st tcell.Style, onClick func()) {
+	availW := max(0, maxFX-fx)
+	caret := " ▾"
+	if a.ascii {
+		caret = " v"
+	}
+	focusThisPane := func() {
+		if paneID > 0 && a.mgr.FocusPane(paneID) {
+			a.SyncFocusWithActivePane()
+		}
+	}
+	putSeg := func(text string, st tcell.Style, onClick func(core.Rect)) core.Rect {
 		if text == "" || fx >= maxFX {
-			return
+			return core.Rect{}
 		}
 		avail := maxFX - fx
 		drawn := fitLabel(text, avail)
 		dw := displayWidth(drawn)
 		if dw <= 0 {
-			return
+			return core.Rect{}
 		}
-		a.put(fx, footY, dw, drawn, st)
+		segRect := core.Rect{X: fx, Y: metaY, W: dw, H: 1}
+		a.put(fx, metaY, dw, drawn, st)
 		if onClick != nil {
-			a.registerClick(core.Rect{X: fx, Y: footY, W: dw, H: 1}, onClick)
+			a.registerClick(segRect, func() { onClick(segRect) })
 		}
 		fx += dw
+		return segRect
+	}
+	wideSep, compactSep := "  ·  ", " · "
+	if a.ascii {
+		wideSep, compactSep = "  |  ", " | "
+	}
+	sepStr := wideSep
+	inlineBarW := 10
+	if footerH == 1 && showMeters {
+		if a.composerSingleLineWidth(snap, wideSep, 10) <= availW {
+			sepStr = wideSep
+			inlineBarW = 10
+		} else if a.composerSingleLineWidth(snap, compactSep, 10) <= availW {
+			sepStr = compactSep
+			inlineBarW = 10
+		} else {
+			sepStr = compactSep
+			inlineBarW = 0
+			for _, bw := range []int{6, 4} {
+				if a.composerSingleLineWidth(snap, compactSep, bw) <= availW {
+					inlineBarW = bw
+					break
+				}
+			}
+		}
 	}
 	putSep := func() {
-		if fx+5 < maxFX {
-			putSeg("  ·  ", a.styles.Muted, nil)
+		if fx > r.X+2 && fx+displayWidth(sepStr) < maxFX {
+			putSeg(sepStr, a.styles.Muted, nil)
 		}
 	}
 	if snap.Mode != "" {
-		putSeg(snap.Mode, a.styles.Muted, func() {
-			if ag := a.activeAgent(); ag != nil {
-				a.changeMode(ag, "")
+		modeSt := a.styles.Muted
+		if snap.Mode == "bypass" {
+			modeSt = a.styles.Warning.Bold(true)
+		}
+		v.modeRect = putSeg(snap.Mode+caret, modeSt, func(rect core.Rect) {
+			focusThisPane()
+			target := ag
+			if target == nil {
+				target = a.activeAgent()
 			}
+			a.openModeDropdown(target, &rect)
 		})
 	}
 	if snap.IsNative {
@@ -458,22 +524,23 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 		if snap.ReasoningEffort != "" && snap.ReasoningEffort != "off" {
 			st = a.styles.Info
 		}
-		putSeg(effortLbl, st, a.openEffortPickerModal)
+		v.effortRect = putSeg(effortLbl+caret, st, func(rect core.Rect) {
+			focusThisPane()
+			a.openEffortDropdown(rect)
+		})
 	}
-	if snap.LastPrompt > 0 && snap.ContextWindow > 0 {
-		pct := 100 * snap.LastPrompt / snap.ContextWindow
-		st := a.styles.Muted
-		if pct >= 90 {
-			st = a.styles.Danger.Bold(true)
-		} else if pct >= 75 {
-			st = a.styles.Warning
+	if footerH == 1 && showMeters {
+		for _, m := range a.buildUsageMeters(snap) {
+			putSep()
+			if fx >= maxFX {
+				break
+			}
+			fx = a.drawUsageMeter(fx, metaY, maxFX, inlineBarW, m)
 		}
-		putSep()
-		putSeg(fmt.Sprintf("%d%% ctx", pct), st, nil)
 	}
 	if n := snap.InputTokens + snap.OutputTokens; n > 0 {
 		putSep()
-		putSeg(fmt.Sprintf("%.1fk tok", float64(n)/1000), a.styles.Muted, nil)
+		putSeg(formatCompactTokens(n)+" tok", a.styles.Muted, nil)
 	}
 	if snap.HasPricing && snap.CostUSD > 0 {
 		putSep()
@@ -485,8 +552,295 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 	}
 	if snap.Model != "" {
 		putSep()
-		putSeg(snap.Model, a.styles.Muted, a.openModelPickerModal)
+		v.modelRect = putSeg(snap.Model+caret, a.styles.Muted, func(rect core.Rect) {
+			focusThisPane()
+			a.openModelDropdown(rect)
+		})
 	}
+	if footerH >= 2 && showMeters {
+		a.drawUsageMetersRow(r.X+2, r.Y+r.H-1, maxFX, snap)
+	}
+}
+
+// composerFooterHeight keeps CTX/CACHE inline with effort on one row whenever
+// full 10-cell gauges fit horizontally, wrapping to 2 rows only when narrow.
+func (a *App) composerFooterHeight(innerW, availH int, snap core.AgentSnapshot) int {
+	if !hasUsageMeters(snap) || availH < 6 {
+		return 1
+	}
+	availW := max(0, innerW-4)
+	compactSep := " · "
+	if a.ascii {
+		compactSep = " | "
+	}
+	if a.composerSingleLineWidth(snap, compactSep, 10) <= availW {
+		return 1
+	}
+	return 2
+}
+
+func (a *App) composerSingleLineWidth(snap core.AgentSnapshot, sep string, barW int) int {
+	caret := " ▾"
+	if a.ascii {
+		caret = " v"
+	}
+	sepW := displayWidth(sep)
+	w := 0
+	add := func(segW int) {
+		if segW <= 0 {
+			return
+		}
+		if w > 0 {
+			w += sepW
+		}
+		w += segW
+	}
+	if snap.Mode != "" {
+		add(displayWidth(snap.Mode + caret))
+	}
+	if snap.IsNative {
+		effortLbl := "effort:default"
+		if snap.ReasoningEffort != "" {
+			effortLbl = "effort:" + snap.ReasoningEffort
+		}
+		add(displayWidth(effortLbl + caret))
+	}
+	for _, m := range a.buildUsageMeters(snap) {
+		add(m.displayWidth(barW))
+	}
+	if n := snap.InputTokens + snap.OutputTokens; n > 0 {
+		add(displayWidth(formatCompactTokens(n) + " tok"))
+	}
+	if snap.HasPricing && snap.CostUSD > 0 {
+		if snap.CostUSD < 0.0001 {
+			add(displayWidth("<$0.0001"))
+		} else {
+			add(displayWidth(fmt.Sprintf("~$%.4f", snap.CostUSD)))
+		}
+	}
+	if snap.Model != "" {
+		add(displayWidth(snap.Model + caret))
+	}
+	return w
+}
+
+type usageMeter struct {
+	label   string
+	used    int
+	total   int
+	hasBar  bool
+	labelSt tcell.Style
+	fillSt  tcell.Style
+	trackSt tcell.Style
+	pctSt   tcell.Style
+	fracSt  tcell.Style
+}
+
+func hasUsageMeters(snap core.AgentSnapshot) bool {
+	return snap.ContextWindow > 0 || snap.LastPrompt > 0 || snap.LastCacheRead > 0
+}
+
+func formatCompactTokens(n int) string {
+	if n <= 0 {
+		return "0"
+	}
+	if n >= 999_500 {
+		s := fmt.Sprintf("%.1f", float64(n)/1_000_000)
+		return strings.TrimSuffix(s, ".0") + "M"
+	}
+	if n >= 100_000 {
+		return fmt.Sprintf("%dk", (n+500)/1000)
+	}
+	if n >= 1000 {
+		s := fmt.Sprintf("%.1f", float64(n)/1000)
+		return strings.TrimSuffix(s, ".0") + "k"
+	}
+	return fmt.Sprintf("%d", n)
+}
+
+func usageGaugePercentAndFill(used, total, barW int) (pct, filled int) {
+	if used <= 0 || total <= 0 {
+		return 0, 0
+	}
+	pct = (used*100 + total/2) / total
+	if used < total && pct >= 100 {
+		pct = 99
+	} else if pct > 100 {
+		pct = 100
+	}
+	if barW <= 0 {
+		return pct, 0
+	}
+	filled = (used*barW + total/2) / total
+	if used < total && filled >= barW {
+		filled = barW - 1
+	} else if used >= total {
+		filled = barW
+	}
+	return pct, filled
+}
+
+func (m usageMeter) displayWidth(barW int) int {
+	if !m.hasBar {
+		return len(m.label) + 1 + len(formatCompactTokens(m.used))
+	}
+	pct, _ := usageGaugePercentAndFill(m.used, m.total, barW)
+	w := len(m.label) + 1
+	if barW > 0 {
+		w += barW + 1
+	}
+	w += len(fmt.Sprintf("%d%%", pct)) + 1 + len(formatCompactTokens(m.used)) + 1 + len(formatCompactTokens(m.total))
+	return w
+}
+
+func (a *App) buildUsageMeters(snap core.AgentSnapshot) []usageMeter {
+	var meters []usageMeter
+
+	// Context window occupancy gauge (CTX ░░░░░░░░░░ 0% 0/1M).
+	if snap.ContextWindow > 0 || snap.LastPrompt > 0 {
+		ctxMeter := usageMeter{
+			label:   "CTX",
+			used:    snap.LastPrompt,
+			total:   snap.ContextWindow,
+			hasBar:  snap.ContextWindow > 0,
+			labelSt: a.styles.Muted,
+			fillSt:  a.styles.Accent,
+			trackSt: a.styles.Muted,
+			pctSt:   a.styles.Muted,
+			fracSt:  a.styles.Muted,
+		}
+		if ctxMeter.hasBar && ctxMeter.used > 0 {
+			pct, _ := usageGaugePercentAndFill(ctxMeter.used, ctxMeter.total, 10)
+			switch {
+			case pct >= 90:
+				ctxMeter.labelSt = a.styles.Danger.Bold(true)
+				ctxMeter.fillSt = a.styles.Danger
+				ctxMeter.pctSt = a.styles.Danger.Bold(true)
+				ctxMeter.fracSt = a.styles.Danger
+			case pct >= 75:
+				ctxMeter.labelSt = a.styles.Warning
+				ctxMeter.fillSt = a.styles.Warning
+				ctxMeter.pctSt = a.styles.Warning
+				ctxMeter.fracSt = a.styles.Warning
+			default:
+				ctxMeter.pctSt = a.styles.Base
+			}
+		}
+		meters = append(meters, ctxMeter)
+	}
+
+	// KV prompt cache gauge (CACHE █████████░ 93% 78k/84k).
+	cacheMeter := usageMeter{
+		label:   "CACHE",
+		used:    snap.LastCacheRead,
+		total:   snap.LastPrompt,
+		hasBar:  true,
+		labelSt: a.styles.Muted,
+		fillSt:  a.styles.Muted,
+		trackSt: a.styles.Muted,
+		pctSt:   a.styles.Muted,
+		fracSt:  a.styles.Muted,
+	}
+	if cacheMeter.total > 0 && cacheMeter.used > 0 {
+		pct, _ := usageGaugePercentAndFill(cacheMeter.used, cacheMeter.total, 10)
+		if pct >= 50 {
+			cacheMeter.fillSt = a.styles.Success
+			cacheMeter.pctSt = a.styles.Success
+		} else {
+			cacheMeter.fillSt = a.styles.Info
+			cacheMeter.pctSt = a.styles.Info
+		}
+	}
+	meters = append(meters, cacheMeter)
+
+	return meters
+}
+
+func (a *App) drawUsageMetersRow(startX, y, maxX int, snap core.AgentSnapshot) {
+	avail := maxX - startX
+	if avail <= 0 {
+		return
+	}
+	meters := a.buildUsageMeters(snap)
+	if len(meters) == 0 {
+		return
+	}
+
+	wideSep := "  ·  "
+	if a.ascii {
+		wideSep = "  |  "
+	}
+	tightSep := "  "
+
+	totalWidth := func(barW int, sep string) int {
+		w := 0
+		for i, m := range meters {
+			if i > 0 {
+				w += displayWidth(sep)
+			}
+			w += m.displayWidth(barW)
+		}
+		return w
+	}
+
+	barW, sep := 0, tightSep
+	for _, cand := range []struct {
+		barW int
+		sep  string
+	}{
+		{10, wideSep},
+		{10, tightSep},
+		{6, tightSep},
+		{4, tightSep},
+		{0, tightSep},
+	} {
+		if totalWidth(cand.barW, cand.sep) <= avail {
+			barW, sep = cand.barW, cand.sep
+			break
+		}
+	}
+
+	x := startX
+	for i, m := range meters {
+		if i > 0 {
+			if x >= maxX {
+				break
+			}
+			x += a.put(x, y, maxX-x, sep, a.styles.Muted)
+		}
+		x = a.drawUsageMeter(x, y, maxX, barW, m)
+	}
+}
+
+func (a *App) drawUsageMeter(x, y, maxX, barW int, m usageMeter) int {
+	put := func(s string, st tcell.Style) {
+		if x >= maxX || s == "" {
+			return
+		}
+		x += a.put(x, y, maxX-x, s, st)
+	}
+	put(m.label, m.labelSt)
+	if !m.hasBar {
+		put(" "+formatCompactTokens(m.used), m.fracSt)
+		return x
+	}
+	pct, filled := usageGaugePercentAndFill(m.used, m.total, barW)
+	if barW > 0 {
+		fillGlyph, emptyGlyph := "█", "░"
+		if a.ascii {
+			fillGlyph, emptyGlyph = "#", "-"
+		}
+		put(" ", m.trackSt)
+		if filled > 0 {
+			put(strings.Repeat(fillGlyph, filled), m.fillSt)
+		}
+		if rem := barW - filled; rem > 0 {
+			put(strings.Repeat(emptyGlyph, rem), m.trackSt)
+		}
+	}
+	put(fmt.Sprintf(" %d%%", pct), m.pctSt)
+	put(" "+formatCompactTokens(m.used)+"/"+formatCompactTokens(m.total), m.fracSt)
+	return x
 }
 
 func (a *App) drawAgentAutocomplete(compRect core.Rect, v *agentPaneView) {
@@ -843,13 +1197,20 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 			a.Toast("Conversation cleared")
 			return
 		case "/mode":
-			accepted = a.changeMode(p.Agent, arg)
+			if arg == "" {
+				a.openModeDropdown(p.Agent, anchorPtr(v.modeRect))
+			} else {
+				accepted = a.changeMode(p.Agent, arg)
+			}
+			return
+		case "/bypass":
+			accepted = a.changeMode(p.Agent, "bypass")
 			return
 		case "/effort":
 			if arg != "" {
 				a.applyEffortPreference(p.Agent, arg)
 			} else {
-				a.openEffortPickerModal()
+				a.openEffortPicker(anchorPtr(v.effortRect))
 			}
 			return
 		case "/thinking":
@@ -860,7 +1221,7 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 			}
 			return
 		case "/config", "/settings":
-			a.openNativeSettingsModal()
+			a.openConfigPane()
 			return
 		case "/sessions", "/resume":
 			if arg != "" {
@@ -885,7 +1246,7 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 			}
 			return
 		case "/model":
-			a.openModelPickerModal()
+			a.openModelPickerWithRemote("", nil, anchorPtr(v.modelRect))
 			return
 		case "/apikey":
 			a.openAPIKeyModal()
