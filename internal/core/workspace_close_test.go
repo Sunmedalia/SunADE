@@ -19,15 +19,7 @@ func gitRepo(t *testing.T) string {
 		t.Skip("git not installed")
 	}
 	root := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=dodo", "-c", "user.email=dodo@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	run := func(args ...string) { gitIn(t, root, args...) }
 	run("init", "-q", "-b", "main")
 	if err := os.WriteFile(filepath.Join(root, "base.txt"), []byte("base\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -35,6 +27,17 @@ func gitRepo(t *testing.T) string {
 	run("add", "-A")
 	run("commit", "-q", "-m", "initial")
 	return root
+}
+
+// gitIn runs git in dir with an isolated config.
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=dodo", "-c", "user.email=dodo@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
 }
 
 func branchExists(t *testing.T, root, branch string) bool {
@@ -127,6 +130,57 @@ func TestForcedWorktreeRemovalDiscardsOnlyConfirmedChanges(t *testing.T) {
 	}
 	if !branchExists(t, root, ws.Branch) {
 		t.Fatalf("branch %q must be kept after removing the worktree", ws.Branch)
+	}
+}
+
+// Review of 3f3f7b2: staging a new version and then restoring the working
+// file leaves status (MM), path and file digest unchanged; only the index
+// differs, and the forced removal must still refuse the stale confirmation.
+func TestForcedWorktreeRemovalRefusesRestagedContent(t *testing.T) {
+	root := gitRepo(t)
+	mgr := NewWorkspaceManager(ManagerOptions{Root: root, SkipTermPTY: true})
+	t.Cleanup(mgr.Close)
+
+	ws, _, err := mgr.CreateWorktreeWorkspace(context.Background(), "staged", "", PaneTerminal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(ws.Root, "base.txt")
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("staged v1\n")
+	gitIn(t, ws.Root, "add", "base.txt")
+	write("working v2\n")
+	confirmed := snapshot(t, ws.Root)
+	if confirmed.Len() != 1 || confirmed.Changes[0].Status != "MM" {
+		t.Fatalf("expected one MM change, got %+v", confirmed)
+	}
+
+	write("staged v3\n")
+	gitIn(t, ws.Root, "add", "base.txt")
+	write("working v2\n")
+	current := snapshot(t, ws.Root)
+	if c := current.Changes[0]; c.Status != confirmed.Changes[0].Status || c.Digest != confirmed.Changes[0].Digest {
+		t.Fatalf("test setup: expected identical status and file digest, got %+v vs %+v", c, confirmed.Changes[0])
+	}
+
+	if err := mgr.CloseWorkspace(ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	err = mgr.RemoveWorktree(context.Background(), ws.Root, &confirmed)
+	var changed *WorktreeChangedError
+	if !errors.As(err, &changed) {
+		t.Fatalf("a re-staged version must invalidate the confirmation, got %v", err)
+	}
+	if _, statErr := os.Stat(ws.Root); statErr != nil {
+		t.Fatalf("the worktree and its index must be kept: %v", statErr)
+	}
+	if err := mgr.RemoveWorktree(context.Background(), ws.Root, &changed.Current); err != nil {
+		t.Fatalf("re-confirmed force removal failed: %v", err)
 	}
 }
 

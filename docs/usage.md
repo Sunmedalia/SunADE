@@ -224,7 +224,7 @@ Agent 写入的文件会进入当前 Workspace 的 Diff 审阅列表，顶栏和
 - **Git Worktree Workspace**（推荐）：在 `<仓库>/.worktrees/<名称>` 下创建独立工作树和 `dodo/<名称>` 分支。终端工作目录、Files 预览与 Diff 基线都限定在这个工作树内，多个 Agent 可以并行修改而互不干扰。
 - **Shared Workspace**：与主仓库共享同一目录，适合不需要隔离的辅助工作。
 
-关闭 Worktree Workspace 时，确认框中可以选择 **Close & remove worktree** 同时删除工作树目录（分支保留）。确认框打开后会在后台检查工作树：有未提交改动时，该选项变为 **Close & force-remove worktree**，并列出将丢弃的改动数和文件。强制删除只会丢弃确认框里列出的改动：Workspace 关闭、终端和 Agent 停止后会重新核对一次，如果改动有变化（新增、替换或内容被修改），工作树会保留，并弹出列出当前改动的新确认框。删除失败时 Workspace 照常关闭，底栏提示工作树被保留的原因。
+关闭 Worktree Workspace 时，确认框中可以选择 **Close & remove worktree** 同时删除工作树目录（分支保留）。确认框打开后会在后台检查工作树：有未提交改动时，该选项变为 **Close & force-remove worktree**，并列出将丢弃的改动数和文件。强制删除只会丢弃确认框里列出的改动：Workspace 关闭、终端和 Agent 停止后会重新核对一次，如果改动有变化（新增、替换、内容被修改，或暂存了新的版本），工作树会保留，并弹出列出当前改动的新确认框。删除失败时 Workspace 照常关闭，底栏提示工作树被保留的原因。
 
 ## 后台守护进程
 

@@ -15,13 +15,14 @@ import (
 )
 
 // WorktreeChange is one uncommitted entry that a forced worktree removal would
-// discard. Digest fingerprints the file's current on-disk state so a change to
-// the same path is still detected.
+// discard. Digest fingerprints the file's current on-disk state and Index its
+// staged state, so re-staging or editing the same path is still detected.
 type WorktreeChange struct {
 	Status string // porcelain XY, e.g. " M", "??", "R "
 	Path   string // path relative to the worktree root
 	Orig   string // source path of a rename / copy
 	Digest string
+	Index  string // index entries ("mode object stage") of Path and Orig
 }
 
 // WorktreeSnapshot is the exact set of changes a forced removal would discard.
@@ -80,8 +81,40 @@ func SnapshotWorktreeChanges(ctx context.Context, worktreePath string) (Worktree
 		}
 		snap.Changes = append(snap.Changes, c)
 	}
+	if len(snap.Changes) > 0 {
+		index, err := indexEntries(ctx, worktreePath)
+		if err != nil {
+			return WorktreeSnapshot{}, err
+		}
+		for i := range snap.Changes {
+			c := &snap.Changes[i]
+			c.Index = strings.Join(index[c.Path], ";")
+			if c.Orig != "" {
+				c.Index += "|" + strings.Join(index[c.Orig], ";")
+			}
+		}
+	}
 	slices.SortFunc(snap.Changes, func(a, b WorktreeChange) int { return strings.Compare(a.Path, b.Path) })
 	return snap, nil
+}
+
+// indexEntries maps each indexed path to its "mode object stage" entries
+// (several while a merge conflict is unresolved), from `git ls-files --stage -z`.
+// Porcelain status alone cannot tell two different staged versions apart.
+func indexEntries(ctx context.Context, worktreePath string) (map[string][]string, error) {
+	out, err := runStdout(ctx, worktreePath, "--no-optional-locks", "ls-files", "--stage", "-z")
+	if err != nil {
+		return nil, err
+	}
+	entries := make(map[string][]string)
+	for _, rec := range strings.Split(out, "\x00") {
+		meta, path, ok := strings.Cut(rec, "\t")
+		if !ok {
+			continue
+		}
+		entries[path] = append(entries[path], meta)
+	}
+	return entries, nil
 }
 
 // digestPath fingerprints a file, symlink or directory (an untracked nested
