@@ -163,7 +163,7 @@ func NewAgentController(root string, cfg config.Config, backend workspace.Backen
 		state:           "ready",
 		providerFactory: llm.NewProvider,
 	}
-	if id := strings.TrimSpace(cfg.DefaultAgent); id != "" && !config.IsNativeAgentID(id) {
+	if id := strings.TrimSpace(cfg.DefaultAgent); id != "" && !config.SelectsNativeAgent(cfg.Agents, id) {
 		if ag, ok := cfg.Agents[id]; ok && !ag.Disabled {
 			ac.agentID = id
 			ac.agentName = ag.Name
@@ -268,7 +268,7 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 		a.mu.Unlock()
 		return fmt.Errorf("wait for the current turn before switching agents")
 	}
-	if agentID != "" && !config.IsNativeAgentID(agentID) {
+	if agentID != "" && !config.SelectsNativeAgent(a.cfg.Agents, agentID) {
 		if ag, ok := a.cfg.Agents[agentID]; !ok || ag.Disabled {
 			a.mu.Unlock()
 			return fmt.Errorf("unavailable agent %q", agentID)
@@ -282,7 +282,7 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 	a.lastError = ""
 	a.cancelAllPermissionsLocked()
 
-	if agentID == "" || config.IsNativeAgentID(agentID) {
+	if agentID == "" || config.SelectsNativeAgent(a.cfg.Agents, agentID) {
 		if !a.isNative {
 			a.mode = a.cfg.NativeAgent.EffectiveMode()
 		}

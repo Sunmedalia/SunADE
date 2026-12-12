@@ -116,3 +116,19 @@ func TestWorkbenchEvents(t *testing.T) {
 		t.Fatalf("expected boundedDetail to safely truncate invalid UTF-8, got len=%d valid=%v", len(got), utf8.ValidString(got))
 	}
 }
+
+func TestLegacyAliasACPAgentSelectedByController(t *testing.T) {
+	cfg := config.Default()
+	cfg.Agents["Native"] = config.AgentConfig{Name: "My Native ACP", Command: "my-acp-agent"}
+	cfg.DefaultAgent = "Native"
+	ctrl := NewAgentController(t.TempDir(), cfg, nil, nil, nil)
+	if snap := ctrl.Snapshot(); snap.AgentID != "Native" {
+		t.Fatalf("legacy-alias ACP agent must be selected, got %q", snap.AgentID)
+	}
+	if err := ctrl.SwitchAgent("dodo-native"); err != nil {
+		t.Fatal(err)
+	}
+	if snap := ctrl.Snapshot(); snap.AgentID != config.NativeAgentID {
+		t.Fatalf("dodo-native must switch to the built-in agent, got %q", snap.AgentID)
+	}
+}

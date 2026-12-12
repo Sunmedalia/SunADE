@@ -36,8 +36,7 @@ func ClassifyCommandRisk(command string) (CommandRisk, string) {
 		return RiskHigh, "empty command"
 	}
 	lower := strings.ToLower(trimmed)
-	// Collapse whitespace so "rm  -rf" / tabs cannot dodge substring checks.
-	collapsed := strings.Join(strings.Fields(lower), " ")
+	collapsed := collapseShellWhitespace(lower)
 
 	highPatterns := []struct {
 		needle string
@@ -82,6 +81,9 @@ func ClassifyCommandRisk(command string) (CommandRisk, string) {
 		return RiskHigh, reason
 	}
 	if reason := remoteSubstitutionExecReason(collapsed); reason != "" {
+		return RiskHigh, reason
+	}
+	if reason := opaqueExecutionReason(collapsed); reason != "" {
 		return RiskHigh, reason
 	}
 	if hasForcePush(collapsed) {
@@ -566,6 +568,31 @@ func positionalArgs(args []string) []string {
 	return out
 }
 
+// positionalArgsSkipping is positionalArgs that also drops the value following
+// any flag in valueFlags (e.g. `kubectl -n prod delete` -> [delete]).
+func positionalArgsSkipping(args []string, valueFlags ...string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") {
+			for _, vf := range valueFlags {
+				if a == vf {
+					i++
+					break
+				}
+			}
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+var clusterCLIValueFlags = []string{
+	"-n", "--namespace", "--context", "--kubeconfig", "--cluster", "--user", "-s", "--server",
+	"--token", "--as", "--as-group", "--request-timeout", "--kube-context", "--kube-apiserver", "--kube-token",
+}
+
 func hasAnyArg(args []string, wanted ...string) bool {
 	for _, a := range args {
 		for _, w := range wanted {
@@ -628,6 +655,9 @@ func unixHighRiskReason(collapsed string) string {
 		bin, args := segmentCommand(seg)
 		pos := positionalArgs(args)
 		sub := firstPositional(args)
+		if reason := nestedShellHighRiskReason(bin, args); reason != "" {
+			return reason
+		}
 		switch bin {
 		case "shutdown", "reboot", "halt", "poweroff":
 			return "system power control"
@@ -784,11 +814,25 @@ func unixHighRiskReason(collapsed string) string {
 				}
 			}
 		case "kubectl", "oc":
+			pos = positionalArgsSkipping(args, clusterCLIValueFlags...)
+			sub = ""
+			if len(pos) > 0 {
+				sub = pos[0]
+			}
 			switch sub {
-			case "delete", "apply", "replace", "patch", "drain", "scale", "cordon", "taint", "edit", "rollout", "set", "create":
+			case "delete", "apply", "replace", "patch", "drain", "scale", "cordon", "taint", "edit", "set", "create":
 				return "cluster mutation"
+			case "rollout":
+				// status / history are read-only queries; restart, undo, pause,
+				// resume (and anything unrecognised) change the deployment.
+				if len(pos) < 2 || (pos[1] != "status" && pos[1] != "history") {
+					return "cluster mutation"
+				}
 			}
 		case "helm":
+			if p := positionalArgsSkipping(args, clusterCLIValueFlags...); len(p) > 0 {
+				sub = p[0]
+			}
 			switch sub {
 			case "install", "upgrade", "uninstall", "delete", "rollback":
 				return "cluster mutation"
@@ -845,6 +889,130 @@ func remoteSubstitutionExecReason(collapsed string) string {
 		switch bin {
 		case "sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "source", ".", "python", "python3", "perl", "ruby", "node", "iex", "invoke-expression", "powershell", "pwsh":
 			return "remote script execution via substitution"
+		}
+	}
+	return ""
+}
+
+// collapseShellWhitespace normalizes a lowercased command for pattern checks:
+// runs of spaces/tabs collapse to one space so "rm  -rf" cannot dodge substring
+// checks, but newlines are kept because the shell treats them as statement
+// separators (splitShellSegments splits on them). Backslash-newline line
+// continuations are joined first, exactly as the shell does.
+func collapseShellWhitespace(lower string) string {
+	lower = strings.ReplaceAll(lower, "\r\n", "\n")
+	lower = strings.ReplaceAll(lower, "\r", "\n")
+	lower = strings.ReplaceAll(lower, "\\\n", " ")
+	var lines []string
+	for _, line := range strings.Split(lower, "\n") {
+		if f := strings.Fields(line); len(f) > 0 {
+			lines = append(lines, strings.Join(f, " "))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+var shellInterpreters = map[string]bool{
+	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "fish": true, "csh": true, "tcsh": true,
+}
+
+var scriptInterpreters = map[string]bool{
+	"python": true, "python3": true, "python2": true, "perl": true, "ruby": true, "node": true, "deno": true,
+	"php": true, "lua": true, "osascript": true, "powershell": true, "pwsh": true, "cmd": true,
+	"iex": true, "invoke-expression": true,
+}
+
+// nestedShellHighRiskReason re-classifies the command string handed to a nested
+// shell (`bash -c "..."`, `sh -lc '...'`, `eval "..."`) so quoting cannot hide a
+// high-risk command from the segment rules.
+func nestedShellHighRiskReason(bin string, args []string) string {
+	var inner []string
+	switch {
+	case bin == "eval":
+		inner = args
+	case shellInterpreters[bin]:
+		for i, a := range args {
+			if a == "--" {
+				break
+			}
+			if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, "c") {
+				inner = args[i+1:]
+				break
+			}
+		}
+	}
+	if len(inner) == 0 {
+		return ""
+	}
+	text := strings.NewReplacer(`"`, " ", "'", " ").Replace(strings.Join(inner, " "))
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	if r, why := ClassifyCommandRisk(text); r == RiskHigh {
+		return "nested shell: " + why
+	}
+	return ""
+}
+
+// isBareInterpreter reports whether fields invoke a shell or script interpreter
+// without a script file, i.e. the program text comes from stdin, a heredoc or a
+// here-string (`sh`, `bash -s -- x`, `python3 - <<eof`, `node < /dev/stdin`).
+func isBareInterpreter(fields []string) bool {
+	if len(fields) == 0 {
+		return false
+	}
+	i := 0
+	if b := normalizeRiskBinName(fields[0]); b == "sudo" || b == "env" || b == "command" || b == "exec" {
+		i = 1
+	}
+	if i >= len(fields) {
+		return false
+	}
+	bin := normalizeRiskBinName(fields[i])
+	if !shellInterpreters[bin] && !scriptInterpreters[bin] {
+		return false
+	}
+	args := fields[i+1:]
+	for j := 0; j < len(args); j++ {
+		a := args[j]
+		switch {
+		case a == "--" || a == "-" || a == "-s":
+			return true
+		case a == "<" || a == "<<" || a == "<<<" || a == "<<-":
+			j++ // the redirect operand is not a script argument
+		case strings.HasPrefix(a, "<"), strings.HasPrefix(a, "-"):
+		default:
+			return false // a script path, or the code operand of -c / -e
+		}
+	}
+	return true
+}
+
+// opaqueExecutionReason flags shell syntax whose executed program cannot be
+// determined statically and therefore must not run without approval: a command
+// name taken from a variable or command substitution (`$CMD args`,
+// `$(which x) ...`), and program text piped or redirected into a bare shell or
+// interpreter (`base64 -d | sh`, `python3 <<eof ... eof`, `bash < /dev/stdin`).
+func opaqueExecutionReason(collapsed string) string {
+	for _, seg := range splitShellSegments(collapsed) {
+		bin, _ := segmentCommand(seg)
+		if strings.HasPrefix(bin, "$") {
+			return "command name from variable or substitution"
+		}
+	}
+	splitStatements := func(r rune) bool { return r == '\n' || r == ';' || r == '&' }
+	for idx, stage := range strings.Split(collapsed, "|") {
+		for li, stmt := range strings.FieldsFunc(stage, splitStatements) {
+			if !isBareInterpreter(strings.Fields(stmt)) {
+				continue
+			}
+			// The first statement of every stage after a '|' reads the previous stage's output.
+			if idx > 0 && li == 0 {
+				return "program piped into interpreter"
+			}
+			if strings.Contains(stmt, "<") {
+				return "program redirected into interpreter"
+			}
 		}
 	}
 	return ""

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -261,5 +262,59 @@ func TestBashAutoModeDefaultOnlyGatesHighRisk(t *testing.T) {
 	strict := (BashTool{}).Execute(context.Background(), strictEC, json.RawMessage(`{"command":"touch out/x"}`))
 	if !strict.IsError || len(prompted) != 4 {
 		t.Fatalf("requireCommandPermission=true must gate medium-risk commands, out=%+v prompts=%v", strict, prompted)
+	}
+}
+
+// countingHost records every command that actually reaches the host shell.
+type countingHost struct {
+	*agent.LocalHostEnv
+	ran []string
+}
+
+func (h *countingHost) RunHostCommand(ctx context.Context, req agent.CommandRequest, onOutput func([]byte)) (agent.CommandResult, error) {
+	h.ran = append(h.ran, req.Command)
+	return h.LocalHostEnv.RunHostCommand(ctx, req, onOutput)
+}
+
+// A rejected (or cancelled) approval must stop the command before it reaches the
+// host: nothing is executed, including harmless statements in the same command.
+func TestBashRejectedApprovalNeverReachesHost(t *testing.T) {
+	root := t.TempDir()
+	local := agent.NewLocalHostEnv(root, false, false)
+	host := &countingHost{LocalHostEnv: local}
+	outcomes := []acp.RequestPermissionResult{acp.SelectedPermissionResult("reject_once"), acp.CancelledPermissionResult()}
+	prompts := 0
+	local.PermissionFn = func(_ context.Context, _ acp.RequestPermissionParams) (acp.RequestPermissionResult, error) {
+		res := outcomes[prompts%len(outcomes)]
+		prompts++
+		return res, nil
+	}
+	ec := &ExecContext{Host: host, Mode: "auto"}
+	cmds := []string{
+		"touch marker1\ngit push --force origin main",
+		`touch marker2 && bash -c "rm ~/.zshrc"`,
+		"touch marker3; echo cm0= | base64 -d | sh",
+		"touch marker4 && $CMD",
+	}
+	for _, cmd := range cmds {
+		raw, _ := json.Marshal(map[string]string{"command": cmd})
+		if out := (BashTool{}).Execute(context.Background(), ec, raw); !out.IsError || !strings.Contains(out.Title, "rejected") {
+			t.Fatalf("%q: expected rejection, got %+v", cmd, out)
+		}
+	}
+	if prompts != len(cmds) {
+		t.Fatalf("expected %d approval prompts, got %d", len(cmds), prompts)
+	}
+	if len(host.ran) != 0 {
+		t.Fatalf("rejected commands must never reach the host, ran %q", host.ran)
+	}
+	for i := 1; i <= len(cmds); i++ {
+		if _, err := os.Stat(filepath.Join(root, fmt.Sprintf("marker%d", i))); !os.IsNotExist(err) {
+			t.Fatalf("marker%d exists: rejected command was executed", i)
+		}
+	}
+	// Sanity check: an approved-free medium command does reach the host.
+	if out := (BashTool{}).Execute(context.Background(), ec, json.RawMessage(`{"command":"touch ok && echo done"}`)); out.IsError || len(host.ran) != 1 {
+		t.Fatalf("medium command should run in auto mode: out=%+v ran=%q", out, host.ran)
 	}
 }

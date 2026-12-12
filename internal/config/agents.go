@@ -182,8 +182,11 @@ func (c *Config) normalizeAgents() error {
 		if strings.TrimSpace(id) == "" {
 			return fmt.Errorf("agents: empty agent key")
 		}
-		if IsNativeAgentID(id) {
-			return fmt.Errorf("agents.%s: agent key is reserved for the built-in %q agent; rename this ACP agent", id, NativeAgentID)
+		if IsReservedAgentKey(id) {
+			// Keep config load (and --doctor) working: skip the shadowed entry with a warning.
+			delete(c.Agents, id)
+			c.LoadWarnings = append(c.LoadWarnings, fmt.Sprintf("ignoring agents.%s: the key %q is reserved for the built-in agent; rename this ACP agent", id, NativeAgentID))
+			continue
 		}
 		if !ag.Disabled && strings.TrimSpace(ag.Command) == "" {
 			return fmt.Errorf("agents.%s: command is required", id)
@@ -209,7 +212,7 @@ func (c *Config) normalizeAgents() error {
 	if mode := c.AgentReview.DefaultViewMode; mode != "" && mode != "unified" && mode != "split" {
 		return fmt.Errorf("agentReview.defaultViewMode must be unified or split")
 	}
-	if IsNativeAgentID(c.DefaultAgent) {
+	if SelectsNativeAgent(c.Agents, c.DefaultAgent) {
 		c.DefaultAgent = NativeAgentID
 	} else if c.DefaultAgent != "" {
 		if _, ok := c.Agents[c.DefaultAgent]; !ok {

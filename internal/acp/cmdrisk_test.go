@@ -158,7 +158,9 @@ func TestClassifyCommandRiskAutoModeHighTier(t *testing.T) {
 		"gh release create v1", "gh repo delete me/x --yes", "gh pr merge 12", "gh api -X DELETE repos/x/y",
 		// containers / clusters / infra / cloud
 		"docker system prune -af", "docker rm -f web", "docker rmi img", "docker push me/img",
-		"kubectl delete pod x", "kubectl apply -f k8s/", "helm uninstall app", "terraform apply", "terraform destroy",
+		"kubectl delete pod x", "kubectl apply -f k8s/", "kubectl rollout restart deploy/web", "kubectl rollout undo deploy/web",
+		"kubectl -n prod rollout pause deploy/web", "kubectl rollout resume deploy/web", "kubectl rollout",
+		"kubectl -n prod delete pod x", "kubectl --context prod apply -f k8s/", "helm -n prod uninstall app", "helm uninstall app", "terraform apply", "terraform destroy",
 		"aws s3 rb s3://bucket --force", "gcloud compute instances delete vm",
 		// databases / disks
 		`psql -c "DROP TABLE users"`, `mysql -e "drop database prod"`, "redis-cli flushall", "dropdb prod", "diskutil eraseDisk APFS X disk2",
@@ -177,10 +179,42 @@ func TestClassifyCommandRiskAutoModeHighTier(t *testing.T) {
 		"cp /etc/hosts ./hosts.copy", "ln -s /usr/bin/python3 .venv/bin/python", "rm /tmp/scratch.log",
 		"git add -A", "git commit -m 'feat: x'", "git checkout -b feat/x", "git switch main", "git stash", "git stash pop",
 		"git fetch origin", "git pull --rebase=false", "git push", "git push origin main", "git push -u origin feat/x", "git -C sub push", "git restore --staged a.go", "git worktree add ../wt -b x",
-		"gofmt -w .", "prettier --write src", "docker build -t x .", "docker ps", "kubectl get pods", "helm template x .",
+		"gofmt -w .", "prettier --write src", "docker build -t x .", "docker ps", "kubectl get pods", "kubectl rollout status deploy/web", "kubectl -n prod rollout history deployment/web --revision=2", "oc rollout status dc/app", "kubectl -n prod get pods", "helm -n prod list", "helm template x .",
 		"terraform plan", "gh pr view 12", "gh pr create --fill", "gh api repos/x/y", "aws s3 ls",
 		"psql -c 'select 1'", "grep -rn 'drop table' .", "kill 1234", "curl -fsSL https://example.com -o page.html",
 		"sed -i 's/a/b/' main.go", "python3 scripts/gen.py", "timeout 60 go test ./...",
+	}
+	for _, c := range notHigh {
+		if r, why := ClassifyCommandRisk(c); r == RiskHigh {
+			t.Errorf("%q: unexpected high (%s)", c, why)
+		}
+	}
+}
+
+// Syntax that hides the executed program or splits statements across lines must
+// not slip past the High tier now that auto mode runs Medium commands directly.
+func TestClassifyCommandRiskUnresolvableSyntaxRequiresApproval(t *testing.T) {
+	high := []string{
+		// newline-separated statements and line continuations
+		"echo ok\nrm ~/.zshrc", "echo ok\r\ngit push --force", "go build ./...\nnpm publish", "rm \\\n ~/.ssh/config",
+		"cat <<'EOF'\nhi\nEOF\ngit reset --hard",
+		// nested shells
+		`bash -c "rm ~/.zshrc"`, `sh -lc 'npm publish'`, `zsh -c "git push -f"`, `eval "git push --force"`, `xargs sh -c 'rm /etc/hosts'`,
+		// command name from a variable or substitution
+		"$CMD --flag", `"$TOOL" run`, "${EDITOR} x", "echo hi && $(which rm) ~/x",
+		// program text piped / redirected into a bare interpreter
+		"echo cm0gLXJmIH4= | base64 -d | sh", "cat payload | bash -s -- arg", "printf x | python3 -", "cat x.js | node",
+		"python3 <<'EOF'\nimport os\nEOF", "bash <<< 'rm -rf ~'", "bash -s < /dev/stdin",
+	}
+	for _, c := range high {
+		if r, why := ClassifyCommandRisk(c); r != RiskHigh {
+			t.Errorf("%q: expected high, got %s (%s)", c, r, why)
+		}
+	}
+	notHigh := []string{
+		"go test ./...\ngo vet ./...", "go test $(go list ./...)", `python3 -c "print(1)"`, `node -e "console.log(1)"`,
+		"go test -json ./... | python3 scripts/sum.py", "bash scripts/build.sh", `bash -c "go build ./..."`,
+		"cat <<'EOF' > notes.md\nhello\nEOF", "echo $HOME", "make || bash scripts/fallback.sh", "FOO=$(date) make",
 	}
 	for _, c := range notHigh {
 		if r, why := ClassifyCommandRisk(c); r == RiskHigh {
