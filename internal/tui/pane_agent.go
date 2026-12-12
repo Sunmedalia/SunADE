@@ -462,9 +462,12 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 		case "pageup", "ctrl+u":
 			v.scrollBy(10)
 		case "g":
-			v.scrollLines = 999999
-		case "G":
-			v.scrollLines = 0
+			// normalizeKey lowercases runes, so tell g (top) from G (bottom) by the raw string.
+			if e.Str() == "G" {
+				v.scrollLines = 0
+			} else {
+				v.scrollLines = 999999
+			}
 		case "space":
 			p.Agent.ToggleLatestCollapse()
 		}

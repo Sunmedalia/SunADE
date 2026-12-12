@@ -17,6 +17,8 @@ make build
 
 也可以 `go install ./cmd/dodo` 安装到 Go bin 目录。建议使用支持 UTF-8、鼠标与真彩色的终端。
 
+完整的界面说明、各面板按键、Agent、`dodo mux` 与配置项见 **[使用指南](docs/usage.md)**。
+
 ## 核心能力
 
 | 能力 | 说明 |
@@ -92,7 +94,7 @@ dodo mux attach                        # 附着回交互式 TUI
 
 ## 配置
 
-配置文件位于 `<UserConfigDir>/dodo/config.json`（macOS：`~/Library/Application Support/dodo/`，Linux：`~/.config/dodo/`，Windows：`%AppData%\dodo\`）。完整示例见 [`config.example.json`](config.example.json)，API 密钥保存在权限为 `0600` 的 `.agent-secrets.json`（也可在应用内用 `/apikey` 配置）。旧版本 `config.json` 中的多余字段会在加载时静默兼容。
+配置文件位于 `<UserConfigDir>/dodo/config.json`（macOS：`~/Library/Application Support/dodo/`，Linux：`~/.config/dodo/`，Windows：`%AppData%\dodo\`）。完整示例见 [`config.example.json`](config.example.json)，API 密钥保存在配置文件旁、权限为 `0600` 的 `config.json.agent-secrets.json`（也可在应用内用 `/apikey` 配置）。旧版本 `config.json` 中的多余字段会在加载时静默兼容。
 
 ## 开发
 

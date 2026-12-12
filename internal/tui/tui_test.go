@@ -589,3 +589,36 @@ func TestFilesMouseWheelScrollsCode(t *testing.T) {
 		t.Fatalf("expected wheel up to scroll the zoomed file preview, got %d (was %d)", fv.codeScroll, scrollBeforeZoomedWheel)
 	}
 }
+
+func TestUppercaseLocalKeysReachTheirHandlers(t *testing.T) {
+	app, _, _, dir := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+	for _, name := range []string{"a.go", "b.go"} {
+		path := filepath.Join(dir, name)
+		ws.Review.RecordAgentWrite(path, "package main\n", true, "package main\n// edited\n", "dodo-native")
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "d", tcell.ModAlt))
+	app.Draw()
+	dv := app.diffView(ws.ActivePane().ID)
+	dv.focusFiles = false
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "n", tcell.ModNone))
+	if dv.fileIdx != 1 {
+		t.Fatalf("expected n to move to the next file's hunk, got file %d", dv.fileIdx)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "N", tcell.ModNone))
+	if dv.fileIdx != 0 {
+		t.Fatalf("expected N to move back to the previous hunk, got file %d", dv.fileIdx)
+	}
+
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "a", tcell.ModAlt))
+	app.focus = FocusAgentLog
+	av := app.agentView(ws.ActivePane().ID)
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "g", tcell.ModNone))
+	if av.scrollLines == 0 {
+		t.Fatal("expected g to scroll to the top")
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "G", tcell.ModNone))
+	if av.scrollLines != 0 {
+		t.Fatalf("expected G to jump back to the bottom, got %d", av.scrollLines)
+	}
+}
