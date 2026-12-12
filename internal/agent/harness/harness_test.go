@@ -639,9 +639,8 @@ func TestCheckpointsAreScopedPerSession(t *testing.T) {
 	root := t.TempDir()
 	host := agent.NewLocalHostEnv(root, false, true)
 	f := filepath.Join(root, "x.txt")
-	_ = os.WriteFile(f, []byte("v1"), 0644)
 	a.BeginTurn("t1", "edit", "")
-	if err := a.RecordBeforeWrite(context.Background(), host, f); err != nil {
+	if err := a.RecordBeforeWrite(f, agent.DiskText{Exists: true, Text: "v1"}); err != nil {
 		t.Fatal(err)
 	}
 	if cp, err := a.CommitTurn(); err != nil || cp == nil {
@@ -965,8 +964,7 @@ Always verify migrations and smoke tests before deploying.
 func TestDeleteSessionRemovesCheckpointIndexAndPropagatesError(t *testing.T) {
 	ws := t.TempDir()
 	targetFile := filepath.Join(ws, "hello.txt")
-	_ = os.WriteFile(targetFile, []byte("before\n"), 0o644)
-	host := agent.NewLocalHostEnv(ws, false, true)
+	prev := agent.DiskText{Exists: true, Text: "before\n"}
 
 	// 1. Explicit checkpointDir: real CheckpointStore creates <cpDir>/<wsHash>/sessions/<sid>.json.
 	t.Run("explicit_checkpoint_dir", func(t *testing.T) {
@@ -982,7 +980,7 @@ func TestDeleteSessionRemovesCheckpointIndexAndPropagatesError(t *testing.T) {
 			t.Fatal(err)
 		}
 		cp.BeginTurn("t1", "edit", "")
-		if err := cp.RecordBeforeWrite(context.Background(), host, targetFile); err != nil {
+		if err := cp.RecordBeforeWrite(targetFile, prev); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := cp.CommitTurn(); err != nil {
@@ -1022,7 +1020,7 @@ func TestDeleteSessionRemovesCheckpointIndexAndPropagatesError(t *testing.T) {
 			t.Fatal(err)
 		}
 		cp.BeginTurn("t1", "edit", "")
-		if err := cp.RecordBeforeWrite(context.Background(), host, targetFile); err != nil {
+		if err := cp.RecordBeforeWrite(targetFile, prev); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := cp.CommitTurn(); err != nil {

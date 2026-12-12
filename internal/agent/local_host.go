@@ -108,15 +108,15 @@ func (h *LocalHostEnv) WriteWorkspaceText(ctx context.Context, absPath, content,
 	if inv, ok := h.backend.(workspace.SearchCacheInvalidator); ok {
 		inv.InvalidateSearchCache([]string{resolved}, !oldExists)
 	}
-	diffRes := review.ComputeDiff(oldText, normalized, 1)
+	added, removed := review.CountChanges(oldText, normalized)
 	return WriteOutcome{
 		AbsPath:   resolved,
 		OldText:   oldText,
 		OldExists: oldExists,
 		NewText:   normalized,
 		NewHash:   saved.Hash,
-		Added:     diffRes.Added,
-		Removed:   diffRes.Removed,
+		Added:     added,
+		Removed:   removed,
 	}, nil
 }
 

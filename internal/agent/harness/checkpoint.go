@@ -106,7 +106,7 @@ func (c *CheckpointStore) BeginTurn(turnID, label, beforeNodeID string) {
 }
 
 // RecordBeforeWrite captures absPath's pre-turn content once per turn.
-func (c *CheckpointStore) RecordBeforeWrite(ctx context.Context, host agent.HostEnv, absPath string) error {
+func (c *CheckpointStore) RecordBeforeWrite(absPath string, dt agent.DiskText) error {
 	c.mu.Lock()
 	active := c.active
 	if active == nil {
@@ -119,10 +119,6 @@ func (c *CheckpointStore) RecordBeforeWrite(ctx context.Context, host agent.Host
 	}
 	c.mu.Unlock()
 
-	dt, err := agent.ReadDiskText(host, absPath)
-	if err != nil {
-		return err
-	}
 	fb := FileBaseline{AbsPath: absPath, Existed: dt.Exists}
 	if dt.Exists {
 		hash, werr := c.writeBlob([]byte(dt.Text))

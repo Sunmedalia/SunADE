@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -125,29 +126,49 @@ func formatLines(text string, offset, limit int) (string, int) {
 	if text == "" {
 		return "(empty file)", offset
 	}
-	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-	total := len(lines)
-	if offset > total {
-		return fmt.Sprintf("(offset %d is past end of file; file has %d lines)", offset, total), offset
-	}
+	return renderLines(text, offset, limit, true), offset
+}
+
+// renderLines walks only as far as the requested window. Count remaining
+// newlines for Read's paging hint, but skip that scan for Edit snippets.
+func renderLines(text string, offset, limit int, paging bool) string {
 	var sb strings.Builder
-	end := offset - 1
-	for i := offset - 1; i < total && i < offset-1+limit; i++ {
-		line := lines[i]
+	var digits [20]byte
+	end := 0
+	for text != "" && end < offset-1 {
+		_, text, _ = strings.Cut(text, "\n")
+		end++
+	}
+	if text == "" {
+		return fmt.Sprintf("(offset %d is past end of file; file has %d lines)", offset, end)
+	}
+	for text != "" && limit > 0 {
+		line, rest, _ := strings.Cut(text, "\n")
+		suffix := ""
 		if len(line) > maxLineChars {
-			line = validUTF8Prefix(line, maxLineChars) + "…"
+			line = validUTF8Prefix(line, maxLineChars)
+			suffix = "…"
 		}
-		entry := fmt.Sprintf("%6d\t%s\n", i+1, line)
-		if sb.Len()+len(entry) > readMaxBytes && i > offset-1 {
+		num := strconv.AppendInt(digits[:0], int64(end+1), 10)
+		pad := max(0, 6-len(num))
+		if sb.Len()+pad+len(num)+2+len(line)+len(suffix) > readMaxBytes {
 			break
 		}
-		sb.WriteString(entry)
-		end = i + 1
+		sb.WriteString("      "[:pad])
+		sb.Write(num)
+		sb.WriteByte('\t')
+		sb.WriteString(line)
+		sb.WriteString(suffix)
+		sb.WriteByte('\n')
+		text = rest
+		end++
+		limit--
 	}
-	if end < total {
+	if paging && text != "" {
+		total := end + strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
 		fmt.Fprintf(&sb, "\n(showing lines %d-%d of %d; continue with offset=%d)", offset, end, total, end+1)
 	}
-	return sb.String(), offset
+	return sb.String()
 }
 
 // --- Edit ---
@@ -229,10 +250,10 @@ func matchLines(text, needle string, max int) string {
 func snippet(text string, from, to int) string {
 	from = max(from, 1)
 	to = min(to, from+editSnippetMax-1)
-	body, _ := formatLines(text, from, to-from+1)
-	if i := strings.Index(body, "\n\n(showing lines"); i >= 0 {
-		body = body[:i]
+	if text == "" {
+		return "(empty file)"
 	}
+	body := renderLines(text, from, to-from+1, false)
 	return strings.TrimRight(body, "\n")
 }
 
@@ -308,7 +329,7 @@ func openForWrite(ctx context.Context, ec *ExecContext, path, verb string) (stri
 // prev), updates the read tracker, and returns a ToolOutput carrying the diff.
 // out.Text holds only an optional checkpoint warning for the caller to embed.
 func commitWrite(ctx context.Context, ec *ExecContext, resolved, rel, content string, prev agent.DiskText, verb string) (ToolOutput, bool) {
-	warn := recordCheckpoint(ctx, ec, resolved, rel)
+	warn := recordCheckpoint(ec, resolved, rel, prev)
 	outcome, err := ec.Host.WriteWorkspaceText(ctx, resolved, content, ec.AgentName, agent.WriteCondition{
 		RequireOldState:  true,
 		ExpectedOldExist: prev.Exists,
@@ -381,11 +402,11 @@ func checkSensitiveRead(ctx context.Context, ec *ExecContext, resolved, rel stri
 
 // recordCheckpoint snapshots a file before an agent write. A failure does not
 // block the edit, but the model is told /rewind can't restore this file.
-func recordCheckpoint(ctx context.Context, ec *ExecContext, resolved, rel string) string {
+func recordCheckpoint(ec *ExecContext, resolved, rel string, prev agent.DiskText) string {
 	if ec.RecordBeforeWrite == nil {
 		return ""
 	}
-	if err := ec.RecordBeforeWrite(ctx, resolved); err != nil {
+	if err := ec.RecordBeforeWrite(resolved, prev); err != nil {
 		return fmt.Sprintf("\nWarning: checkpoint for %s failed (%v); /rewind will not be able to restore this file.", rel, err)
 	}
 	return ""

@@ -226,7 +226,7 @@ func (h *uiAgentHost) WriteWorkspaceText(ctx context.Context, absPath, content, 
 	if inv, ok := ws.(workspace.SearchCacheInvalidator); ok {
 		inv.InvalidateSearchCache([]string{resolved}, !diskExists)
 	}
-	diffRes := review.ComputeDiff(diskBase, decodedText, 1)
+	added, removed := review.CountChanges(diskBase, decodedText)
 
 	doneCh := make(chan struct{}, 1)
 	h.app.post(func() {
@@ -263,8 +263,8 @@ func (h *uiAgentHost) WriteWorkspaceText(ctx context.Context, absPath, content, 
 		OldExists: diskExists,
 		NewText:   decodedText,
 		NewHash:   savedState.Hash,
-		Added:     diffRes.Added,
-		Removed:   diffRes.Removed,
+		Added:     added,
+		Removed:   removed,
 	}, nil
 }
 

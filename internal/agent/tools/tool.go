@@ -66,7 +66,7 @@ type ExecContext struct {
 
 	OnStreamTail      func(tail string)
 	OnPlanUpdate      func(entries []acp.PlanEntry)
-	RecordBeforeWrite func(ctx context.Context, absPath string) error
+	RecordBeforeWrite func(absPath string, prev agent.DiskText) error
 	SpawnSubagent     func(ctx context.Context, req SubagentRequest) (string, error)
 	LoadSkill         func(ctx context.Context, name string) (string, error)
 	ReadMCPResource   func(ctx context.Context, serverID, uri string) (string, string, error)
