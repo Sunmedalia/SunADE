@@ -2116,8 +2116,12 @@ func (s *Session) rewindInternal(ctx context.Context, checkpointID string) ([]st
 	if err != nil {
 		return restored, err
 	}
-	if !store.SetLeaf(beforeNodeID) {
-		return restored, fmt.Errorf("files restored but conversation node %q for checkpoint %s was not found; conversation left unchanged", beforeNodeID, checkpointID)
+	if err := store.SetLeaf(beforeNodeID); err != nil {
+		label := checkpointID
+		if label == "" {
+			label = "latest"
+		}
+		return restored, fmt.Errorf("rewound %d file(s) to checkpoint %s, but failed to persist conversation branch pointer (conversation left unchanged): %w", len(restored), label, err)
 	}
 	label := checkpointID
 	if label == "" {
@@ -2157,7 +2161,7 @@ func (s *Session) handleSlashCommand(ctx context.Context, raw string) (handled b
 		if arg == "" {
 			cur := s.ReasoningEffort()
 			if cur == "" {
-				cur = "off"
+				cur = "default"
 			}
 			s.emit(Event{Kind: EventSystemNotice, Text: fmt.Sprintf("Reasoning effort: %s (use /effort off|low|medium|high|max)", cur)})
 			return true, "", acp.StopReasonEndTurn, nil
@@ -2170,7 +2174,7 @@ func (s *Session) handleSlashCommand(ctx context.Context, raw string) (handled b
 		s.SetReasoningEffort(norm)
 		lbl := norm
 		if lbl == "" {
-			lbl = "off"
+			lbl = "default"
 		}
 		s.emit(Event{Kind: EventSystemNotice, Text: "Reasoning effort set to " + lbl})
 		return true, "", acp.StopReasonEndTurn, nil

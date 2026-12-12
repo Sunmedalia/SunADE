@@ -179,16 +179,16 @@ func (s *SessionStore) HasNode(nodeID string) bool {
 	return ok
 }
 
-func (s *SessionStore) SetLeaf(nodeID string) bool {
+func (s *SessionStore) SetLeaf(nodeID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if nodeID != "" {
 		if _, ok := s.byID[nodeID]; !ok {
-			return false
+			return fmt.Errorf("session node %q not found", nodeID)
 		}
 	}
-	s.leafID = nodeID
-	// Persist branch pointer so /rewind survives session reload.
+	// Persist branch pointer before mutating in-memory leafID so a write failure
+	// cannot leave memory and disk out of sync.
 	if s.path != "" {
 		meta := SessionNode{
 			ID:        fmt.Sprintf("meta-%s", randomHex(4)),
@@ -197,14 +197,29 @@ func (s *SessionStore) SetLeaf(nodeID string) bool {
 			LeafID:    nodeID,
 			Timestamp: time.Now().UTC(),
 		}
-		if raw, err := json.Marshal(meta); err == nil {
-			if f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
-				_, _ = f.Write(append(raw, '\n'))
-				_ = f.Close()
-			}
+		raw, err := json.Marshal(meta)
+		if err != nil {
+			return fmt.Errorf("encode branch pointer: %w", err)
+		}
+		f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			return fmt.Errorf("open session file for branch pointer: %w", err)
+		}
+		_, werr := f.Write(append(raw, '\n'))
+		serr := f.Sync()
+		cerr := f.Close()
+		if werr != nil {
+			return fmt.Errorf("write branch pointer: %w", werr)
+		}
+		if serr != nil {
+			return fmt.Errorf("sync branch pointer: %w", serr)
+		}
+		if cerr != nil {
+			return fmt.Errorf("close session file: %w", cerr)
 		}
 	}
-	return true
+	s.leafID = nodeID
+	return nil
 }
 
 func (s *SessionStore) Append(node SessionNode) (SessionNode, error) {

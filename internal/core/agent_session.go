@@ -262,13 +262,20 @@ func (a *AgentController) UpdateConfig(cfg config.Config) {
 	native, _ := a.runner.(*nativeRunner)
 	provID := a.providerID
 	model := a.model
-	turnActive := a.turnActive
-	factory := a.providerFactory
 	providers := na.Providers
 	if len(providers) == 0 {
 		providers = config.DefaultNativeAgentProviders()
 	}
 	provCfg := providers[provID]
+	if !a.modelOverridden {
+		if newPID, newPCfg, newModel := config.ResolveActiveNativeProvider(na, cfg.AgentSecrets); newPID != "" && newModel != "" {
+			provID = newPID
+			provCfg = newPCfg
+			model = newModel
+		}
+	}
+	turnActive := a.turnActive
+	factory := a.providerFactory
 	if turnActive {
 		a.pendingProviderRebuild = true
 	}
@@ -290,6 +297,12 @@ func (a *AgentController) rebuildNativeProvider(native *nativeRunner, cfg config
 	apiKey, _ := config.ResolveProviderAPIKey(provID, provCfg, cfg.AgentSecrets)
 	if prov, err := factory(provID, provCfg, apiKey, ""); err == nil {
 		native.sess.SetProviderModel(provID, provCfg, prov, model)
+		a.mu.Lock()
+		if a.runner == native {
+			a.providerID = provID
+			a.model = model
+		}
+		a.mu.Unlock()
 	}
 	na := cfg.NativeAgent
 	providers := na.Providers
@@ -682,6 +695,7 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 		rebuildCfg := a.cfg
 		rebuildProvID := a.providerID
 		rebuildModel := a.model
+		rebuildOverridden := a.modelOverridden
 		rebuildFactory := a.providerFactory
 		rebuildNative, _ := a.runner.(*nativeRunner)
 		if ctx.Err() != nil {
@@ -699,7 +713,15 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 			if len(providers) == 0 {
 				providers = config.DefaultNativeAgentProviders()
 			}
-			a.rebuildNativeProvider(rebuildNative, rebuildCfg, rebuildProvID, providers[rebuildProvID], rebuildModel, rebuildFactory)
+			targetPCfg := providers[rebuildProvID]
+			if !rebuildOverridden {
+				if newPID, newPCfg, newModel := config.ResolveActiveNativeProvider(rebuildCfg.NativeAgent, rebuildCfg.AgentSecrets); newPID != "" && newModel != "" {
+					rebuildProvID = newPID
+					targetPCfg = newPCfg
+					rebuildModel = newModel
+				}
+			}
+			a.rebuildNativeProvider(rebuildNative, rebuildCfg, rebuildProvID, targetPCfg, rebuildModel, rebuildFactory)
 		}
 		a.emitNotify()
 		if a.review != nil {

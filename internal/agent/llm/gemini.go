@@ -374,12 +374,29 @@ func geminiThinkingConfig(model, effort string, supported bool) map[string]any {
 		return nil
 	}
 	eff := strings.ToLower(strings.TrimSpace(effort))
-	if eff == "off" {
-		return nil
-	}
 	lower := strings.ToLower(strings.TrimSpace(model))
 	if i := strings.LastIndex(lower, "/"); i >= 0 {
 		lower = lower[i+1:]
+	}
+	if eff == "off" || eff == "none" {
+		// Explicitly disable or minimize thinking and suppress thought summaries.
+		if strings.HasPrefix(lower, "gemini-3") {
+			return map[string]any{
+				"thinkingLevel":   "minimal",
+				"includeThoughts": false,
+			}
+		}
+		if strings.HasPrefix(lower, "gemini-2.5-pro") {
+			// Gemini 2.5 Pro does not permit budget 0; 128 is the minimum supported budget.
+			return map[string]any{
+				"thinkingBudget":  128,
+				"includeThoughts": false,
+			}
+		}
+		return map[string]any{
+			"thinkingBudget":  0,
+			"includeThoughts": false,
+		}
 	}
 	if strings.HasPrefix(lower, "gemini-3") {
 		level := eff

@@ -59,9 +59,13 @@ func (p *OpenAIChatProvider) Stream(ctx context.Context, req StreamRequest, onEv
 		maxOut = 8192
 	}
 
+	lowerModel := strings.ToLower(strings.TrimSpace(req.Model))
+	lowerBase := strings.ToLower(strings.TrimSpace(p.baseURL))
+	isDeepSeek := strings.Contains(lowerBase, "deepseek") || strings.HasPrefix(lowerModel, "deepseek")
+
 	payload := map[string]any{
 		"model":          req.Model,
-		"messages":       encodeOpenAIChatMessages(req.SystemSections, req.Messages),
+		"messages":       encodeOpenAIChatMessagesForProvider(req.SystemSections, req.Messages, isDeepSeek),
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},
 	}
@@ -82,10 +86,8 @@ func (p *OpenAIChatProvider) Stream(ctx context.Context, req StreamRequest, onEv
 		payload["prompt_cache_key"] = req.SessionAffinity
 	}
 	if effort := strings.ToLower(strings.TrimSpace(req.ReasoningEffort)); effort != "" && effort != "off" && modelInfo.SupportsThinking {
-		lowerModel := strings.ToLower(strings.TrimSpace(req.Model))
-		lowerBase := strings.ToLower(strings.TrimSpace(p.baseURL))
 		switch {
-		case strings.Contains(lowerBase, "deepseek") || strings.HasPrefix(lowerModel, "deepseek"):
+		case isDeepSeek:
 			payload["thinking"] = map[string]any{"type": "enabled"}
 		case strings.Contains(lowerBase, ":11434") || strings.EqualFold(p.id, "ollama"):
 			payload["think"] = true
@@ -351,6 +353,10 @@ func (p *OpenAIChatProvider) Stream(ctx context.Context, req StreamRequest, onEv
 }
 
 func encodeOpenAIChatMessages(sections []SystemSection, msgs []Message) []map[string]any {
+	return encodeOpenAIChatMessagesForProvider(sections, msgs, false)
+}
+
+func encodeOpenAIChatMessagesForProvider(sections []SystemSection, msgs []Message, includeAllReasoning bool) []map[string]any {
 	var out []map[string]any
 	var sysParts []string
 	for _, s := range sections {
@@ -429,9 +435,12 @@ func encodeOpenAIChatMessages(sections []SystemSection, msgs []Message) []map[st
 			}
 			if len(toolCalls) > 0 {
 				entry["tool_calls"] = toolCalls
-				if idx > lastUserIdx && thinkBuf.Len() > 0 {
-					entry["reasoning_content"] = thinkBuf.String()
-				}
+			}
+			// DeepSeek thinking mode with tools requires reasoning_content on historical
+			// assistant messages (including prior turns and text-only turns); other
+			// OpenAI-compatible reasoning models only need it on active-turn tool_calls.
+			if thinkBuf.Len() > 0 && (includeAllReasoning || (len(toolCalls) > 0 && idx > lastUserIdx)) {
+				entry["reasoning_content"] = thinkBuf.String()
 			}
 			out = append(out, entry)
 		case RoleTool:

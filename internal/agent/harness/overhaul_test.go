@@ -30,8 +30,8 @@ func TestSessionSetLeafPersistsAcrossReload(t *testing.T) {
 	if _, err := store.Append(SessionNode{Kind: NodeMessage, Message: &m2}); err != nil {
 		t.Fatal(err)
 	}
-	if !store.SetLeaf(n1.ID) {
-		t.Fatal("SetLeaf failed")
+	if err := store.SetLeaf(n1.ID); err != nil {
+		t.Fatalf("SetLeaf failed: %v", err)
 	}
 
 	reloaded, err := OpenSessionStore(dir, "ws-key", "sess-leaf")
@@ -43,6 +43,85 @@ func TestSessionSetLeafPersistsAcrossReload(t *testing.T) {
 	}
 	if msgs := reloaded.ActiveMessages(); len(msgs) != 1 || msgs[0].Parts[0].Text != "first" {
 		t.Fatalf("unexpected active messages after reload: %+v", msgs)
+	}
+}
+
+func TestSetLeafPersistenceFailurePreservesMemoryAndRewindReportsError(t *testing.T) {
+	sessDir := t.TempDir()
+	cpDir := t.TempDir()
+	root := t.TempDir()
+	filePath := filepath.Join(root, "app.txt")
+	if err := os.WriteFile(filePath, []byte("before\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, err := NewSession(Options{
+		WorkspaceKey:  root,
+		SessionDir:    sessDir,
+		CheckpointDir: cpDir,
+		Config:        config.DefaultNativeAgentConfig(),
+		ProviderID:    "stub",
+		Provider:      &thinkingSeqProvider{},
+		Model:         "gpt-5",
+		Host:          agent.NewLocalHostEnv(root, false, false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+
+	store := sess.Store()
+	m1 := llm.Message{Role: llm.RoleUser, Parts: []llm.ContentPart{{Type: "text", Text: "turn 1"}}}
+	n1, err := store.Append(SessionNode{Kind: NodeMessage, Message: &m1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.cps().BeginTurn("turn-1", "edit app.txt", n1.ID)
+	if err := sess.cps().RecordBeforeWrite(filePath, agent.DiskText{Text: "before\n", Exists: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filePath, []byte("after\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cp, err := sess.cps().CommitTurn()
+	if err != nil || cp == nil {
+		t.Fatalf("CommitTurn: (%v, %v)", cp, err)
+	}
+	m2 := llm.Message{Role: llm.RoleAssistant, Parts: []llm.ContentPart{{Type: "text", Text: "edited"}}}
+	n2, err := store.Append(SessionNode{Kind: NodeMessage, Message: &m2})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Replace the session JSONL path with a directory so opening for append fails
+	// deterministically across macOS, Linux, and Windows.
+	origPath := store.path
+	if err := os.Remove(origPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(origPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(origPath) }()
+
+	// Directly calling SetLeaf must fail and leave in-memory leafID intact.
+	if err := store.SetLeaf(n1.ID); err == nil {
+		t.Fatal("expected SetLeaf to fail when session file is read-only")
+	}
+	if store.LeafID() != n2.ID {
+		t.Fatalf("expected in-memory leafID to remain %q after failed SetLeaf, got %q", n2.ID, store.LeafID())
+	}
+
+	// Rewind must surface the persistence failure instead of claiming success.
+	restored, rerr := sess.Rewind(context.Background(), cp.ID)
+	if rerr == nil || !strings.Contains(rerr.Error(), "persist conversation branch pointer") {
+		t.Fatalf("expected rewind error describing branch pointer persistence failure, got (%v, %v)", restored, rerr)
+	}
+	if len(restored) != 1 {
+		t.Fatalf("expected 1 restored file reported alongside error, got %v", restored)
+	}
+	if store.LeafID() != n2.ID {
+		t.Fatalf("expected in-memory leafID unchanged after failed rewind persistence, got %q", store.LeafID())
 	}
 }
 

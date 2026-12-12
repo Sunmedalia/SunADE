@@ -177,3 +177,65 @@ func TestRedactedThinkingCreatesCollapsedItem(t *testing.T) {
 		t.Fatalf("expected standalone redacted thinking item, got %+v", items)
 	}
 }
+
+func TestHotReloadUpdatesInitializedSessionDefaultModelAndProvider(t *testing.T) {
+	cfg := config.Default()
+	cfg.NativeAgent.DefaultProvider = "openai"
+	cfg.NativeAgent.DefaultModel = "gpt-5"
+	cfg.AgentSecrets = map[string]string{"openai": "sk-openai", "anthropic": "sk-anthropic"}
+
+	ac := NewAgentController(t.TempDir(), cfg, nil, nil, nil)
+	defer ac.Close()
+
+	var factoryCalls atomic.Int32
+	ac.SetProviderFactory(func(id string, _ config.LLMProviderConfig, _, _ string) (llm.Provider, error) {
+		factoryCalls.Add(1)
+		return &stubLLMProvider{reply: "reply from " + id}, nil
+	})
+
+	if err := ac.Send("hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && ac.Snapshot().TurnActive {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if snap := ac.Snapshot(); snap.ProviderID != "openai" || snap.Model != "gpt-5" {
+		t.Fatalf("unexpected initial state: %+v", snap)
+	}
+
+	// 1. Update defaultModel on an already-initialized session without manual override.
+	cfg2 := cfg
+	cfg2.NativeAgent = config.CloneNativeAgentConfig(cfg.NativeAgent)
+	cfg2.NativeAgent.DefaultModel = "gpt-5-mini"
+	ac.UpdateConfig(cfg2)
+	if snap := ac.Snapshot(); snap.ProviderID != "openai" || snap.Model != "gpt-5-mini" {
+		t.Fatalf("expected hot reload to update default model to gpt-5-mini, got %s / %s", snap.ProviderID, snap.Model)
+	}
+	nr := ac.runner.(*nativeRunner)
+	if nr.sess.Model() != "gpt-5-mini" {
+		t.Fatalf("expected live harness session model updated to gpt-5-mini, got %q", nr.sess.Model())
+	}
+
+	// 2. Switch defaultProvider + defaultModel and hot reload.
+	cfg3 := cfg2
+	cfg3.NativeAgent = config.CloneNativeAgentConfig(cfg2.NativeAgent)
+	cfg3.NativeAgent.DefaultProvider = "anthropic"
+	cfg3.NativeAgent.DefaultModel = "claude-sonnet-4-6"
+	ac.UpdateConfig(cfg3)
+	if snap := ac.Snapshot(); snap.ProviderID != "anthropic" || snap.Model != "claude-sonnet-4-6" {
+		t.Fatalf("expected hot reload to switch provider/model to anthropic/claude-sonnet-4-6, got %s / %s", snap.ProviderID, snap.Model)
+	}
+	if nr.sess.ProviderID() != "anthropic" || nr.sess.Model() != "claude-sonnet-4-6" {
+		t.Fatalf("expected live session switched to anthropic/claude-sonnet-4-6, got %s/%s", nr.sess.ProviderID(), nr.sess.Model())
+	}
+
+	// 3. Explicit manual model selection must not be overwritten by later UpdateConfig.
+	if err := ac.SetNativeProviderModel("openai", "o4-mini"); err != nil {
+		t.Fatal(err)
+	}
+	ac.UpdateConfig(cfg3)
+	if snap := ac.Snapshot(); snap.ProviderID != "openai" || snap.Model != "o4-mini" {
+		t.Fatalf("expected manual override openai/o4-mini preserved across UpdateConfig, got %s / %s", snap.ProviderID, snap.Model)
+	}
+}

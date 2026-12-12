@@ -146,4 +146,72 @@ func TestComposerMultilineCursorNavigationAndSettingsPersistence(t *testing.T) {
 	if app.modal == nil || !strings.Contains(app.modal.Title, "Native Agent Settings") {
 		t.Fatalf("expected /config to open settings modal, got %+v", app.modal)
 	}
+
+	// Selecting "off" persists explicit "off" rather than collapsing to "".
+	app.applyEffortPreference(p.Agent, "off")
+	raw, err = os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"reasoningEffort": "off"`) || p.Agent.Snapshot().ReasoningEffort != "off" {
+		t.Fatalf("expected explicit off effort persisted and active, got snap=%q file:\n%s", p.Agent.Snapshot().ReasoningEffort, string(raw))
+	}
+}
+
+func TestInvalidBaseURLAndDisablingLANHTTPRejectedWithoutCorruptingConfig(t *testing.T) {
+	app, _, _, dir := newTestApp(t, 120, 36)
+	cfgPath := filepath.Join(dir, "config.json")
+	app.cfg.FilePath = cfgPath
+	origBase := app.cfg.NativeAgent.Providers["openai"].BaseURL
+
+	// 1. Invalid BaseURL must be rejected before writing and keep in-memory config unchanged.
+	err := app.persistNativeConfig(func(na *config.NativeAgentConfig) error {
+		p := na.Providers["openai"]
+		p.BaseURL = "not-a-url"
+		na.Providers["openai"] = p
+		return nil
+	})
+	if err == nil {
+		t.Fatal("expected invalid BaseURL to fail validation")
+	}
+	if app.cfg.NativeAgent.Providers["openai"].BaseURL != origBase {
+		t.Fatalf("expected in-memory BaseURL preserved on validation error, got %q", app.cfg.NativeAgent.Providers["openai"].BaseURL)
+	}
+	if _, statErr := os.Stat(cfgPath); !os.IsNotExist(statErr) {
+		t.Fatalf("expected invalid edit not to write config file, statErr=%v", statErr)
+	}
+
+	// 2. Valid LAN HTTP with allowInsecureHTTP=true saves cleanly and loads cleanly.
+	if err := app.persistNativeConfig(func(na *config.NativeAgentConfig) error {
+		p := na.Providers["ollama"]
+		p.BaseURL = "http://192.168.1.50:11434/v1"
+		p.AllowInsecureHTTP = true
+		na.Providers["ollama"] = p
+		return nil
+	}); err != nil {
+		t.Fatalf("expected valid LAN HTTP config to save, got %v", err)
+	}
+	if _, err := config.Load(cfgPath); err != nil {
+		t.Fatalf("expected saved config to load cleanly: %v", err)
+	}
+
+	// 3. Disabling allowInsecureHTTP while a remote http:// BaseURL is configured must be rejected.
+	if err := app.persistNativeConfig(func(na *config.NativeAgentConfig) error {
+		p := na.Providers["ollama"]
+		p.AllowInsecureHTTP = false
+		na.Providers["ollama"] = p
+		return nil
+	}); err == nil {
+		t.Fatal("expected disabling allowInsecureHTTP with remote http:// BaseURL to fail")
+	}
+	if !app.cfg.NativeAgent.Providers["ollama"].AllowInsecureHTTP {
+		t.Fatal("expected in-memory AllowInsecureHTTP preserved after rejection")
+	}
+	loaded, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("expected config on disk to remain loadable after rejected edit: %v", err)
+	}
+	if !loaded.NativeAgent.Providers["ollama"].AllowInsecureHTTP {
+		t.Fatal("expected on-disk AllowInsecureHTTP to remain true after rejection")
+	}
 }

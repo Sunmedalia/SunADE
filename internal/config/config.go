@@ -263,7 +263,7 @@ func DoctorWithOptions(c Config, opts DoctorOptions) string {
 		}
 		effort := c.NativeAgent.ReasoningEffort
 		if effort == "" {
-			effort = "off"
+			effort = "default"
 		}
 		out += fmt.Sprintf("  Active provider:       %s (%s) [%s]\n", provID, model, keySrc)
 		out += fmt.Sprintf("  Mode / Effort / UI:    %s · effort=%s · thinking=%s\n",

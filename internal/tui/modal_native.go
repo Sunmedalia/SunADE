@@ -36,22 +36,19 @@ func (a *App) applyEffortPreference(ag *core.AgentController, effort string) {
 		a.Toast(fmt.Sprintf("Invalid effort %q (expected off|low|medium|high|max)", effort))
 		return
 	}
-	if ag != nil {
-		if err := ag.SetReasoningEffort(norm); err != nil {
-			a.Toast(err.Error())
-			return
-		}
-	}
 	if err := a.persistNativeConfig(func(na *config.NativeAgentConfig) error {
 		na.ReasoningEffort = norm
 		return nil
 	}); err != nil {
-		a.Toast("Saved in memory (disk save failed: " + err.Error() + ")")
+		a.Toast("Save effort failed: " + err.Error())
 		return
+	}
+	if ag != nil {
+		_ = ag.SetReasoningEffort(norm)
 	}
 	lbl := norm
 	if lbl == "" {
-		lbl = "off"
+		lbl = "default"
 	}
 	a.Toast("Reasoning effort: " + lbl)
 }
@@ -96,7 +93,7 @@ func (a *App) openNativeSettingsModal() {
 	na := a.cfg.NativeAgent
 	effort := na.ReasoningEffort
 	if effort == "" {
-		effort = "off"
+		effort = "default"
 	}
 	provID, _, model := config.ResolveActiveNativeProvider(na, a.cfg.AgentSecrets)
 	if ag != nil {
@@ -212,7 +209,8 @@ func (a *App) openEffortPickerModal() {
 	options := []struct {
 		id, label, detail string
 	}{
-		{"", "off", "Disable explicit reasoning budget (model default)"},
+		{"", "default", "Use provider / model default reasoning behavior"},
+		{"off", "off", "Disable or minimize thinking & hide thought summaries"},
 		{"low", "low", "Fast lightweight reasoning (~2k token budget)"},
 		{"medium", "medium", "Balanced reasoning for everyday coding (~4k token budget)"},
 		{"high", "high", "Deep reasoning for complex debugging & architecture (~8k)"},
@@ -414,7 +412,7 @@ func (a *App) openCustomModelModal(ag *core.AgentController, pID string) {
 			if mID == "" {
 				return
 			}
-			_ = a.persistNativeConfig(func(na *config.NativeAgentConfig) error {
+			if err := a.persistNativeConfig(func(na *config.NativeAgentConfig) error {
 				if na.Providers == nil {
 					na.Providers = config.DefaultNativeAgentProviders()
 				}
@@ -433,7 +431,10 @@ func (a *App) openCustomModelModal(ag *core.AgentController, pID string) {
 				na.DefaultProvider = pID
 				na.DefaultModel = mID
 				return nil
-			})
+			}); err != nil {
+				a.Toast("Save model failed: " + err.Error())
+				return
+			}
 			if ag != nil {
 				if err := ag.SetNativeProviderModel(pID, mID); err != nil {
 					a.Toast(err.Error())

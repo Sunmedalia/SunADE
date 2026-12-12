@@ -256,13 +256,18 @@ func (a *App) reloadConfig(announce bool) {
 	}
 }
 
-// persistNativeConfig mutates NativeAgentConfig in memory, saves it atomically to config.json,
-// propagates it to all workspaces/controllers, and notifies sibling daemons.
+// persistNativeConfig validates a mutated NativeAgentConfig copy, saves it
+// atomically to config.json, and only publishes to memory / workspaces / daemons
+// if both validation and disk persistence succeed.
 func (a *App) persistNativeConfig(mutate func(na *config.NativeAgentConfig) error) error {
-	if a.cfg.NativeAgent.Providers == nil {
-		a.cfg.NativeAgent.Providers = config.DefaultNativeAgentProviders()
+	candidate := config.CloneNativeAgentConfig(a.cfg.NativeAgent)
+	if candidate.Providers == nil {
+		candidate.Providers = config.DefaultNativeAgentProviders()
 	}
-	if err := mutate(&a.cfg.NativeAgent); err != nil {
+	if err := mutate(&candidate); err != nil {
+		return err
+	}
+	if err := config.ValidateNativeAgent(candidate); err != nil {
 		return err
 	}
 	if a.cfg.FilePath != "" {
@@ -271,6 +276,7 @@ func (a *App) persistNativeConfig(mutate func(na *config.NativeAgentConfig) erro
 		}
 		a.notifyConfigChanged(a.cfg.FilePath)
 	}
+	a.cfg.NativeAgent = candidate
 	a.mgr.UpdateConfig(a.cfg)
 	return nil
 }

@@ -39,7 +39,7 @@ type ModelConfig struct {
 // API keys are intentionally excluded from config.json; use APIKeyEnv or the
 // owner-only .agent-secrets.json sidecar file.
 type LLMProviderConfig struct {
-	Kind              string            `json:"kind"` // "anthropic" | "openai-chat" | "openai-responses" | "gemini"
+	Kind              string            `json:"kind,omitempty"` // "anthropic" | "openai-chat" | "openai-responses" | "gemini"
 	Name              string            `json:"name,omitempty"`
 	BaseURL           string            `json:"baseURL,omitempty"`
 	APIKeyEnv         string            `json:"apiKeyEnv,omitempty"`
@@ -177,11 +177,14 @@ func ValidThinkingDisplay(mode string) bool {
 }
 
 // NormalizeReasoningEffort canonicalizes a reasoning effort string.
-// "off" / "none" normalize to "" (disabled).
+// "" means unset (provider/model default), while "off" / "none" normalize to
+// the explicit "off" value so providers like Gemini can disable/minimize thinking.
 func NormalizeReasoningEffort(effort string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(effort)) {
-	case "", "off", "none":
+	case "":
 		return "", true
+	case "off", "none":
+		return "off", true
 	case "low", "medium", "high", "max":
 		return strings.ToLower(strings.TrimSpace(effort)), true
 	default:
@@ -1203,13 +1206,47 @@ func SaveAgentMCPSecrets(configPath string, mcpSecrets map[string]BoundMCPSecret
 	})
 }
 
+// ValidateNativeAgent validates a NativeAgentConfig with the same provider
+// defaults and normalization rules used by Config.Load, so callers can reject
+// invalid edits before persisting to disk.
+func ValidateNativeAgent(na NativeAgentConfig) error {
+	raw, err := json.Marshal(na)
+	if err != nil {
+		return fmt.Errorf("encode nativeAgent config: %w", err)
+	}
+	c := Default()
+	if err := json.Unmarshal(raw, &c.NativeAgent); err != nil {
+		return fmt.Errorf("parse nativeAgent config: %w", err)
+	}
+	var partial struct {
+		Providers map[string]json.RawMessage `json:"providers"`
+	}
+	if err := json.Unmarshal(raw, &partial); err == nil && len(partial.Providers) > 0 {
+		defaults := DefaultNativeAgentProviders()
+		merged := DefaultNativeAgentProviders()
+		for key, pRaw := range partial.Providers {
+			prov := defaults[key]
+			if err := json.Unmarshal(pRaw, &prov); err != nil {
+				return fmt.Errorf("nativeAgent.providers.%s: %w", key, err)
+			}
+			merged[key] = prov
+		}
+		c.NativeAgent.Providers = merged
+	}
+	return c.normalizeNativeAgent()
+}
+
 // SaveNativeAgent persists the non-secret nativeAgent configuration atomically.
 func SaveNativeAgent(configPath string, na NativeAgentConfig) error {
+	if err := ValidateNativeAgent(na); err != nil {
+		return err
+	}
 	return saveSettings(configPath, map[string]any{"nativeAgent": na})
 }
 
 // UpdateNativeAgentConfig reads the latest nativeAgent section on disk, applies
-// mutate, and atomically writes it back while preserving sibling top-level keys.
+// mutate, validates the resulting configuration, and atomically writes it back
+// while preserving sibling top-level keys.
 func UpdateNativeAgentConfig(configPath string, mutate func(na *NativeAgentConfig) error) error {
 	return updateSettingsMode(configPath, false, func(settings map[string]json.RawMessage) error {
 		var na NativeAgentConfig
@@ -1223,7 +1260,16 @@ func UpdateNativeAgentConfig(configPath string, mutate func(na *NativeAgentConfi
 				}
 			}
 		}
+		if na.Providers == nil {
+			na.Providers = map[string]LLMProviderConfig{}
+		}
 		if err := mutate(&na); err != nil {
+			return err
+		}
+		if len(na.Providers) == 0 {
+			na.Providers = nil
+		}
+		if err := ValidateNativeAgent(na); err != nil {
 			return err
 		}
 		encoded, err := json.Marshal(na)

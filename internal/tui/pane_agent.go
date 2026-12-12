@@ -449,13 +449,13 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 	if snap.IsNative {
 		effortLbl := snap.ReasoningEffort
 		if effortLbl == "" {
-			effortLbl = "effort:off"
+			effortLbl = "effort:default"
 		} else {
 			effortLbl = "effort:" + effortLbl
 		}
 		putSep()
 		st := a.styles.Muted
-		if snap.ReasoningEffort != "" {
+		if snap.ReasoningEffort != "" && snap.ReasoningEffort != "off" {
 			st = a.styles.Info
 		}
 		putSeg(effortLbl, st, a.openEffortPickerModal)

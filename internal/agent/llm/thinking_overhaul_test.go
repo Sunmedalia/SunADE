@@ -109,3 +109,113 @@ func TestGeminiThinkingConfigAndQwenNonReasoningModel(t *testing.T) {
 		t.Fatal("expected qwen3:32b to be marked SupportsThinking")
 	}
 }
+
+func TestDeepSeekThinkingModeIncludesHistoricalReasoningContentAcrossTurns(t *testing.T) {
+	var seenBody map[string]any
+	prov, err := NewOpenAIChatProvider("deepseek", config.LLMProviderConfig{
+		Kind:    "openai-chat",
+		BaseURL: "https://api.deepseek.com/v1",
+	}, "sk-test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sse := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+	prov.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		_ = json.NewDecoder(r.Body).Decode(&seenBody)
+		return &http.Response{
+			StatusCode: 200,
+			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+			Body:       io.NopCloser(strings.NewReader(sse)),
+		}, nil
+	})
+
+	msgs := []Message{
+		{Role: RoleUser, Parts: []ContentPart{{Type: "text", Text: "first question"}}},
+		{Role: RoleAssistant, Parts: []ContentPart{
+			{Type: "thinking", Text: "reason before tool"},
+			{Type: "tool_use", ToolCallID: "call_1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.go"}`)},
+		}},
+		{Role: RoleTool, Parts: []ContentPart{{Type: "tool_result", ToolCallID: "call_1", Text: "package a"}}},
+		{Role: RoleAssistant, Parts: []ContentPart{
+			{Type: "thinking", Text: "reason before final text"},
+			{Type: "text", Text: "Here is the answer."},
+		}},
+		{Role: RoleUser, Parts: []ContentPart{{Type: "text", Text: "second follow-up question"}}},
+	}
+	_, _, err = prov.Stream(context.Background(), StreamRequest{
+		Model:           "deepseek-reasoner",
+		ReasoningEffort: "high",
+		Messages:        msgs,
+		Tools:           []ToolSpec{{Name: "Read", Description: "read file", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	rawMsgs, _ := seenBody["messages"].([]any)
+	if len(rawMsgs) != 5 {
+		t.Fatalf("expected 5 encoded messages, got %d: %+v", len(rawMsgs), rawMsgs)
+	}
+	asst1, _ := rawMsgs[1].(map[string]any)
+	asst2, _ := rawMsgs[3].(map[string]any)
+	if asst1["reasoning_content"] != "reason before tool" {
+		t.Fatalf("expected historical tool_calls assistant to retain reasoning_content, got %+v", asst1)
+	}
+	if asst2["reasoning_content"] != "reason before final text" {
+		t.Fatalf("expected historical text-only assistant before second user turn to retain reasoning_content, got %+v", asst2)
+	}
+}
+
+func TestGeminiOffEffortSendsDisabledOrMinimalThinkingConfig(t *testing.T) {
+	norm, ok := config.NormalizeReasoningEffort("off")
+	if !ok || norm != "off" {
+		t.Fatalf("expected NormalizeReasoningEffort(off) = (off, true), got (%q, %v)", norm, ok)
+	}
+
+	cases := []struct {
+		model     string
+		wantKey   string
+		wantValue any
+	}{
+		{"gemini-2.5-flash", "thinkingBudget", float64(0)},
+		{"gemini-2.5-pro", "thinkingBudget", float64(128)},
+		{"gemini-3-pro", "thinkingLevel", "minimal"},
+	}
+	for _, tc := range cases {
+		var seenBody map[string]any
+		prov, err := NewGeminiProvider("gemini", config.LLMProviderConfig{
+			Kind:    "gemini",
+			BaseURL: "https://generativelanguage.googleapis.com/v1beta",
+		}, "sk-test", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sse := "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]}\n\n"
+		prov.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			_ = json.NewDecoder(r.Body).Decode(&seenBody)
+			return &http.Response{
+				StatusCode: 200,
+				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body:       io.NopCloser(strings.NewReader(sse)),
+			}, nil
+		})
+		_, _, err = prov.Stream(context.Background(), StreamRequest{
+			Model:           tc.model,
+			ReasoningEffort: norm,
+			Messages:        []Message{{Role: RoleUser, Parts: []ContentPart{{Type: "text", Text: "hi"}}}},
+		}, nil)
+		if err != nil {
+			t.Fatalf("%s Stream: %v", tc.model, err)
+		}
+		genCfg, _ := seenBody["generationConfig"].(map[string]any)
+		thinkingCfg, _ := genCfg["thinkingConfig"].(map[string]any)
+		if thinkingCfg == nil {
+			t.Fatalf("%s: expected explicit thinkingConfig for effort=off, got %+v", tc.model, genCfg)
+		}
+		if thinkingCfg["includeThoughts"] != false {
+			t.Fatalf("%s: expected includeThoughts=false for effort=off, got %+v", tc.model, thinkingCfg)
+		}
+		if thinkingCfg[tc.wantKey] != tc.wantValue {
+			t.Fatalf("%s: expected %s=%v, got %+v", tc.model, tc.wantKey, tc.wantValue, thinkingCfg)
+		}
+	}
+}
