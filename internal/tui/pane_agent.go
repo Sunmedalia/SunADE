@@ -24,7 +24,7 @@ var builtinSlashCmds = []slashCmd{
 	{"/agent", "Switch agent (dodo-native / Claude Code / Codex / Gemini)"},
 	{"/model", "Select LLM provider & model"},
 	{"/apikey", "Configure LLM provider API key (0600 secrets)"},
-	{"/worktree", "Create an isolated Git Worktree workspace"},
+	{"/worktree", "Create an isolated Git Worktree task"},
 	{"/theme", "Switch color theme (dodo / dodo-paper / community)"},
 	{"/rewind", "Roll back last Native Agent checkpoint"},
 	{"/compact", "Compact conversation context"},
@@ -313,8 +313,8 @@ func (a *App) drawAgentWelcome(r core.Rect, snap core.AgentSnapshot) {
 		{"◆ dodo AI Workbench", a.styles.Accent.Bold(true)},
 		{fmt.Sprintf("Agent: %s  ·  Mode: %s", snap.AgentName, snap.Mode), a.styles.Base},
 		{"", a.styles.Base},
-		{"Alt+T  Terminal    Alt+D  Diff Review    Alt+F  Files (Read-Only)", a.styles.Muted},
-		{"Alt+N  New Task / Worktree    Alt+1..9  Switch Task    Ctrl+K  Commands", a.styles.Muted},
+		{"Alt+T  Terminal    Alt+D  Diff Review    Alt+F  Files    (press again to hide)", a.styles.Muted},
+		{"Alt+N  New Task    Alt+Shift+N  New Tab    Alt+, / Alt+.  Switch Tab    Ctrl+K  Commands", a.styles.Muted},
 		{"Type below to start, or use /model, /agent, /apikey, @file", a.styles.Info},
 	}
 	for i, l := range lines {
@@ -742,7 +742,7 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 			}()
 			return
 		case "/help":
-			p.Agent.AppendSystem("Shortcuts: Alt+T Terminal | Alt+D Diff | Alt+F Files | Alt+A Agent | Alt+N New Task/Worktree | Alt+1..9 Switch | Alt+Z Zoom | Alt+P Permissions | Ctrl+K Command Palette | Ctrl+P Quick Open | Ctrl+Space tmux prefix")
+			p.Agent.AppendSystem("Shortcuts: Alt+T Terminal | Alt+D Diff | Alt+F Files (again = hide, kept alive) | Alt+A Agent | Alt+W Close Pane | Alt+N New Task | Alt+1..9 Switch Task | Alt+Shift+N New Tab | Alt+,/Alt+. Switch Tab | Alt+Shift+W Close Tab | Alt+Z Zoom | Alt+P Permissions | Ctrl+K Command Palette | Ctrl+P Quick Open | Ctrl+Space tmux prefix")
 			return
 		}
 	}

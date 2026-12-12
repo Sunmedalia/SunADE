@@ -21,7 +21,8 @@ make build
 
 | 能力 | 说明 |
 |---|---|
-| **聚焦工作台布局** | 左侧 Workspace/Worktree 任务栏（`Ctrl+B` 折叠）+ 主区 Agent 对话流 + 右侧一键切换副面板（`Alt+T` 终端 / `Alt+D` Diff 审阅 / `Alt+F` 只读代码），底层保留完整 BSP 分屏 |
+| **聚焦工作台布局** | 三层模型 **Task → Tab → Pane**：左侧 Task 列表（`Ctrl+B` 折叠）、每个 Task 内多个 Tab（各自独立分屏，单 Tab 时不占标签栏）、Tab 内 Agent 主区 + 副面板（`Alt+T` 终端 / `Alt+D` Diff 审阅 / `Alt+F` 只读代码），底层保留完整 BSP 分屏 |
+| **隐藏保活** | 再按一次 `Alt+T/D/F`（或点顶栏按钮）只是**隐藏**面板：终端进程、滚动与选中状态都保留，再按一次原位恢复；顶栏按钮以 `•` 标记“已隐藏仍在运行”。只有 `Alt+W` / 面板 `×` 才真正关闭 |
 | **统一三层快捷键** | Modal → 全局 `Alt+...`（附 `Ctrl+Space` 等价 tmux 前缀，macOS Option 兜底）→ 面板局部键，所有面板零冲突 |
 | **内置 Native Agent** | 纯 Go Agent Harness，支持 Anthropic / OpenAI / Gemini / DeepSeek / Ollama，内联权限审批、`@file` 与 `/cmd` 补全、检查点回滚 |
 | **外部 ACP Agent 编排** | 通过 ACP v1 统一接入 Claude Code、Codex、Gemini CLI，与 Native Agent 共享同一套对话与审阅体验 |
@@ -38,20 +39,23 @@ make build
 
 | 快捷键 | `Ctrl+Space` 前缀 | 功能 |
 |---|---|---|
-| `Alt+1..9` | `Ctrl+Space 1..9` | 切换 Workspace 1..9 |
-| `Alt+N` | `Ctrl+Space c` | 新建 Workspace（共享目录或 Git Worktree） |
+| `Alt+1..9` | `Ctrl+Space 1..9` | 切换 Task 1..9 |
+| `Alt+N` | `Ctrl+Space c` | 新建 Task（共享目录或 Git Worktree） |
+| `Alt+Shift+N` | `Ctrl+Space +` | 在当前 Task 新建 Tab |
+| `Alt+,` / `Alt+.` | `Ctrl+Space ,` / `.` | 上一个 / 下一个 Tab |
+| `Alt+Shift+W` | `Ctrl+Space &` | 关闭当前 Tab（有运行中进程时确认） |
 | `Alt+A` | `Ctrl+Space a` | 聚焦 Agent 主面板 |
-| `Alt+T` | `Ctrl+Space t` | 打开 / 聚焦 / 收起 Terminal 副面板 |
-| `Alt+D` | `Ctrl+Space d` | 打开 / 聚焦 / 收起 Diff Review 副面板 |
-| `Alt+F` | `Ctrl+Space f` | 打开 / 聚焦 / 收起 Files 只读预览副面板 |
+| `Alt+T` | `Ctrl+Space t` | 打开 / 聚焦 / 隐藏（保活）Terminal 副面板 |
+| `Alt+D` | `Ctrl+Space d` | 打开 / 聚焦 / 隐藏（保活）Diff Review 副面板 |
+| `Alt+F` | `Ctrl+Space f` | 打开 / 聚焦 / 隐藏（保活）Files 只读预览副面板 |
 | `Alt+h/j/k/l` | `Ctrl+Space h/j/k/l` | 在可见面板与侧栏之间切换焦点 |
 | `Alt+Z` | `Ctrl+Space z` | 放大 / 还原当前面板 |
 | `Alt+V` / `Alt+S` | `Ctrl+Space v` / `s` | 向右 / 向下自由分屏 |
-| `Alt+W` | `Ctrl+Space x` | 关闭当前分屏 |
+| `Alt+W` | `Ctrl+Space x` | 关闭当前面板（销毁；有运行中 shell / Agent 时确认，可改为隐藏） |
 | `Alt+P` | `Ctrl+Space p` | 跳转到待审批的 Permission 请求 |
 | `Ctrl+K` / `F1` | `Ctrl+Space :` | 打开统一 Command Palette |
 | `Ctrl+P` | `Ctrl+Space o` | Quick Open 文件（只读预览） |
-| `Ctrl+B` | `Ctrl+Space b` | 折叠 / 展开左侧 Workspace 列表 |
+| `Ctrl+B` | `Ctrl+Space b` | 折叠 / 展开左侧 Task 列表 |
 | `Ctrl+Q` | `Ctrl+Space q` | Detach 守护进程（前台模式下退出） |
 
 ## 常用命令

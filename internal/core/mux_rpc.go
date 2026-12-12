@@ -251,9 +251,11 @@ func (m *WorkspaceManager) paneInfoLocked(ws *Workspace, p *Pane) daemon.MuxPane
 func (m *WorkspaceManager) wsInfoLocked(ws *Workspace) daemon.MuxWorkspaceInfo {
 	panes := make([]daemon.MuxPaneInfo, 0, len(ws.Panes))
 	for _, tab := range ws.tabs {
-		for _, id := range tab.Layout.LeafIDs() {
+		for _, id := range tab.allPaneIDs() {
 			if p := ws.Panes[id]; p != nil {
-				panes = append(panes, m.paneInfoLocked(ws, p))
+				info := m.paneInfoLocked(ws, p)
+				info.Collapsed = tab.hiddenIndex(id) >= 0
+				panes = append(panes, info)
 			}
 		}
 	}
@@ -797,6 +799,7 @@ func (m *WorkspaceManager) muxZoom(req daemon.MuxZoomRequest) (daemon.MuxZoomRes
 		m.mu.Unlock()
 		return daemon.MuxZoomResponse{}, err
 	}
+	m.ensureVisibleLocked(p)
 	tab := p.tab
 	switch strings.ToLower(strings.TrimSpace(req.Mode)) {
 	case "on":

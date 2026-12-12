@@ -722,6 +722,9 @@ func printPaneRow(tw *tabwriter.Writer, ws daemon.MuxWorkspaceInfo, p daemon.Mux
 	if p.Zoomed {
 		idStr += "Z"
 	}
+	if p.Collapsed {
+		idStr += "H" // hidden: alive but out of the layout
+	}
 	wsLabel := fmt.Sprintf("%d:%s", ws.ID, ws.Title)
 	size := fmt.Sprintf("%dx%d", p.Width, p.Height)
 	state := "-"

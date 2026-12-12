@@ -46,11 +46,13 @@ type Pane struct {
 
 // WorkspaceTab owns one split layout and remembers its focus and zoom.
 type WorkspaceTab struct {
-	ID            int
-	Layout        *LayoutNode
-	ActivePaneID  int
-	ZoomedPaneID  int
-	CompanionKind PaneKind
+	ID           int
+	Title        string // user-assigned name; empty means auto
+	Layout       *LayoutNode
+	ActivePaneID int
+	ZoomedPaneID int
+	// Hidden panes keep their resources alive while out of the layout.
+	Hidden []*HiddenPane
 }
 
 func (p *Pane) ActiveTerminal() *TerminalTab {
@@ -145,6 +147,7 @@ type WorkspaceStatus struct {
 	PermCount    int
 	ReviewFiles  int
 	PaneCount    int
+	TabCount     int
 	HasError     bool
 }
 
@@ -275,7 +278,7 @@ func (m *WorkspaceManager) newWorkspaceLocked(title, root string, isWT bool, bra
 }
 
 func (m *WorkspaceManager) newWorkspaceTabLocked(ws *Workspace, kind PaneKind) *Pane {
-	tab := &WorkspaceTab{ID: ws.nextTabID, CompanionKind: PaneTerminal}
+	tab := &WorkspaceTab{ID: ws.nextTabID}
 	ws.nextTabID++
 	p := m.newPaneLocked(ws, tab, kind)
 	tab.Layout = &LayoutNode{PaneID: p.ID}
@@ -426,6 +429,7 @@ func (m *WorkspaceManager) WorkspaceStatuses() []WorkspaceStatus {
 			IsWorktree:  ws.IsWorktree,
 			Active:      ws.ID == m.activeWSID,
 			PaneCount:   len(ws.Panes),
+			TabCount:    len(ws.tabs),
 		}
 		if ws.Review != nil {
 			st.ReviewFiles = ws.Review.Summary().PendingFiles
@@ -601,106 +605,6 @@ func closePaneResources(p *Pane) {
 	}
 }
 
-// ToggleCompanion implements the effortless Primary + Companion workflow:
-// - If kind is already visible and focused -> closes the companion pane (returning to full-width Agent).
-// - If kind is already visible in another pane -> focuses it.
-// - If another companion pane (Terminal/Diff/Files) exists -> switches that companion pane to kind (or focuses it).
-// - If only Agent is open -> opens kind side-by-side (54% Agent | 46% Companion).
-func (m *WorkspaceManager) ToggleCompanion(kind PaneKind) *Pane {
-	m.mu.Lock()
-	ws := m.activeWorkspaceLocked()
-	if ws == nil {
-		m.mu.Unlock()
-		return nil
-	}
-	ws.ZoomedPaneID = 0
-	if kind == PaneAgent {
-		if ap := ws.FindPaneByKind(PaneAgent); ap != nil {
-			ws.ActivePaneID = ap.ID
-			m.mu.Unlock()
-			m.emitChange()
-			return ap
-		}
-		// Ensure an agent pane exists.
-		ap := m.newPaneLocked(ws, ws.WorkspaceTab, PaneAgent)
-		ws.Layout.SplitLeaf(ws.ActivePaneID, SplitHorizontal, ap.ID, 0.50)
-		ws.ActivePaneID = ap.ID
-		m.mu.Unlock()
-		m.emitChange()
-		return ap
-	}
-
-	ws.CompanionKind = kind
-	existing := ws.FindPaneByKind(kind)
-	if existing != nil {
-		if ws.ActivePaneID == existing.ID && len(ws.Layout.LeafIDs()) > 1 {
-			// Already focused on this companion pane -> hide it cleanly to return to focused Agent.
-			m.closePaneLocked(ws, existing.ID)
-			m.mu.Unlock()
-			m.emitChange()
-			return ws.ActivePane()
-		}
-		ws.ActivePaneID = existing.ID
-		if kind == PaneDiff {
-			go func() {
-				_ = ws.Review.RefreshFromGit(context.Background())
-				m.emitChange()
-			}()
-		}
-		m.mu.Unlock()
-		m.emitChange()
-		return existing
-	}
-
-	// Open kind as its own first-class Pane without overwriting other open panes:
-	// - If only 1 pane is open -> split horizontally (54% Primary | 46% New Pane)
-	// - If >= 2 panes are open -> split the last non-agent pane vertically so Agent
-	//   keeps full height on the left and Term / Diff / Files stack cleanly on the right
-	//   without being squeezed into narrow vertical slivers.
-	leaves := ws.Layout.LeafIDs()
-	targetID := ws.ActivePaneID
-	axis := SplitHorizontal
-	ratio := 0.54
-	if len(leaves) == 1 {
-		targetID = leaves[0]
-	} else {
-		axis = SplitVertical
-		ratio = 0.50
-		// Prefer splitting the last non-agent pane so Agent stays tall on the left.
-		for i := len(leaves) - 1; i >= 0; i-- {
-			if p := ws.Panes[leaves[i]]; p != nil && p.Kind != PaneAgent {
-				targetID = p.ID
-				break
-			}
-		}
-	}
-	newP := m.newPaneLocked(ws, ws.WorkspaceTab, kind)
-	ws.Layout.SplitLeaf(targetID, axis, newP.ID, ratio)
-	ws.ActivePaneID = newP.ID
-	m.mu.Unlock()
-	m.emitChange()
-	return newP
-}
-
-// FocusKind ensures a pane of kind is open and focused without toggling it closed.
-func (m *WorkspaceManager) FocusKind(kind PaneKind) *Pane {
-	m.mu.Lock()
-	ws := m.activeWorkspaceLocked()
-	if ws == nil {
-		m.mu.Unlock()
-		return nil
-	}
-	if p := ws.FindPaneByKind(kind); p != nil {
-		ws.ZoomedPaneID = 0
-		ws.ActivePaneID = p.ID
-		m.mu.Unlock()
-		m.emitChange()
-		return p
-	}
-	m.mu.Unlock()
-	return m.ToggleCompanion(kind)
-}
-
 // SplitActive splits the active pane along axis and creates a new pane of kind.
 func (m *WorkspaceManager) SplitActive(axis SplitAxis, kind PaneKind) (*Pane, error) {
 	m.mu.Lock()
@@ -723,6 +627,7 @@ func (m *WorkspaceManager) splitPaneLocked(ws *Workspace, target *Pane, axis Spl
 		ratio = 0.50
 	}
 	tab := target.tab
+	m.ensureVisibleLocked(target)
 	tab.ZoomedPaneID = 0
 	p := m.newPaneLocked(ws, tab, kind)
 	tab.Layout.SplitLeaf(target.ID, axis, p.ID, ratio)
@@ -761,25 +666,6 @@ func (m *WorkspaceManager) ClosePane(paneID int) error {
 	}
 	m.mu.Unlock()
 	return fmt.Errorf("pane %%%d not found", paneID)
-}
-
-// ToggleKindPresence opens kind if absent, or closes the first pane of kind if present
-// (used by TopBar pill clicks so clicking T:Term / D:Diff / F:Files always cleanly toggles).
-func (m *WorkspaceManager) ToggleKindPresence(kind PaneKind) {
-	m.mu.Lock()
-	ws := m.activeWorkspaceLocked()
-	if ws == nil {
-		m.mu.Unlock()
-		return
-	}
-	if existing := ws.FindPaneByKind(kind); existing != nil && len(ws.Layout.LeafIDs()) > 1 {
-		_ = m.closePaneLocked(ws, existing.ID)
-		m.mu.Unlock()
-		m.emitChange()
-		return
-	}
-	m.mu.Unlock()
-	m.ToggleCompanion(kind)
 }
 
 // CloseActiveTerminalTab closes the active tab inside a terminal pane; if it was the
@@ -855,7 +741,7 @@ func (m *WorkspaceManager) closeTerminalTabLocked(ws *Workspace, p *Pane, target
 			}
 		}
 	}
-	if len(p.tab.Layout.LeafIDs()) > 1 {
+	if p.tab.hiddenIndex(p.ID) >= 0 || len(p.tab.Layout.LeafIDs()) > 1 {
 		return m.closePaneLocked(ws, p.ID)
 	}
 	return fmt.Errorf("cannot close the only pane in workspace")
@@ -867,6 +753,12 @@ func (m *WorkspaceManager) closePaneLocked(ws *Workspace, paneID int) error {
 		return fmt.Errorf("pane %%%d not found", paneID)
 	}
 	tab := p.tab
+	if idx := tab.hiddenIndex(paneID); idx >= 0 {
+		tab.Hidden = append(tab.Hidden[:idx], tab.Hidden[idx+1:]...)
+		delete(ws.Panes, paneID)
+		go closePaneResources(p)
+		return nil
+	}
 	leaves := tab.Layout.LeafIDs()
 	if len(leaves) <= 1 {
 		return fmt.Errorf("cannot close the only pane in workspace")
@@ -960,6 +852,7 @@ func (m *WorkspaceManager) FocusPane(paneID int) bool {
 }
 
 func (m *WorkspaceManager) focusPaneLocked(ws *Workspace, p *Pane) {
+	m.ensureVisibleLocked(p)
 	m.activeWSID = ws.ID
 	ws.WorkspaceTab = p.tab
 	ws.ActivePaneID = p.ID
@@ -1000,7 +893,7 @@ func (m *WorkspaceManager) JumpToPendingPermission() (*Workspace, *Pane, *Pendin
 	m.mu.Lock()
 	for _, ws := range m.workspaces {
 		for _, tab := range ws.tabs {
-			for _, id := range tab.Layout.LeafIDs() {
+			for _, id := range tab.allPaneIDs() {
 				p := ws.Panes[id]
 				if p != nil && p.Agent != nil {
 					snap := p.Agent.Snapshot()

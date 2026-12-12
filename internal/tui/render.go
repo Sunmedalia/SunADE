@@ -126,7 +126,8 @@ func (a *App) drawWorkbenchPaneFrame(r core.Rect, title, badge string, badgeSt t
 	if showClose {
 		controlsW += controlW
 	}
-	showSplit := r.W-controlsW >= 14 && r.H >= 3
+	// Split buttons only on the focused pane keep unfocused headers quiet.
+	showSplit := focused && r.W-controlsW >= 14 && r.H >= 3
 	if showSplit {
 		controlsW += 2 * controlW
 	}
