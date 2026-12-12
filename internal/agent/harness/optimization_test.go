@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"os"
@@ -225,5 +226,126 @@ func BenchmarkActiveSessionProjection(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestVerificationFailureScope(t *testing.T) {
+	var final Event
+	s := newTestSession(t, agent.NewLocalHostEnv(t.TempDir(), false, true), &scriptedProvider{id: "mock"}, config.DefaultNativeAgentConfig(), func(ev Event) {
+		if ev.Kind == EventVerification {
+			final = ev
+		}
+	})
+	v := verification{remote: true}
+	run := func(cmd string, code int) {
+		v.observe(tools.ToolOutput{Metadata: map[string]any{"executedCommand": cmd, "cwd": "/work", "exitCode": code}})
+	}
+	v.changed(nil)
+	run("go test -run TestFoo ./...", 1)
+	run("cd sub && go test ./...", 1)
+	run("go vet ./...", 0)
+	v.finish(s, "turn")
+	if final.Status != "failed" || !strings.Contains(final.Text, "cd sub") || final.Checks[1].Directory != "/work/sub" {
+		t.Fatalf("unexpected failure: %+v", final)
+	}
+	v.changed(nil)
+	run("go test ./...", 0)
+	v.finish(s, "turn")
+	if final.Status != "passed" || final.EditVersion != 2 || len(final.Checks) != 4 || v.reminder(t.Context(), s) != "" || v.snapshot().Failure != "" {
+		t.Fatalf("stale failure: %+v", final)
+	}
+}
+
+func TestPreparedSummaryRevalidation(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		first       scriptedStep
+		focus       string
+		full, large bool
+	}{
+		{name: "transient", first: scriptedStep{err: errors.New("temporary failure")}},
+		{name: "empty"},
+		{name: "focus", first: scriptedStep{text: "old"}, focus: "preserve tests"},
+		{name: "force", first: scriptedStep{text: "old"}, full: true},
+		{name: "large", first: scriptedStep{text: "old"}, large: true},
+		{name: "cancel", first: scriptedStep{err: context.Canceled}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &scriptedProvider{id: "mock", steps: []scriptedStep{tc.first, {text: "fresh"}}}
+			s := newTestSession(t, agent.NewLocalHostEnv(t.TempDir(), false, true), p, config.DefaultNativeAgentConfig(), nil)
+			store := s.Store()
+			add := func(role llm.Role, part llm.ContentPart) {
+				if _, err := store.Append(SessionNode{Kind: NodeMessage, Message: &llm.Message{Role: role, Parts: []llm.ContentPart{part}}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 6 {
+				add(llm.RoleUser, llm.ContentPart{Type: "text", Text: "before"})
+			}
+			pending := s.prepareSummary(t.Context(), p, s.model, s.modelInfo, store, store.ActiveMessages())
+			<-pending.done
+			if tc.large {
+				add(llm.RoleAssistant, llm.ContentPart{Type: "tool_use", ToolName: "Read", ToolCallID: "r"})
+				add(llm.RoleTool, llm.ContentPart{Type: "tool_result", ToolCallID: "r", Text: strings.Repeat("x", 200000)})
+			}
+			leaf := store.LeafID()
+			got, err := s.compactPrepared(t.Context(), tc.focus, true, tc.full, pending)
+			if tc.name == "cancel" {
+				if !errors.Is(err, context.Canceled) || len(p.requests) != 1 || store.LeafID() != leaf {
+					t.Fatalf("cancelled summary retried or installed: %v", err)
+				}
+				return
+			}
+			if err != nil || got != "fresh" || len(p.requests) != 2 {
+				t.Fatalf("summary %q requests %d err %v", got, len(p.requests), err)
+			}
+			if (tc.full || tc.large) && len(store.ActiveMessages()) != 1 {
+				t.Fatal("oversized or unwanted tail retained")
+			}
+		})
+	}
+}
+
+func TestSubagentModelBudgets(t *testing.T) {
+	for _, tc := range []struct {
+		name, model         string
+		providerLimit, want int
+	}{
+		{"independent", "gpt-4o", 0, 0},
+		{"same", "", 0, 777},
+		{"fallback", "", 512, 512},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.DefaultNativeAgentConfig()
+			cfg.ContextWindow, cfg.MaxOutputTokens = 4096, 777
+			p := &scriptedProvider{id: "mock", steps: []scriptedStep{{text: "done"}}}
+			s := newTestSession(t, agent.NewLocalHostEnv(t.TempDir(), false, true), p, cfg, nil)
+			s.providerCfg.MaxOutputTokens = tc.providerLimit
+			s.SetSubagentProviderModel(p, tc.model)
+			if _, err := s.runSubagent(t.Context(), "ask", tools.SubagentRequest{Prompt: "inspect"}); err != nil {
+				t.Fatal(err)
+			}
+			want := tc.want
+			if want == 0 {
+				_, want = effectiveBudgets(llm.ResolveModelInfo(tc.model, config.LLMProviderConfig{}))
+			}
+			if got := p.requests[0].MaxOutputTokens; got != want {
+				t.Fatalf("got %d want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestRemoteCheckpointPathAndTaskWords(t *testing.T) {
+	if got := canonicalCheckpointPath("/work/", "/mnt/work", "/work/sub/a.go", true); got != "/mnt/work/sub/a.go" {
+		t.Fatal(got)
+	}
+	if got := canonicalCheckpointPath("/work", "/mnt/work", "/workspace/a.go", true); got != "/workspace/a.go" {
+		t.Fatal(got)
+	}
+	for prompt, want := range map[string]string{"Explain the preview pane": "Batch independent", "fix: tests": "Reproduce", "FIX\nbug": "Reproduce", "请修复这里": "Reproduce"} {
+		if got := taskGuide("auto", prompt); !strings.Contains(got, want) {
+			t.Errorf("%q: %q", prompt, got)
+		}
 	}
 }

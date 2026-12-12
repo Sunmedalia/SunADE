@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -212,6 +214,20 @@ func (c *CheckpointStore) List() []Checkpoint {
 	return out
 }
 
+// Only the workspace root may be an alias. A redirected child must still
+// fail the comparison with the path returned by ResolveWrite.
+func canonicalCheckpointPath(root, canonical, abs string, remote bool) string {
+	if remote {
+		prefix := strings.TrimSuffix(path.Clean(root), "/") + "/"
+		if rel, ok := strings.CutPrefix(abs, prefix); ok && path.Clean(abs) == abs {
+			return path.Join(canonical, rel)
+		}
+	} else if rel, err := filepath.Rel(root, abs); err == nil && filepath.IsLocal(rel) {
+		return filepath.Join(canonical, rel)
+	}
+	return abs
+}
+
 type rewindOp struct {
 	origPath string
 	resolved string
@@ -312,10 +328,8 @@ func (c *CheckpointStore) rewind(ctx context.Context, host agent.HostEnv, checkp
 			op.blob = blob
 		}
 		expectedPath := absPath
-		if rel, err := filepath.Rel(root, absPath); err == nil && filepath.IsLocal(rel) {
-			if canonical, err := host.Backend().EvalSymlinks(ctx, root); err == nil {
-				expectedPath = filepath.Join(canonical, rel)
-			}
+		if canonical, err := host.Backend().EvalSymlinks(ctx, root); err == nil {
+			expectedPath = canonicalCheckpointPath(root, canonical, absPath, host.IsRemote())
 		}
 		if resolved != expectedPath {
 			return "", nil, fmt.Errorf("rewind path changed: %s", absPath)
@@ -340,7 +354,7 @@ func (c *CheckpointStore) rewind(ctx context.Context, host agent.HostEnv, checkp
 
 	if len(conflicts) > 0 {
 		sort.Strings(conflicts)
-		return "", nil, fmt.Errorf("%w: files changed outside this checkpoint: %s", agent.ErrWriteConflict, strings.Join(conflicts, ", "))
+		return "", nil, fmt.Errorf("%w: files changed outside this checkpoint: %s", agent.ErrWriteConflict, strings.Join(slices.Compact(conflicts), ", "))
 	}
 	if len(legacy) > 0 {
 		return "", nil, fmt.Errorf("legacy checkpoint lacks write hashes for %s. To confirm overwrite or deletion use /rewind --confirm-legacy %s", strings.Join(legacy, ", "), target.ID)

@@ -937,8 +937,11 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	}()
 
 	trimmed := strings.TrimSpace(userPrompt)
-	if pending := s.cps().PendingRewind(); pending != "" && !strings.HasPrefix(trimmed, "/rewind ") {
-		return "error", fmt.Errorf("finish the interrupted rewind with /rewind %s", pending)
+	if pending := s.cps().PendingRewind(); pending != "" {
+		fields := strings.Fields(trimmed)
+		if len(fields) < 2 || !strings.EqualFold(fields[0], "/rewind") {
+			return "error", fmt.Errorf("finish the interrupted rewind with /rewind %s", pending)
+		}
 	}
 	if strings.HasPrefix(trimmed, "/") {
 		handled, rewritePrompt, stopReason, err := s.handleSlashCommand(ctx, trimmed)
@@ -970,7 +973,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	turnID := fmt.Sprintf("turn-%d", s.turnSeq.Add(1))
 	beforeNodeID := store.LeafID()
 	checkpoints.BeginTurn(turnID, summarizeLabel(userPrompt), beforeNodeID)
-	var checks verification
+	checks := verification{remote: s.host.IsRemote()}
 	var background *pendingSummary
 
 	var editedAnyFile bool
@@ -1031,7 +1034,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 		Provider: providerID,
 		Model:    model,
 		Message:  &userMsg,
-		Task:     &TaskState{Goal: userPrompt},
+		Task:     &TaskState{Goal: trimmed},
 	}); err != nil {
 		return "error", fmt.Errorf("persist user message: %w", err)
 	}

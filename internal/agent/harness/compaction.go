@@ -100,6 +100,27 @@ func (p *pendingSummary) stop() {
 		<-p.done
 	}
 }
+
+// SelectCompactionSplit keeps at least one recent message where possible.
+// A single large tool result (or pair) can itself exceed the entire reserve.
+func boundedSummarySplit(msgs []llm.Message, budget int) int {
+	split := SelectCompactionSplit(msgs, budget)
+	if !tailFits(msgs[split:], budget) {
+		return len(msgs)
+	}
+	return split
+}
+
+func tailFits(tail []llm.Message, budget int) bool {
+	for _, m := range tail {
+		budget -= estimateSingleMessageTokens(m)
+		if budget < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *pendingSummary) matches(store *SessionStore, model string, info llm.ModelInfo, count int) bool {
 	if p.model != model || p.info.ContextWindow != info.ContextWindow || p.info.MaxOutputTokens != info.MaxOutputTokens || count < p.count {
 		return false
@@ -117,7 +138,7 @@ func (p *pendingSummary) matches(store *SessionStore, model string, info llm.Mod
 }
 func (s *Session) prepareSummary(parent context.Context, provider llm.Provider, model string, info llm.ModelInfo, store *SessionStore, history []llm.Message) *pendingSummary {
 	ctx, cancel := context.WithCancel(parent)
-	split := SelectCompactionSplit(history, min(effectiveInputBudget(info)/5, 24000))
+	split := boundedSummarySplit(history, min(effectiveInputBudget(info)/5, 24000))
 	p := &pendingSummary{leaf: store.LeafID(), model: model, info: info, split: split, count: len(history), cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(p.done)
@@ -225,19 +246,27 @@ func (s *Session) compactPrepared(ctx context.Context, focus string, allowFallba
 	if forceFull {
 		tailBudget = 0
 	}
-	splitIdx := SelectCompactionSplit(msgs, tailBudget)
+	splitIdx := boundedSummarySplit(msgs, tailBudget)
 	var sumText string
 	var err error
-	if prepared != nil && prepared.matches(store, model, modelInfo, len(msgs)) {
+	if prepared != nil && focus == "" && !forceFull && prepared.matches(store, model, modelInfo, len(msgs)) && tailFits(msgs[prepared.split:], tailBudget) {
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case <-prepared.done:
-			sumText, err = prepared.summary, prepared.err
-			splitIdx = prepared.split
+			if errors.Is(prepared.err, context.Canceled) || errors.Is(prepared.err, context.DeadlineExceeded) {
+				return "", prepared.err
+			}
+			if prepared.err == nil && strings.TrimSpace(prepared.summary) != "" {
+				sumText, splitIdx = prepared.summary, prepared.split
+			}
 		}
-	} else {
+	}
+	if sumText == "" {
 		prepared.stop()
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		sumText, err = s.generateSummary(ctx, provider, model, modelInfo, msgs[:splitIdx], focus)
 	}
 	prefix, tail := msgs[:splitIdx], msgs[splitIdx:]

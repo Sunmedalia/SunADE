@@ -408,7 +408,7 @@ func commitWrite(ctx context.Context, ec *ExecContext, resolved, rel, content st
 	}
 	if ec.RecordWritten != nil {
 		if err := ec.RecordWritten(resolved, prev, outcome.NewHash); err != nil {
-			warn += fmt.Sprintf("Checkpoint unavailable for %s: %v", rel, err)
+			warn += fmt.Sprintf(" Checkpoint unavailable for %s: %v", rel, err)
 		}
 	}
 	ec.Reads.set(resolved, outcome.NewHash)

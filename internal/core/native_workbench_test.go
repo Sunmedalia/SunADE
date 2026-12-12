@@ -132,3 +132,15 @@ func TestLegacyAliasACPAgentSelectedByController(t *testing.T) {
 		t.Fatalf("dodo-native must switch to the built-in agent, got %q", snap.AgentID)
 	}
 }
+
+func TestSubagentTerminalStatus(t *testing.T) {
+	for outcome, want := range map[string]string{"completed": "done", "failed": "failed", "partial": "stopped", "cancelled": "stopped", "budget_exceeded": "stopped"} {
+		a := NewAgentController(t.TempDir(), config.Default(), nil, nil, nil)
+		a.handleHarnessEvent(harness.Event{Kind: harness.EventSubagentStart, SubagentID: "child", SubagentRole: "review", Text: "check"})
+		a.handleHarnessEvent(harness.Event{Kind: harness.EventSubagentDone, SubagentID: "child", IsError: outcome == "cancelled" || outcome == "failed", Subagent: &harness.SubagentResult{Status: outcome}})
+		item := a.Snapshot().Items[0]
+		if item.ToolStatus != want || (want == "stopped" && !strings.Contains(item.Title, strings.ReplaceAll(outcome, "_", " "))) {
+			t.Errorf("%s: %s %s", outcome, item.ToolStatus, item.Title)
+		}
+	}
+}

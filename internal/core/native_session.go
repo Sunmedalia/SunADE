@@ -237,10 +237,20 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 		if ev.IsError {
 			status = "failed"
 		}
-		if ev.Subagent != nil && ev.Subagent.Status != "completed" {
-			status = ev.Subagent.Status
+		label := ""
+		if ev.Subagent != nil {
+			switch ev.Subagent.Status {
+			case "cancelled", "partial", "budget_exceeded":
+				status = "stopped"
+				label = strings.ReplaceAll(ev.Subagent.Status, "_", " ")
+			case "failed":
+				status = "failed"
+			}
 		}
 		it := a.upsertToolCallLocked(subKey, "agent", "", status, boundedDetail(ev.Text), 0)
+		if label != "" {
+			it.Title = "[" + label + "] " + it.Title
+		}
 		it.DurationMs = time.Since(it.CreatedAt).Milliseconds()
 		if ev.IsError && !it.Manual {
 			it.Collapsed = false

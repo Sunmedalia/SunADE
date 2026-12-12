@@ -937,6 +937,10 @@ Always verify migrations and smoke tests before deploying.
 		t.Fatalf("expected /deploy-check to inject active_skill block, got %+v", lastUser.Parts)
 	}
 
+	if task := sess.Store().taskState(); task == nil || task.Goal != "/deploy-check check staging" {
+		t.Fatalf("expanded skill leaked into task goal: %+v", task)
+	}
+
 	// Rename, preview, and delete session lifecycle.
 	sid := sess.SessionID()
 	if err := RenameSession(sessDir, ws, sid, "Staging Deployment Audit"); err != nil {

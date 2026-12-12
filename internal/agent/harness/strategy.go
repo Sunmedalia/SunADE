@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"dodo/internal/acp"
 	"dodo/internal/agent/llm"
@@ -16,18 +17,24 @@ import (
 
 const PromptVersion = "v2"
 
+var taskWords = regexp.MustCompile(`[a-z0-9_]+`)
+
 func taskGuide(mode, prompt string) string {
 	lower := strings.ToLower(prompt)
+	words := map[string]bool{}
+	for _, word := range taskWords.FindAllString(lower, -1) {
+		words[word] = true
+	}
 	for _, rule := range []struct{ terms, guide string }{
 		{"review|审查|评审", "Review changed behavior and cite concrete findings with file and line evidence."},
 		{"debug|diagnose|排查|调试", "State a falsifiable hypothesis, inspect diagnostics and test it."},
 		{"refactor|重构", "Establish a behavior baseline and compare it after the refactor."},
-		{"fix |bug|修复", "Reproduce the issue, isolate its cause and verify a minimal fix with a regression check."},
+		{"fix|bug|修复", "Reproduce the issue, isolate its cause and verify a minimal fix with a regression check."},
 		{"implement|feature|实现|新增", "Check acceptance criteria, reuse existing interfaces and verify the user-facing path."},
 		{"explore|explain|探索|解释", "Batch independent reads and cite the implementation behind each conclusion."},
 	} {
 		for _, term := range strings.Split(rule.terms, "|") {
-			if strings.Contains(lower, term) || (mode == "review" && term == "review") {
+			if words[term] || (term[0] >= utf8.RuneSelf && strings.Contains(lower, term)) || (mode == "review" && term == "review") {
 				return "[Dodo " + PromptVersion + " guidance within the current mode] " + rule.guide
 			}
 		}

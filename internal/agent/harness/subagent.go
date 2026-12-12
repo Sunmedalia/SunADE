@@ -60,6 +60,7 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 	}
 
 	s.mu.Lock()
+	mainProvider, mainModel, mainCfg := s.provider, s.model, s.providerCfg
 	subProvider := s.subagentProvider
 	subModel := s.subagentModel
 	if subProvider == nil {
@@ -81,7 +82,15 @@ func (s *Session) runSubagentTurn(ctx context.Context, turnID, parentMode string
 			return "", ctx.Err()
 		}
 	}
-	info := llm.ResolveModelInfoWithOverrides(subModel, cfgSnap.Providers[subProvider.ID()], cfgSnap.ContextWindow, cfgSnap.MaxOutputTokens)
+	providerCfg, ok := cfgSnap.Providers[subProvider.ID()]
+	if !ok && mainProvider != nil && subProvider.ID() == mainProvider.ID() {
+		providerCfg = mainCfg
+	}
+	window, output := 0, 0
+	if subModel == mainModel {
+		window, output = cfgSnap.ContextWindow, cfgSnap.MaxOutputTokens
+	}
+	info := llm.ResolveModelInfoWithOverrides(subModel, providerCfg, window, output)
 	inputBudget, maxOutput := effectiveBudgets(info)
 	subID := fmt.Sprintf("sub-%s-%s", role, randomHex(3))
 	s.emit(Event{
