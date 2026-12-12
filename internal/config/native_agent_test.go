@@ -412,3 +412,19 @@ func TestNativeAgentIDLegacyAliasesNormalizeToDodo(t *testing.T) {
 		t.Fatal("ACP agent keyed with reserved built-in ID must be rejected")
 	}
 }
+
+func TestRequireCommandPermissionDefaultsOffForAutoMode(t *testing.T) {
+	na := DefaultNativeAgentConfig()
+	if na.EffectiveRequireCommandPermission() {
+		t.Fatal("auto mode must not gate medium-risk commands by default")
+	}
+	on, off := true, false
+	na.RequireCommandPermission = &on
+	if !na.EffectiveRequireCommandPermission() {
+		t.Fatal("explicit requireCommandPermission=true must be honored")
+	}
+	na.RequireCommandPermission = &off
+	if na.EffectiveRequireCommandPermission() {
+		t.Fatal("explicit requireCommandPermission=false must be honored")
+	}
+}

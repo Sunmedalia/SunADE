@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **内置 Agent 更名为 `dodo`**：内置 Go Agent 的 ID、面板标题、系统提示与 ACP/MCP 客户端名称统一由 `dodo-native` / “Dodo Native Agent” 改为 `dodo`；旧 ID `dodo-native`、`native` 仍被识别（`defaultAgent` 加载时自动规范为 `dodo`），`dodo` 作为保留 ID 不可再用作 ACP Agent 的键名。
+- **auto 模式只审批高危命令（`internal/acp/cmdrisk.go` / `internal/config` / `internal/agent`）**：`nativeAgent.requireCommandPermission` 默认改为 `false`，auto 模式下构建、测试、依赖安装、普通文件操作等低/中风险命令直接执行，仅高危命令弹出审批（设为 `true` 可恢复旧的严格策略）。同时扩充高危分级：`git push` / `rebase` / `commit --amend` / `stash drop` / 丢弃工作区改动、包发布（npm/pnpm/yarn/cargo/twine 等）、`gh` 远程变更、`docker prune/rm -f/push`、`kubectl`/`helm`/`terraform` 变更、云资源删除、破坏性 SQL、关机/`killall`/停用系统服务、`su`/`pkexec`、删除/移动/改权限到根目录、`~`、系统目录或 `..`、`tee` 写工作区外、`bash <(curl …)` / `eval "$(curl …)"` 等远程脚本执行；并修复 `2>/dev/null`、`> /dev/null` 被误判为“重定向到工作区外”的高危命令。AUTO 模式系统提示同步说明审批规则。
 
 - **工作台布局与交互逻辑优化（`internal/core` / `internal/tui`）**：
   - **隐藏保活**：`Alt+T/D/F` 与顶栏 Files/Diff/Term 按钮的“收起”改为隐藏面板而非销毁，终端 PTY、Agent 会话与视图状态保留，再次打开时恢复到原来的位置与比例；顶栏按钮三态显示（可见 / `•` 已隐藏 / 未打开），命令面板新增 “Hide Pane” 与 “Restore Hidden Pane…”。`Alt+W` / 面板 `×` 仍为真正关闭；`dodo mux list-panes` 用 `H` 标记隐藏面板。

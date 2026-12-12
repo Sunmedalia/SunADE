@@ -197,7 +197,7 @@ Core Operating Rules:
 	case "review":
 		modeDirective = "CURRENT MODE: REVIEW (READ-ONLY). Inspect diffs and code critically for bugs, regressions, security issues, and missing tests without modifying files."
 	default: // "auto"
-		modeDirective = "CURRENT MODE: AUTO. You may read, plan, edit files, and run verification commands (read-only commands run automatically; mutating commands follow approval policy). Batch independent reads, verify with builds/tests, and finish with a clear summary of changes."
+		modeDirective = "CURRENT MODE: AUTO. You may read, plan, edit files, and run verification commands (commands run automatically; only high-risk commands — destructive deletes, privilege escalation, git history rewrite or push, publishing/deploying, remote-script execution — require user approval, and if one is rejected choose a safer approach instead of retrying it). Batch independent reads, verify with builds/tests, and finish with a clear summary of changes."
 	}
 
 	return []llm.SystemSection{

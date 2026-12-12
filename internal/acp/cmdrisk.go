@@ -78,6 +78,12 @@ func ClassifyCommandRisk(command string) (CommandRisk, string) {
 	if reason := windowsHighRiskReason(collapsed); reason != "" {
 		return RiskHigh, reason
 	}
+	if reason := unixHighRiskReason(collapsed); reason != "" {
+		return RiskHigh, reason
+	}
+	if reason := remoteSubstitutionExecReason(collapsed); reason != "" {
+		return RiskHigh, reason
+	}
 	if hasForcePush(collapsed) {
 		return RiskHigh, "force push"
 	}
@@ -442,24 +448,405 @@ func windowsHighRiskReason(collapsed string) string {
 	return ""
 }
 
+// hasRedirectOutsideWorkspace reports output redirection (>, >>, &>, 2>) whose
+// target is an absolute, home-relative, or drive-letter path. Harmless sinks
+// such as /dev/null, /dev/stdout, /dev/stderr and /dev/fd/N are allowed.
 func hasRedirectOutsideWorkspace(collapsed string) bool {
-	if strings.Contains(collapsed, "> /") || strings.Contains(collapsed, ">/") ||
-		strings.Contains(collapsed, "> ~") || strings.Contains(collapsed, ">~") ||
-		strings.Contains(collapsed, `> \`) || strings.Contains(collapsed, `>\`) {
-		return true
-	}
 	for i := 0; i < len(collapsed); i++ {
 		if collapsed[i] != '>' {
 			continue
 		}
 		j := i + 1
-		for j < len(collapsed) && (collapsed[j] == '>' || collapsed[j] == ' ' || collapsed[j] == '\t') {
+		for j < len(collapsed) && (collapsed[j] == '>' || collapsed[j] == '|' || collapsed[j] == ' ' || collapsed[j] == '\t') {
 			j++
 		}
-		if j+2 < len(collapsed) && collapsed[j] >= 'a' && collapsed[j] <= 'z' && collapsed[j+1] == ':' &&
-			(collapsed[j+2] == '\\' || collapsed[j+2] == '/') {
+		k := j
+		for k < len(collapsed) && !strings.ContainsRune(" \t;&|()<>`\n", rune(collapsed[k])) {
+			k++
+		}
+		target := strings.Trim(collapsed[j:k], `"'`)
+		if target == "" {
+			continue
+		}
+		i = k - 1
+		if isOutsideWorkspacePath(target) && !isHarmlessSink(target) {
 			return true
 		}
 	}
 	return false
+}
+
+func isHarmlessSink(target string) bool {
+	switch target {
+	case "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "nul", "$null":
+		return true
+	}
+	return strings.HasPrefix(target, "/dev/fd/")
+}
+
+// isOutsideWorkspacePath reports whether a (lowercased) path token is absolute,
+// home-relative, or a Windows drive/UNC path.
+func isOutsideWorkspacePath(p string) bool {
+	if p == "" {
+		return false
+	}
+	switch p[0] {
+	case '/', '~', '\\':
+		return true
+	case '$':
+		return strings.HasPrefix(p, "$home") || strings.HasPrefix(p, "${home}")
+	}
+	return len(p) >= 3 && p[0] >= 'a' && p[0] <= 'z' && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
+}
+
+// sensitiveSystemPrefixes are absolute path roots whose mutation affects the
+// machine rather than the workspace (checked against lowercased paths).
+var sensitiveSystemPrefixes = []string{
+	"/etc", "/usr", "/bin", "/sbin", "/lib", "/var", "/boot", "/dev", "/opt", "/sys", "/proc",
+	"/system", "/library", "/applications", "/private", "/root", "c:\\windows", "c:/windows", "c:\\program files", "c:/program files",
+}
+
+// isSensitiveMutationTarget reports whether a path argument to rm/mv/cp/tee/chmod
+// points at the filesystem root, the user's home directory, or a system directory.
+func isSensitiveMutationTarget(p string) bool {
+	p = strings.Trim(p, `"'`)
+	if p == "" || strings.HasPrefix(p, "-") {
+		return false
+	}
+	if p == "/" || p == "/*" || p == ".." || strings.HasPrefix(p, "../") {
+		return true
+	}
+	if p[0] == '~' || strings.HasPrefix(p, "$home") || strings.HasPrefix(p, "${home}") {
+		return true
+	}
+	for _, pre := range sensitiveSystemPrefixes {
+		if p == pre || strings.HasPrefix(p, pre+"/") || strings.HasPrefix(p, pre+`\`) {
+			return true
+		}
+	}
+	return false
+}
+
+// segmentCommand returns the effective program name and its arguments for one
+// shell segment, skipping leading VAR=value assignments and transparent
+// wrappers such as env, command, nohup, time, nice, exec and xargs.
+func segmentCommand(seg string) (string, []string) {
+	fields := strings.Fields(seg)
+	i := 0
+	for i < len(fields) {
+		f := fields[i]
+		if !strings.HasPrefix(f, "-") && strings.Contains(f, "=") && !strings.ContainsAny(f[:strings.Index(f, "=")], `/\"'`) {
+			i++
+			continue
+		}
+		switch normalizeRiskBinName(f) {
+		case "env", "command", "builtin", "nohup", "time", "nice", "exec", "xargs", "stdbuf", "timeout":
+			i++
+			for i < len(fields) && strings.HasPrefix(fields[i], "-") {
+				i++
+			}
+			// Skip numeric operands such as `timeout 30s` or `nice -n 10`.
+			for i < len(fields) && fields[i] != "" && fields[i][0] >= '0' && fields[i][0] <= '9' {
+				i++
+			}
+			continue
+		}
+		return normalizeRiskBinName(f), fields[i+1:]
+	}
+	return "", nil
+}
+
+func positionalArgs(args []string) []string {
+	var out []string
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func hasAnyArg(args []string, wanted ...string) bool {
+	for _, a := range args {
+		for _, w := range wanted {
+			if a == w || strings.HasPrefix(a, w+"=") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func firstPositional(args []string) string {
+	if p := positionalArgs(args); len(p) > 0 {
+		return p[0]
+	}
+	return ""
+}
+
+// gitSubcommand skips git global options (-C dir, -c k=v, --git-dir=...) and
+// returns the subcommand with its arguments.
+func gitSubcommand(args []string) (string, []string) {
+	j := 0
+	for j < len(args) && strings.HasPrefix(args[j], "-") {
+		if args[j] == "-c" || args[j] == "-C" || args[j] == "--git-dir" || args[j] == "--work-tree" || args[j] == "--namespace" {
+			j++
+		}
+		j++
+	}
+	if j >= len(args) {
+		return "", nil
+	}
+	return args[j], args[j+1:]
+}
+
+// unixHighRiskReason flags POSIX/macOS commands whose blast radius extends
+// beyond the workspace or that publish/destroy remote state: power control,
+// mass process kills, service mutation, permission changes outside the
+// workspace, deletes/moves of system or home paths, git history rewrite and
+// push, package publishing, container/cluster/infrastructure teardown, and
+// destructive SQL. collapsed must already be lowercased.
+func unixHighRiskReason(collapsed string) string {
+	segs := splitShellSegments(collapsed)
+	dbClient := false
+	for _, seg := range segs {
+		bin, _ := segmentCommand(seg)
+		switch bin {
+		case "psql", "mysql", "mariadb", "sqlite3", "sqlcmd", "clickhouse-client", "cockroach", "mongo", "mongosh", "redis-cli":
+			dbClient = true
+		}
+	}
+	if dbClient {
+		for _, needle := range []string{"drop database", "drop table", "drop schema", "truncate table", "dropdatabase(", ".drop(", "flushall", "flushdb"} {
+			if strings.Contains(collapsed, needle) {
+				return "destructive database statement"
+			}
+		}
+	}
+	for _, seg := range segs {
+		bin, args := segmentCommand(seg)
+		pos := positionalArgs(args)
+		sub := firstPositional(args)
+		switch bin {
+		case "shutdown", "reboot", "halt", "poweroff":
+			return "system power control"
+		case "init", "telinit":
+			if sub == "0" || sub == "6" {
+				return "system power control"
+			}
+		case "killall", "pkill":
+			return "mass process kill"
+		case "kill":
+			// `kill -9 -1` / `kill -- -1` target every process the user owns.
+			if len(args) > 1 && args[len(args)-1] == "-1" {
+				return "kill all processes"
+			}
+		case "systemctl", "service":
+			for _, a := range pos {
+				switch a {
+				case "stop", "disable", "mask", "kill", "poweroff", "reboot", "halt", "isolate":
+					return "system service mutation"
+				}
+			}
+		case "launchctl":
+			switch sub {
+			case "unload", "bootout", "disable", "remove", "kill", "stop":
+				return "system service mutation"
+			}
+		case "crontab":
+			if hasAnyArg(args, "-r") {
+				return "crontab removal"
+			}
+		case "su", "pkexec":
+			return "privilege escalation"
+		case "chmod", "chown", "chgrp", "chflags", "xattr":
+			for _, p := range pos {
+				if isSensitiveMutationTarget(p) {
+					return "permission change outside workspace"
+				}
+			}
+		case "rm", "rmdir", "unlink", "srm":
+			for _, p := range pos {
+				if isSensitiveMutationTarget(p) {
+					return "delete outside workspace"
+				}
+			}
+		case "mv", "cp", "ln", "rsync", "install":
+			if bin == "rsync" && hasAnyArg(args, "--delete", "--delete-after", "--delete-before", "--delete-during", "--remove-source-files") {
+				return "rsync with delete"
+			}
+			// cp/rsync/ln/install only overwrite their destination; mv also removes its source.
+			check := pos
+			if bin != "mv" && len(pos) > 0 {
+				check = pos[len(pos)-1:]
+			}
+			for _, p := range check {
+				if isSensitiveMutationTarget(p) {
+					return "move or overwrite outside workspace"
+				}
+			}
+		case "tee":
+			for _, p := range pos {
+				if isOutsideWorkspacePath(p) && !isHarmlessSink(p) {
+					return "write outside workspace"
+				}
+			}
+		case "git":
+			gsub, gargs := gitSubcommand(args)
+			switch gsub {
+			case "push":
+				return "git push publishes to remote"
+			case "rebase":
+				return "git history rewrite"
+			case "commit":
+				if hasAnyArg(gargs, "--amend") {
+					return "git history rewrite"
+				}
+			case "stash":
+				if s := firstPositional(gargs); s == "drop" || s == "clear" {
+					return "discard stashed changes"
+				}
+			case "update-ref":
+				if hasAnyArg(gargs, "-d", "--delete") {
+					return "git ref deletion"
+				}
+			case "reflog":
+				if s := firstPositional(gargs); s == "expire" || s == "delete" {
+					return "git reflog rewrite"
+				}
+			case "gc", "prune":
+				if hasAnyArg(gargs, "--prune") && (strings.Contains(seg, "--prune=now") || strings.Contains(seg, "--prune=all")) || gsub == "prune" {
+					return "git object pruning"
+				}
+			case "checkout":
+				if hasAnyArg(gargs, "-f", "--force") || (len(gargs) == 1 && gargs[0] == ".") {
+					return "discard working tree changes"
+				}
+			case "switch":
+				if hasAnyArg(gargs, "-f", "--force", "--discard-changes") {
+					return "discard working tree changes"
+				}
+			case "restore":
+				for _, p := range positionalArgs(gargs) {
+					if p == "." || p == ":/" || p == "*" {
+						return "discard working tree changes"
+					}
+				}
+			case "filter-repo", "replace":
+				return "git history rewrite"
+			case "worktree":
+				if s := firstPositional(gargs); s == "remove" && hasAnyArg(gargs, "-f", "--force") {
+					return "force remove worktree"
+				}
+			}
+		case "npm", "pnpm", "yarn", "bun":
+			if bin == "yarn" && sub == "npm" && len(pos) >= 2 {
+				sub = pos[1] // yarn berry: `yarn npm publish`
+			}
+			switch sub {
+			case "publish", "unpublish", "deprecate", "dist-tag", "owner":
+				return "package publishing"
+			}
+		case "cargo":
+			if sub == "publish" || sub == "yank" || sub == "owner" {
+				return "package publishing"
+			}
+		case "twine", "gem", "poetry", "flit", "hatch", "uv":
+			if sub == "upload" || sub == "push" || sub == "publish" || sub == "yank" {
+				return "package publishing"
+			}
+		case "gh":
+			if len(pos) >= 2 {
+				switch pos[0] + " " + pos[1] {
+				case "release create", "release delete", "release upload", "release edit",
+					"repo delete", "repo archive", "repo rename", "repo edit",
+					"pr merge", "secret set", "secret delete", "variable set", "variable delete", "workflow run":
+					return "github remote mutation"
+				}
+			}
+			if sub == "api" && hasAnyArg(args, "-x", "--method") && !strings.Contains(seg, "-x get") && !strings.Contains(seg, "--method get") && !strings.Contains(seg, "--method=get") {
+				return "github api mutation"
+			}
+		case "docker", "podman", "nerdctl":
+			if len(pos) >= 1 {
+				switch pos[0] {
+				case "push", "rmi":
+					return "container registry/image mutation"
+				case "rm":
+					if hasAnyArg(args, "-f", "--force", "-v", "--volumes") {
+						return "force remove containers"
+					}
+				}
+			}
+			if len(pos) >= 2 {
+				switch pos[0] + " " + pos[1] {
+				case "system prune", "image prune", "volume prune", "volume rm", "container prune", "network prune", "builder prune", "image rm":
+					return "container resource deletion"
+				}
+			}
+		case "kubectl", "oc":
+			switch sub {
+			case "delete", "apply", "replace", "patch", "drain", "scale", "cordon", "taint", "edit", "rollout", "set", "create":
+				return "cluster mutation"
+			}
+		case "helm":
+			switch sub {
+			case "install", "upgrade", "uninstall", "delete", "rollback":
+				return "cluster mutation"
+			}
+		case "terraform", "tofu", "pulumi", "cdk":
+			switch sub {
+			case "apply", "destroy", "import", "taint", "up", "deploy", "state":
+				return "infrastructure mutation"
+			}
+		case "aws", "gcloud", "az":
+			for _, p := range pos {
+				if strings.HasPrefix(p, "delete") || strings.HasPrefix(p, "remove") || strings.HasPrefix(p, "terminate") || p == "rb" || p == "rm" || p == "deploy" {
+					return "cloud resource mutation"
+				}
+			}
+		case "dropdb", "dropuser":
+			return "destructive database statement"
+		case "diskutil":
+			switch sub {
+			case "erasedisk", "erasevolume", "partitiondisk", "zerodisk", "randomdisk", "unmountdisk", "secureerase":
+				return "disk mutation"
+			}
+		case "fdisk", "sfdisk", "parted", "wipefs":
+			return "disk mutation"
+		case "csrutil", "spctl", "nvram", "defaults":
+			if bin != "defaults" || sub == "delete" || sub == "write" {
+				return "system configuration mutation"
+			}
+		}
+	}
+	return ""
+}
+
+// remoteSubstitutionExecReason flags remote scripts executed through process or
+// command substitution, e.g. `bash <(curl ...)`, `sh -c "$(curl ...)"`,
+// `eval "$(wget -qO- ...)"` or `source <(curl ...)`.
+func remoteSubstitutionExecReason(collapsed string) string {
+	if !hasRemoteScriptFetch(collapsed) {
+		return ""
+	}
+	substituted := false
+	for _, fetch := range []string{"curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"} {
+		for _, open := range []string{"<(", "$(", "`", "\"$(", "<( ", "$( "} {
+			if strings.Contains(collapsed, open+fetch) {
+				substituted = true
+			}
+		}
+	}
+	if !substituted {
+		return ""
+	}
+	for _, seg := range splitShellSegments(collapsed) {
+		bin, _ := segmentCommand(seg)
+		switch bin {
+		case "sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "source", ".", "python", "python3", "perl", "ruby", "node", "iex", "invoke-expression", "powershell", "pwsh":
+			return "remote script execution via substitution"
+		}
+	}
+	return ""
 }

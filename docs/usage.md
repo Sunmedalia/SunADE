@@ -187,12 +187,14 @@ Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，
 
 | 模式 | 行为 |
 |---|---|
-| `auto` | 默认。读取、修改文件，执行经过审批的命令 |
+| `auto` | 默认。读取、修改文件，普通命令（构建、测试、安装依赖、一般文件操作等）直接执行；只有高危命令需要审批（见下文） |
 | `plan` | 只读调研，输出结构化的实施计划 |
 | `ask` | 严格只读的问答，不改文件也不执行命令 |
 | `review` | 代码审阅 |
 
 输入框中按 `Tab` 循环切换，也可以用 `/mode <name>` 直接设置。配置中还可以把 `nativeAgent.defaultMode` 设为 `bypass`（跳过审批），请谨慎使用。
+
+**auto 模式下需要审批的高危命令**：`sudo` / `su` 等提权；`rm -rf`、删除或覆盖工作区外（根目录、`~`、`/etc`、`/usr` 等系统目录、`..`）的路径；`git push`、`git reset --hard`、`git rebase`、`git commit --amend`、`git clean -f`、丢弃工作区改动等；`npm/cargo/twine publish`、`gh release/repo delete/pr merge`；`docker system prune/rm -f/push`、`kubectl delete/apply`、`helm`、`terraform apply/destroy`、云资源删除；`DROP TABLE` 等破坏性 SQL；关机重启、`killall`、停用系统服务；`curl … | sh` 或 `bash <(curl …)` 等远程脚本执行；重定向写入工作区外的路径（`/dev/null` 除外）。高危命令只能“允许一次”，不提供“总是允许”。如需恢复“普通命令也要审批”的严格策略，设置 `nativeAgent.requireCommandPermission: true`。
 
 ### Slash 命令
 
@@ -302,6 +304,7 @@ dodo --acp-serve                                # 以 ACP v1 stdio 服务端暴�
 | `nativeAgent.maxStepsPerTurn` / `maxCostUSDPerTurn` | 每轮步数与费用上限，`0` 表示不限 |
 | `nativeAgent.autoCompact` / `compactionThreshold` | 上下文达到阈值时自动压缩 |
 | `nativeAgent.sensitiveFilePolicy` | 访问 `.env*`、`*.pem`、`*.key` 等敏感文件时的策略 |
+| `nativeAgent.requireCommandPermission` | `false`（默认）时 auto 模式只对高危命令弹审批；`true` 时构建、测试等普通命令也需审批 |
 | `nativeAgent.mcpServers` | MCP 服务器（`stdio` 或 `http`） |
 | `nativeAgent.hooks` | 在 `PreToolUse` / `PostToolUse` / `PostEdit` / `Stop` 事件上运行的命令 |
 | `nativeAgent.skills` | Skills 开关与额外目录。默认会读取项目内的 `.dodo/skills`、`.claude/skills`、`.agents/skills`，以及 `~/.claude/skills`、`~/.agents/skills` |

@@ -221,3 +221,45 @@ func TestBashToolStripsANSI(t *testing.T) {
 		t.Fatalf("expected stripped text content preserved, got:\n%s", out.Text)
 	}
 }
+
+// With the default config (requireCommandPermission unset => false), auto mode
+// runs medium-risk commands directly and only prompts for high-risk ones.
+func TestBashAutoModeDefaultOnlyGatesHighRisk(t *testing.T) {
+	root := t.TempDir()
+	host := agent.NewLocalHostEnv(root, false, false)
+	var prompted []string
+	host.PermissionFn = func(_ context.Context, req acp.RequestPermissionParams) (acp.RequestPermissionResult, error) {
+		prompted = append(prompted, req.ToolCall.Title)
+		return acp.SelectedPermissionResult("reject_once"), nil
+	}
+	autoEC := &ExecContext{Host: host, Mode: "auto", RequireCommandPermission: false}
+
+	mid := (BashTool{}).Execute(context.Background(), autoEC, json.RawMessage(`{"command":"mkdir -p out && echo built > out/log.txt"}`))
+	if mid.IsError || len(prompted) != 0 {
+		t.Fatalf("medium-risk command must run without prompt in default auto mode, out=%+v prompts=%v", mid, prompted)
+	}
+	if b, err := os.ReadFile(filepath.Join(root, "out", "log.txt")); err != nil || !strings.Contains(string(b), "built") {
+		t.Fatalf("medium-risk command did not execute: %v %q", err, b)
+	}
+
+	for _, cmd := range []string{"git push origin main", "rm -rf out", "npm publish"} {
+		raw, _ := json.Marshal(map[string]string{"command": cmd})
+		out := (BashTool{}).Execute(context.Background(), autoEC, raw)
+		if !out.IsError || !strings.Contains(out.Title, "rejected") {
+			t.Fatalf("%q: expected high-risk command to be gated, out=%+v", cmd, out)
+		}
+	}
+	if len(prompted) != 3 {
+		t.Fatalf("expected exactly 3 high-risk prompts, got %v", prompted)
+	}
+	if _, err := os.Stat(filepath.Join(root, "out")); err != nil {
+		t.Fatalf("rejected rm -rf must not have run: %v", err)
+	}
+
+	// Explicit opt-in restores the stricter policy for medium-risk commands.
+	strictEC := &ExecContext{Host: host, Mode: "auto", RequireCommandPermission: true}
+	strict := (BashTool{}).Execute(context.Background(), strictEC, json.RawMessage(`{"command":"touch out/x"}`))
+	if !strict.IsError || len(prompted) != 4 {
+		t.Fatalf("requireCommandPermission=true must gate medium-risk commands, out=%+v prompts=%v", strict, prompted)
+	}
+}

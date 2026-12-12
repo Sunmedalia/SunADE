@@ -317,8 +317,13 @@ func (n NativeAgentConfig) EffectiveEnableRepoMap() bool {
 	return n.EnableRepoMap == nil || *n.EnableRepoMap
 }
 
+// EffectiveRequireCommandPermission reports whether medium-risk shell commands
+// (builds, tests, ordinary workspace mutations) must be approved in auto mode.
+// It defaults to false: auto mode runs low/medium-risk commands directly and only
+// high-risk commands (see acp.ClassifyCommandRisk) require approval. Set
+// "requireCommandPermission": true to opt back into the stricter policy.
 func (n NativeAgentConfig) EffectiveRequireCommandPermission() bool {
-	return n.RequireCommandPermission == nil || *n.RequireCommandPermission
+	return n.RequireCommandPermission != nil && *n.RequireCommandPermission
 }
 
 func (n NativeAgentConfig) EffectiveSensitiveFilePolicy() string {
