@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **工作台布局与交互逻辑优化（`internal/core` / `internal/tui`）**：
+  - **隐藏保活**：`Alt+T/D/F` 与顶栏 Files/Diff/Term 按钮的“收起”改为隐藏面板而非销毁，终端 PTY、Agent 会话与视图状态保留，再次打开时恢复到原来的位置与比例；顶栏按钮三态显示（可见 / `•` 已隐藏 / 未打开），命令面板新增 “Hide Pane” 与 “Restore Hidden Pane…”。`Alt+W` / 面板 `×` 仍为真正关闭；`dodo mux list-panes` 用 `H` 标记隐藏面板。
+  - **统一 Task → Tab → Pane 命名与 Tab 键位**：侧栏改名 `TASKS` 并显示多 Tab 计数；Tab 自动以主面板命名（如 `1 dodo-native`、`2 Term`），支持 “Rename Tab”；新增 `Alt+Shift+N` 新建、`Alt+,` / `Alt+.` 切换、`Alt+Shift+W` 关闭 Tab（`Ctrl+Space` 前缀 `+` `,` `.` `&`）。
+  - **更紧凑的布局**：单 Tab 时不再渲染 Tab 栏（`+ Tab` 移到顶栏），多出一行内容区；拆分按钮只在聚焦面板显示；缩放时顶栏常驻 `ZOOM` 标记；底栏只显示当前面板的局部键，右侧固定 `^K Commands` 与 `Tab i/N`；窄屏时活动 Tab 自动压缩标签以保留关闭按钮。
+  - **危险操作确认**：关闭 Task、关闭含运行中 shell / Agent 的 Tab 或面板前弹出确认（`y`/`n`），关闭面板可改选“隐藏”，Worktree Task 可选择同时删除 worktree 目录。
+- **文档**：按当前工作台重写 `docs/usage.md`（原内容描述的是已移除的编辑器 / LSP / Remote-SSH / 插件 / ADE 界面），覆盖界面布局、各面板按键、鼠标、Agent、Task 与 Worktree、守护进程、`dodo mux` 与配置项；README 增加指南入口并修正 API Key 文件名。
+- **修复**：Agent 对话滚动模式的 `G`（回到底部）与 Diff 面板的 `N`（上一个 Hunk）此前被按键规整为小写后永远无法触发。
+
 ## 0.6.8
 
 - **ADE 模式（Agent Development Environment）与多泳道并行复用（`internal/ui` / `internal/git` / `internal/config` / `internal/daemon` / `internal/review` / `cmd/sunbook`）**：

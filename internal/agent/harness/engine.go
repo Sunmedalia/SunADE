@@ -834,6 +834,10 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 
 	if s.interactive {
 		extraContext = append(extraContext, s.referenceContext(ctx, focusPaths)...)
+		if ctx.Err() != nil {
+			s.emit(Event{Kind: EventTurnDone, TurnID: turnID, StopReason: acp.StopReasonCancelled})
+			return acp.StopReasonCancelled, nil
+		}
 	}
 	// Assemble user message (context blocks + prompt text).
 	var userParts []llm.ContentPart
@@ -891,16 +895,24 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	// If persisting fails, the batch is put back at the front of its queue so the
 	// accepted input (text and context) stays recoverable via ClearQueues.
 	injectQueued := func(kind string, msgs []QueuedInput) error {
+		enriched := make([]QueuedInput, len(msgs))
+		copy(enriched, msgs)
 		if s.interactive {
-			for i := range msgs {
-				msgs[i].ExtraContext = append(msgs[i].ExtraContext, s.referenceContext(ctx, msgs[i].Labels)...)
+			for i := range enriched {
+				refs := s.referenceContext(ctx, enriched[i].Labels)
+				if len(refs) > 0 {
+					merged := make([]string, 0, len(enriched[i].ExtraContext)+len(refs))
+					merged = append(merged, enriched[i].ExtraContext...)
+					merged = append(merged, refs...)
+					enriched[i].ExtraContext = merged
+				}
 			}
 		}
 		if err := ctx.Err(); err != nil {
 			s.requeueFront(kind, msgs)
 			return err
 		}
-		m := queuedUserMessage(msgs)
+		m := queuedUserMessage(enriched)
 		if _, err := store.Append(SessionNode{Kind: NodeMessage, Mode: mode, Provider: providerID, Model: model, Message: &m}); err != nil {
 			s.requeueFront(kind, msgs)
 			return fmt.Errorf("persist %s message: %w", kind, err)
@@ -920,6 +932,7 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 	defer s.closeQueue()
 	s.turnCostNano.Store(0)
 
+turnLoop:
 	for step := 1; ; step++ {
 		if err := ctx.Err(); err != nil {
 			stopReason = acp.StopReasonCancelled
@@ -962,6 +975,10 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 		// Repeat until empty: input can arrive while a batch is being injected.
 		for steer := s.drainSteering(); len(steer) > 0; steer = s.drainSteering() {
 			if err := injectQueued(queueKindSteering, steer); err != nil {
+				if ctx.Err() != nil {
+					stopReason = acp.StopReasonCancelled
+					break turnLoop
+				}
 				return failTurn(err)
 			}
 		}
@@ -1085,6 +1102,10 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 		lateSteered := false
 		for steer := s.drainSteering(); len(steer) > 0; steer = s.drainSteering() {
 			if err := injectQueued(queueKindSteering, steer); err != nil {
+				if ctx.Err() != nil {
+					stopReason = acp.StopReasonCancelled
+					break turnLoop
+				}
 				return failTurn(err)
 			}
 			lateSteered = true
@@ -1247,6 +1268,10 @@ func (s *Session) Prompt(parent context.Context, userPrompt string, extraContext
 			case queueKindFollowUp:
 				checks.finish(s, turnID)
 				if err := injectQueued(kind, msgs); err != nil {
+					if ctx.Err() != nil {
+						stopReason = acp.StopReasonCancelled
+						break turnLoop
+					}
 					return failTurn(err)
 				}
 				// A follow-up is a new user request: per-request budgets restart.

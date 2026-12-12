@@ -109,10 +109,10 @@ func boundedDetail(text string) string {
 		return strings.ToValidUTF8(text, "�")
 	}
 	i, j := limit/2, len(text)-limit/2
-	for !utf8.RuneStart(text[i]) {
+	for i > 0 && !utf8.RuneStart(text[i]) {
 		i--
 	}
-	for !utf8.RuneStart(text[j]) {
+	for j < len(text) && !utf8.RuneStart(text[j]) {
 		j++
 	}
 	return strings.ToValidUTF8(text[:i]+"\n… truncated …\n"+text[j:], "�")
@@ -132,6 +132,8 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 		if ev.SystemKind == "follow_up" {
 			a.plan = nil
 			a.verification = ""
+			a.state = "thinking"
+		} else if ev.SystemKind == "steering" && a.state == "verifying" {
 			a.state = "thinking"
 		}
 		a.appendItemLocked(TranscriptItem{Kind: ItemUser, Text: ev.Text, CreatedAt: time.Now()})

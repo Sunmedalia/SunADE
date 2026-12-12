@@ -181,34 +181,34 @@ func (a *App) handleGlobalKey(name string) bool {
 		a.focus = FocusAgentInput
 		return true
 	case "alt+t":
-		a.mgr.ToggleCompanion(core.PaneTerminal)
-		a.SyncFocusWithActivePane()
+		a.togglePane(core.PaneTerminal)
 		return true
 	case "alt+d":
-		a.mgr.ToggleCompanion(core.PaneDiff)
-		a.SyncFocusWithActivePane()
+		a.togglePane(core.PaneDiff)
 		return true
 	case "alt+f":
-		a.mgr.ToggleCompanion(core.PaneFiles)
-		a.SyncFocusWithActivePane()
+		a.togglePane(core.PaneFiles)
 		return true
 	case "alt+n":
 		a.openNewWorkspaceModal()
 		return true
+	case "alt+shift+n":
+		a.newWorkspaceTab()
+		return true
+	case "alt+,":
+		a.cycleWorkspaceTab(-1)
+		return true
+	case "alt+.":
+		a.cycleWorkspaceTab(1)
+		return true
+	case "alt+shift+w":
+		a.closeActiveTab()
+		return true
 	case "alt+w":
-		if err := a.mgr.CloseActivePane(); err != nil {
-			a.Toast(err.Error())
-		} else {
-			a.SyncFocusWithActivePane()
-		}
+		a.closeActivePane()
 		return true
 	case "alt+z":
-		zoomed := a.mgr.ToggleZoom()
-		if zoomed {
-			a.Toast("Pane zoomed (Alt+Z to restore)")
-		} else {
-			a.Toast("Pane restored")
-		}
+		a.toggleZoom()
 		return true
 	case "alt+p":
 		a.jumpToPermission()
@@ -282,6 +282,14 @@ func (a *App) handlePrefixChord(name string) bool {
 		return a.handleGlobalKey("alt+w")
 	case "z":
 		return a.handleGlobalKey("alt+z")
+	case "+":
+		return a.handleGlobalKey("alt+shift+n")
+	case ",":
+		return a.handleGlobalKey("alt+,")
+	case ".":
+		return a.handleGlobalKey("alt+.")
+	case "&":
+		return a.handleGlobalKey("alt+shift+w")
 	case "p":
 		return a.handleGlobalKey("alt+p")
 	case ":", "space":
@@ -342,13 +350,7 @@ func (a *App) handleSidebarKey(_ *tcell.EventKey, name string) {
 		a.openNewWorkspaceModal()
 	case "x", "delete":
 		if a.sidebarIdx >= 0 && a.sidebarIdx < len(statuses) {
-			st := statuses[a.sidebarIdx]
-			if err := a.mgr.CloseWorkspace(st.WorkspaceID, false); err != nil {
-				a.Toast(err.Error())
-			} else {
-				a.Toast("Closed workspace " + st.Title)
-				a.SyncFocusWithActivePane()
-			}
+			a.closeWorkspace(statuses[a.sidebarIdx].WorkspaceID)
 		}
 	}
 }

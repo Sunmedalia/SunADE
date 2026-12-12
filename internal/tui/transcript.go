@@ -71,10 +71,13 @@ func (a *App) drawAgentTranscript(r core.Rect, snap core.AgentSnapshot, v *agent
 		return
 	}
 	w := max(3, r.W-3)
-	if v.cache == nil || v.cacheWidth != w || v.cachePalette != a.palette {
+	showTS := a.cfg.NativeAgent.UI.EffectiveShowTimestamps()
+	if v.cache == nil || v.cacheWidth != w || v.cachePalette != a.palette || v.cacheASCII != a.ascii || v.cacheTimestamps != showTS {
 		v.cache = map[string]cachedBlock{}
 		v.cacheWidth = w
 		v.cachePalette = a.palette
+		v.cacheASCII = a.ascii
+		v.cacheTimestamps = showTS
 	}
 	if v.expanded == nil {
 		v.expanded = map[string]bool{}
@@ -313,9 +316,13 @@ func (a *App) renderSimpleMarkdown(md string, w int) []renderedLine {
 					var cells []string
 					for _, cell := range strings.Split(strings.Trim(strings.TrimSpace(lines[i]), "|"), "|") {
 						text := fitLabel(strings.TrimSpace(cell), cw)
-						cells = append(cells, text+strings.Repeat(" ", cw-displayWidth(text)))
+						cells = append(cells, text+strings.Repeat(" ", max(0, cw-displayWidth(text))))
 					}
-					rows = append(rows, renderedLine{text: strings.Join(cells, " │ "), style: a.styles.Base.Bold(i == n)})
+					sep := " │ "
+					if a.ascii {
+						sep = " | "
+					}
+					rows = append(rows, renderedLine{text: strings.Join(cells, sep), style: a.styles.Base.Bold(i == n)})
 				}
 				n = j - 1
 				continue

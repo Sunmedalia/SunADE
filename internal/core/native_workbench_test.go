@@ -109,4 +109,10 @@ func TestWorkbenchEvents(t *testing.T) {
 		t.Fatal("unexpected approval")
 	}
 	<-done
+
+	invalid := strings.Repeat("\x80", 20000)
+	got := boundedDetail(invalid)
+	if !utf8.ValidString(got) || !strings.Contains(got, "truncated") {
+		t.Fatalf("expected boundedDetail to safely truncate invalid UTF-8, got len=%d valid=%v", len(got), utf8.ValidString(got))
+	}
 }

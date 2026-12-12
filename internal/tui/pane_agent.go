@@ -27,7 +27,7 @@ var builtinSlashCmds = []slashCmd{
 	{"/agent", "Switch agent (dodo-native / Claude Code / Codex / Gemini)"},
 	{"/model", "Select LLM provider & model"},
 	{"/apikey", "Configure LLM provider API key (0600 secrets)"},
-	{"/worktree", "Create an isolated Git Worktree workspace"},
+	{"/worktree", "Create an isolated Git Worktree task"},
 	{"/theme", "Switch color theme (dodo / dodo-paper / community)"},
 	{"/rewind", "Roll back last Native Agent checkpoint"},
 	{"/compact", "Compact conversation context"},
@@ -36,19 +36,21 @@ var builtinSlashCmds = []slashCmd{
 }
 
 type agentPaneView struct {
-	cache        map[string]cachedBlock
-	cacheWidth   int
-	cachePalette Palette
-	selected     string
-	blocks       []string
-	expanded     map[string]bool
-	lastTotal    int
-	jump         bool
-	input        []rune
-	cursor       int
-	history      []string
-	histIdx      int
-	scrollLines  int // lines scrolled up from bottom (0 = pinned to bottom)
+	cache           map[string]cachedBlock
+	cacheWidth      int
+	cachePalette    Palette
+	cacheASCII      bool
+	cacheTimestamps bool
+	selected        string
+	blocks          []string
+	expanded        map[string]bool
+	lastTotal       int
+	jump            bool
+	input           []rune
+	cursor          int
+	history         []string
+	histIdx         int
+	scrollLines     int // lines scrolled up from bottom (0 = pinned to bottom)
 
 	// Autocomplete popup state (for '/' slash commands or '@' workspace files)
 	acMode  string // "" | "/" | "@"
@@ -240,7 +242,7 @@ func (a *App) drawAgentWelcome(r core.Rect, snap core.AgentSnapshot) {
 	}
 	a.put(x, y, r.X+r.W-x, mark+"  dodo", a.styles.Accent.Bold(true))
 	if y+1 < r.Y+r.H {
-		a.put(x, y+1, r.X+r.W-x, "Start a conversation in this workspace", a.styles.Base.Bold(true))
+		a.put(x, y+1, r.X+r.W-x, "Start a conversation in this task", a.styles.Base.Bold(true))
 	}
 	for i, row := range [][2]string{{"@file", "Attach a file or line range"}, {"/model", "Choose a provider and model"}, {"Tab", "Change mode · " + snap.Mode}, {"Ctrl+K", "Browse commands"}} {
 		yy := y + 3 + i
@@ -438,14 +440,16 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 		case "pageup", "ctrl+u":
 			v.scrollBy(10)
 		case "g":
+			// normalizeKey lowercases runes, so tell g (top) from G (bottom) by the raw string.
 			if e.Str() == "G" {
 				v.scrollLines = 0
 				v.selected = ""
 				return
 			}
 			v.scrollLines = 999999
-		case "G":
+		case "shift+g":
 			v.scrollLines = 0
+			v.selected = ""
 		case "space":
 			if v.selected == "" && len(v.blocks) > 0 {
 				v.selected = v.blocks[len(v.blocks)-1]
@@ -749,7 +753,7 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 			}()
 			return
 		case "/help":
-			p.Agent.AppendSystem("Shortcuts: Alt+T Terminal | Alt+D Diff | Alt+F Files | Alt+A Agent | Alt+N New Task/Worktree | Alt+1..9 Switch | Alt+Z Zoom | Alt+P Permissions | Ctrl+K Command Palette | Ctrl+P Quick Open | Ctrl+Space tmux prefix")
+			p.Agent.AppendSystem("Shortcuts: Alt+T Terminal | Alt+D Diff | Alt+F Files (again = hide, kept alive) | Alt+A Agent | Alt+W Close Pane | Alt+N New Task | Alt+1..9 Switch Task | Alt+Shift+N New Tab | Alt+,/Alt+. Switch Tab | Alt+Shift+W Close Tab | Alt+Z Zoom | Alt+P Permissions | Ctrl+K Command Palette | Ctrl+P Quick Open | Ctrl+Space tmux prefix")
 			return
 		}
 	}

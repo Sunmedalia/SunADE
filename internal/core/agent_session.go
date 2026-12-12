@@ -143,6 +143,7 @@ type AgentController struct {
 	lastPrompt, contextWindow int
 	costUSD                   float64
 	verification              string
+	closed                    bool
 	cancel                    context.CancelFunc
 	runner                    agentRunner
 	providerFactory           func(id string, cfg config.LLMProviderConfig, apiKey, proxyURL string) (llm.Provider, error)
@@ -259,6 +260,10 @@ func (a *AgentController) Snapshot() AgentSnapshot {
 func (a *AgentController) SwitchAgent(agentID string) error {
 	agentID = strings.TrimSpace(agentID)
 	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return fmt.Errorf("agent controller is closed")
+	}
 	if a.turnActive {
 		a.mu.Unlock()
 		return fmt.Errorf("wait for the current turn before switching agents")
@@ -273,6 +278,7 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 	old := a.runner
 	a.runner = nil
 	a.turnActive = false
+	a.draft = ""
 	a.lastError = ""
 	a.cancelAllPermissionsLocked()
 
@@ -328,6 +334,10 @@ func (a *AgentController) resetUsageLocked() {
 func (a *AgentController) SetNativeProviderModel(providerID, model string) error {
 	providerID, model = strings.TrimSpace(providerID), strings.TrimSpace(model)
 	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return fmt.Errorf("agent controller is closed")
+	}
 	if a.turnActive {
 		a.mu.Unlock()
 		return fmt.Errorf("wait for the current turn before changing models")
@@ -412,6 +422,10 @@ func (a *AgentController) SetMode(mode string) error {
 // Clear resets the visual transcript and closes the underlying runner so the next prompt starts fresh.
 func (a *AgentController) Clear() error {
 	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return fmt.Errorf("agent controller is closed")
+	}
 	if a.turnActive {
 		a.mu.Unlock()
 		return fmt.Errorf("cancel the active turn before clearing")
@@ -420,6 +434,7 @@ func (a *AgentController) Clear() error {
 	old := a.runner
 	a.runner = nil
 	a.turnActive = false
+	a.draft = ""
 	a.items = nil
 	a.plan = nil
 	a.lastError = ""
@@ -478,6 +493,10 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 		return nil
 	}
 	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return fmt.Errorf("agent controller is closed")
+	}
 	if a.turnActive {
 		a.mu.Unlock()
 		return fmt.Errorf("agent is currently busy; press Ctrl+C to cancel first")
@@ -513,6 +532,17 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 				return
 			}
 			a.mu.Lock()
+			if a.closed || ctx.Err() != nil {
+				a.turnActive = false
+				a.cancel = nil
+				if ctx.Err() != nil {
+					a.state = "cancelled"
+				}
+				a.mu.Unlock()
+				runner.Close()
+				a.emitNotify()
+				return
+			}
 			a.runner = runner
 			a.sessionSeq++
 			a.mu.Unlock()
@@ -865,6 +895,7 @@ func (a *AgentController) RenderPlainText() string {
 
 func (a *AgentController) Close() {
 	a.mu.Lock()
+	a.closed = true
 	if a.cancel != nil {
 		a.cancel()
 	}
