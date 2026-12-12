@@ -141,6 +141,51 @@ func TestMarkdownCodeBlockWrapPreservesHighlightDiffAndStreaming(t *testing.T) {
 	if len(streamRows) == 0 || !strings.Contains(streamRows[0].text, "streaming") {
 		t.Fatalf("expected streaming indicator on unclosed code fence: %+v", streamRows)
 	}
+
+	// 4. Regression: wrapping a code line must preserve all spaces (no dropped indentation/runs).
+	spaceSrc := "12345678  abc"
+	spaceRows := app.renderMarkdown("```text\n"+spaceSrc+"\n```", 10, mdRenderOpts{ShowCodeLineNums: false})
+	if len(spaceRows) < 4 {
+		t.Fatalf("expected top border + >=2 wrapped code rows + bottom border, got %d: %+v", len(spaceRows), spaceRows)
+	}
+	var rebuilt strings.Builder
+	for _, row := range spaceRows[1 : len(spaceRows)-1] {
+		rebuilt.WriteString(strings.TrimPrefix(row.text, "│ "))
+	}
+	if rebuilt.String() != spaceSrc {
+		t.Fatalf("code block wrap dropped whitespace: got %q, want %q (rows=%+v)", rebuilt.String(), spaceSrc, spaceRows)
+	}
+
+	// Also verify lossless preservation with tabs and line numbers enabled (>=6 lines, w>=48).
+	var multiCode []string
+	for i := 0; i < 6; i++ {
+		multiCode = append(multiCode, "\tval := \"a   b   c   d   e   f   g   h   i   j\"")
+	}
+	tabRows := app.renderMarkdown("```go\n"+strings.Join(multiCode, "\n")+"\n```", 48, mdRenderOpts{ShowCodeLineNums: true})
+	bodyRows := tabRows[1 : len(tabRows)-1]
+	var gotLines []string
+	for _, row := range bodyRows {
+		afterRail := strings.TrimPrefix(row.text, "│ ")
+		// Line number gutter is 3 chars wide ("1  " or "   ") for 6 lines.
+		if len(afterRail) < 3 {
+			t.Fatalf("unexpected short code row: %q", row.text)
+		}
+		gutter, codePart := afterRail[:3], afterRail[3:]
+		if strings.TrimSpace(gutter) != "" {
+			gotLines = append(gotLines, codePart)
+		} else if len(gotLines) > 0 {
+			gotLines[len(gotLines)-1] += codePart
+		}
+	}
+	if len(gotLines) != len(multiCode) {
+		t.Fatalf("expected %d reconstructed lines, got %d", len(multiCode), len(gotLines))
+	}
+	for i, raw := range multiCode {
+		want := expandTabs(raw, 2)
+		if gotLines[i] != want {
+			t.Fatalf("line %d whitespace mismatch:\n got: %q\nwant: %q", i, gotLines[i], want)
+		}
+	}
 }
 
 func TestMarkdownTableProportionalWidthsInlineAndNarrowFallback(t *testing.T) {
@@ -279,6 +324,52 @@ func TestTranscriptToolCardsJumpBannerAndYankShortcuts(t *testing.T) {
 	}
 }
 
+func TestYankExplorationGroupMatchesRenderedBoundaries(t *testing.T) {
+	app, scr, _, _ := newTestApp(t, 100, 24)
+	ws := app.mgr.ActiveWorkspace()
+	p := ws.ActivePane()
+	v := app.agentView(p.ID)
+	r := core.Rect{X: 0, Y: 0, W: 96, H: 16}
+
+	makeSnap := func(thinkingCollapsed bool) core.AgentSnapshot {
+		return core.AgentSnapshot{
+			ThinkingDisplay: config.ThinkingDisplayStreamCollapse,
+			Items: []core.TranscriptItem{
+				{ID: "A", Kind: core.ItemToolCall, ToolName: "Read", ToolStatus: "done", Title: "Read A"},
+				{ID: "B", Kind: core.ItemToolCall, ToolName: "Read", ToolStatus: "done", Title: "Read B"},
+				{ID: "T", Kind: core.ItemThinking, Text: "intermediate thought", Finished: true, Collapsed: thinkingCollapsed},
+				{ID: "C", Kind: core.ItemToolCall, ToolName: "Read", ToolStatus: "done", Title: "Read C"},
+				{ID: "D", Kind: core.ItemToolCall, ToolName: "Read", ToolStatus: "done", Title: "Read D"},
+			},
+		}
+	}
+
+	// 1. Expanded finished thinking splits groups into [group:A, T, group:C]; yanking group:A copies only A and B.
+	expandedSnap := makeSnap(false)
+	app.drawAgentTranscript(r, expandedSnap, v, p.Agent)
+	if len(v.blocks) != 3 || v.blocks[0] != "group:A" || v.blocks[1] != "T" || v.blocks[2] != "group:C" {
+		t.Fatalf("expected split blocks [group:A T group:C], got %v", v.blocks)
+	}
+	v.selected = "group:A"
+	app.yankAgentSelection(expandedSnap, v, false)
+	if got := app.clip.Internal(); got != "Read A\nRead B" {
+		t.Fatalf("expected y on first group to copy only A and B when T is expanded, got %q", got)
+	}
+
+	// 2. Collapsed finished thinking bridges groups into [group:A]; yanking group:A copies A, B, C, D.
+	collapsedSnap := makeSnap(true)
+	scr.Clear()
+	app.drawAgentTranscript(r, collapsedSnap, v, p.Agent)
+	if len(v.blocks) != 1 || v.blocks[0] != "group:A" {
+		t.Fatalf("expected merged block [group:A], got %v", v.blocks)
+	}
+	v.selected = "group:A"
+	app.yankAgentSelection(collapsedSnap, v, false)
+	if got := app.clip.Internal(); got != "Read A\nRead B\nRead C\nRead D" {
+		t.Fatalf("expected y on merged group to copy A..D when T is collapsed, got %q", got)
+	}
+}
+
 func TestComposerWrapLinesCursorTracking(t *testing.T) {
 	input := []rune("hello world implementation")
 	lines, row, col := wrapComposerLines(input, len(input), 14)
@@ -294,6 +385,60 @@ func TestComposerWrapLinesCursorTracking(t *testing.T) {
 	lines2, row2, col2 := wrapComposerLines(multi, 4, 20)
 	if len(lines2) != 2 || row2 != 1 || col2 != 0 {
 		t.Fatalf("expected cursor at (1,0) after newline, got (%d,%d) lines=%q", row2, col2, lines2)
+	}
+
+	// Regression: cursor at start of wrapped next word ("hello world" at width 8, index 6 before 'w').
+	hw := []rune("hello world")
+	hwLines, hwRow, hwCol := wrapComposerLines(hw, 6, 8)
+	if len(hwLines) != 2 || hwLines[0] != "hello " || hwLines[1] != "world" {
+		t.Fatalf("unexpected wrap for 'hello world' at width 8: %q", hwLines)
+	}
+	if hwRow != 1 || hwCol != 0 {
+		t.Fatalf("expected cursor at (1,0) before 'w', got (%d,%d)", hwRow, hwCol)
+	}
+	// Cursor at space (index 5) remains on line 0 col 5.
+	_, spRow, spCol := wrapComposerLines(hw, 5, 8)
+	if spRow != 0 || spCol != 5 {
+		t.Fatalf("expected cursor at (0,5) before space, got (%d,%d)", spRow, spCol)
+	}
+
+	// Regression: combining grapheme cluster ("e\u0301abc") keeps cursor anchored inside cluster at (0,0).
+	comb := []rune("e\u0301abc")
+	_, cRow, cCol := wrapComposerLines(comb, 1, 20)
+	if cRow != 0 || cCol != 0 {
+		t.Fatalf("expected cursor inside combining cluster to anchor at (0,0), got (%d,%d)", cRow, cCol)
+	}
+	_, aRow, aCol := wrapComposerLines(comb, 2, 20)
+	if aRow != 0 || aCol != 1 {
+		t.Fatalf("expected cursor at 'a' to be (0,1), got (%d,%d)", aRow, aCol)
+	}
+
+	// Regression: composer left/right/delete/backspace move and delete by grapheme cluster.
+	app, _, _, _ := newTestApp(t, 100, 30)
+	ws := app.mgr.ActiveWorkspace()
+	p := ws.ActivePane()
+	v := app.agentView(p.ID)
+	v.input = []rune("e\u0301abc")
+	v.cursor = 0
+	app.focus = FocusAgentInput
+
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
+	if v.cursor != 2 {
+		t.Fatalf("expected right arrow to step past combining cluster to index 2, got %d", v.cursor)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModNone))
+	if v.cursor != 0 {
+		t.Fatalf("expected left arrow to step back to cluster start 0, got %d", v.cursor)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyDelete, "", tcell.ModNone))
+	if string(v.input) != "abc" || v.cursor != 0 {
+		t.Fatalf("expected delete to remove whole combining cluster, got %q cursor=%d", string(v.input), v.cursor)
+	}
+	v.input = []rune("e\u0301abc")
+	v.cursor = 2
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyBackspace, "", tcell.ModNone))
+	if string(v.input) != "abc" || v.cursor != 0 {
+		t.Fatalf("expected backspace to remove whole combining cluster, got %q cursor=%d", string(v.input), v.cursor)
 	}
 }
 

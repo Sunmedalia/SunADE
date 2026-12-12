@@ -539,6 +539,59 @@ func wrapStyledRuns(runs []styledRun, firstW, contW int) [][]styledRun {
 	return lines
 }
 
+// wrapStyledRunsPreserveSpace wraps styled runs onto visual lines of at most
+// firstW / contW cells without dropping or collapsing any whitespace, making
+// it lossless for source code blocks and aligned literal text.
+func wrapStyledRunsPreserveSpace(runs []styledRun, firstW, contW int) [][]styledRun {
+	if firstW < 1 {
+		firstW = 1
+	}
+	if contW < 1 {
+		contW = 1
+	}
+	var lines [][]styledRun
+	var cur []styledRun
+	curW := 0
+	limit := firstW
+
+	appendText := func(s string, gw int, st tcell.Style) {
+		if n := len(cur); n > 0 && cur[n-1].style == st {
+			cur[n-1].text += s
+		} else {
+			cur = append(cur, styledRun{text: s, style: st})
+		}
+		curW += gw
+	}
+	flushLine := func() {
+		lines = append(lines, cur)
+		cur = nil
+		curW = 0
+		limit = contW
+	}
+
+	for _, run := range runs {
+		if run.text == "" {
+			continue
+		}
+		norm := expandTabs(strings.ReplaceAll(run.text, "\r\n", "\n"), 2)
+		g := uniseg.NewGraphemes(norm)
+		for g.Next() {
+			s := g.Str()
+			if s == "\n" {
+				flushLine()
+				continue
+			}
+			gw := max(1, g.Width())
+			if curW > 0 && curW+gw > limit {
+				flushLine()
+			}
+			appendText(s, gw, run.style)
+		}
+	}
+	lines = append(lines, cur)
+	return lines
+}
+
 // truncateStyledRuns fits runs into maxW cells, appending an ellipsis if clipped.
 func truncateStyledRuns(runs []styledRun, maxW int, ellipsis string, ellipsisSt tcell.Style) []styledRun {
 	if maxW <= 0 {
@@ -585,15 +638,8 @@ func wrapComposerLines(input []rune, cursor int, width int) (lines []string, cur
 	if cursor > len(input) {
 		cursor = len(input)
 	}
-	if width <= 1 {
-		raw := string(input)
-		lines = wrapText(raw, width)
-		before := wrapText(string(input[:cursor]), width)
-		curRow = max(0, len(before)-1)
-		if len(before) > 0 {
-			curCol = min(max(1, width), displayWidth(before[len(before)-1]))
-		}
-		return lines, curRow, curCol
+	if width < 1 {
+		width = 1
 	}
 
 	type runeCluster struct {
@@ -674,8 +720,8 @@ func wrapComposerLines(input []rune, cursor int, width int) (lines []string, cur
 	curW := 0
 	row := 0
 	foundCursor := false
-	checkCursor := func(runeIdx int) {
-		if !foundCursor && runeIdx == cursor {
+	matchCluster := func(cl runeCluster) {
+		if !foundCursor && cursor >= cl.startRune && cursor < cl.endRune {
 			curRow = row
 			curCol = curW
 			foundCursor = true
@@ -688,13 +734,11 @@ func wrapComposerLines(input []rune, cursor int, width int) (lines []string, cur
 		row++
 	}
 
-	checkCursor(0)
 	for _, tok := range tokens {
 		if tok.newline {
 			cl := tok.clusters[0]
-			checkCursor(cl.startRune)
+			matchCluster(cl)
 			commitLine()
-			checkCursor(cl.endRune)
 			continue
 		}
 		if !tok.space && curW > 0 && curW+tok.width > width {
@@ -704,10 +748,9 @@ func wrapComposerLines(input []rune, cursor int, width int) (lines []string, cur
 			if curW > 0 && curW+cl.width > width {
 				commitLine()
 			}
-			checkCursor(cl.startRune)
+			matchCluster(cl)
 			curLine.WriteString(cl.text)
 			curW += cl.width
-			checkCursor(cl.endRune)
 		}
 	}
 	lines = append(lines, curLine.String())
@@ -716,6 +759,71 @@ func wrapComposerLines(input []rune, cursor int, width int) (lines []string, cur
 		curCol = curW
 	}
 	return lines, curRow, min(width, curCol)
+}
+
+// prevGraphemeBoundary returns the rune index of the grapheme cluster start
+// immediately preceding cursor in runes.
+func prevGraphemeBoundary(runes []rune, cursor int) int {
+	if cursor <= 0 {
+		return 0
+	}
+	if cursor > len(runes) {
+		cursor = len(runes)
+	}
+	g := uniseg.NewGraphemes(string(runes))
+	pos := 0
+	prev := 0
+	for g.Next() {
+		next := pos + len([]rune(g.Str()))
+		if next >= cursor {
+			return pos
+		}
+		prev = next
+		pos = next
+	}
+	return prev
+}
+
+// nextGraphemeBoundary returns the rune index of the grapheme cluster end
+// immediately following cursor in runes.
+func nextGraphemeBoundary(runes []rune, cursor int) int {
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor >= len(runes) {
+		return len(runes)
+	}
+	g := uniseg.NewGraphemes(string(runes))
+	pos := 0
+	for g.Next() {
+		next := pos + len([]rune(g.Str()))
+		if next > cursor {
+			return next
+		}
+		pos = next
+	}
+	return len(runes)
+}
+
+// snapGraphemeBoundary snaps cursor to the start of the grapheme cluster
+// containing it (or len(runes) if at/past the end).
+func snapGraphemeBoundary(runes []rune, cursor int) int {
+	if cursor <= 0 {
+		return 0
+	}
+	if cursor >= len(runes) {
+		return len(runes)
+	}
+	g := uniseg.NewGraphemes(string(runes))
+	pos := 0
+	for g.Next() {
+		next := pos + len([]rune(g.Str()))
+		if cursor < next {
+			return pos
+		}
+		pos = next
+	}
+	return len(runes)
 }
 
 func spinnerGlyph(frame int, ascii bool) string {

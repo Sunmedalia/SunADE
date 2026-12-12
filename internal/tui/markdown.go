@@ -702,7 +702,7 @@ func (a *App) renderFencedCodeBlock(lang string, codeLines []string, w int, stre
 			}
 		}
 
-		wrapped := wrapStyledRuns(lineRuns, codeAvailW, codeAvailW)
+		wrapped := wrapStyledRunsPreserveSpace(lineRuns, codeAvailW, codeAvailW)
 		for wIdx, wl := range wrapped {
 			var full []styledRun
 			full = append(full, styledRun{text: rail, style: borderSt})

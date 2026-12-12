@@ -96,6 +96,43 @@ func exploration(it core.TranscriptItem) bool {
 	return false
 }
 
+// explorationGroupRange computes the contiguous exploration group starting at
+// items[start], bridging only over finished thinking blocks that are collapsed
+// or hidden under thinkMode. Shared by both transcript rendering and copy/yank.
+func explorationGroupRange(items []core.TranscriptItem, start int, thinkMode string) (end, explores, reads int, totalMs int64) {
+	if start < 0 || start >= len(items) || !exploration(items[start]) {
+		return start, 0, 0, 0
+	}
+	j := start
+	lastExplore := start
+	for j < len(items) {
+		cur := items[j]
+		if exploration(cur) {
+			explores++
+			if cur.ToolName == "Read" || cur.ToolName == "Outline" {
+				reads++
+			}
+			totalMs += cur.DurationMs
+			lastExplore = j
+			j++
+			continue
+		}
+		if cur.Kind == core.ItemThinking && cur.Finished && (cur.Collapsed || thinkMode == config.ThinkingDisplayHidden) {
+			j++
+			continue
+		}
+		break
+	}
+	return lastExplore + 1, explores, reads, totalMs
+}
+
+func (a *App) effectiveThinkingDisplay(snap core.AgentSnapshot) string {
+	if snap.ThinkingDisplay != "" {
+		return snap.ThinkingDisplay
+	}
+	return a.cfg.NativeAgent.UI.EffectiveThinkingDisplay()
+}
+
 func thinkingSummary(text string) string {
 	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		s := strings.TrimSpace(raw)
@@ -121,10 +158,7 @@ func (a *App) drawAgentTranscript(r core.Rect, snap core.AgentSnapshot, v *agent
 	}
 	w := max(3, r.W-3)
 	showTS := a.cfg.NativeAgent.UI.EffectiveShowTimestamps()
-	thinkMode := snap.ThinkingDisplay
-	if thinkMode == "" {
-		thinkMode = a.cfg.NativeAgent.UI.EffectiveThinkingDisplay()
-	}
+	thinkMode := a.effectiveThinkingDisplay(snap)
 	if v.cache == nil || v.cacheWidth != w || v.cachePalette != a.palette || v.cacheASCII != a.ascii || v.cacheTimestamps != showTS || v.cacheThinking != thinkMode {
 		v.cache = map[string]cachedBlock{}
 		v.cacheWidth = w
@@ -184,29 +218,7 @@ func (a *App) drawAgentTranscript(r core.Rect, snap core.AgentSnapshot, v *agent
 	for i := 0; i < len(snap.Items); {
 		it := snap.Items[i]
 		if exploration(it) {
-			// Group consecutive exploration tools, bridging over finished collapsed
-			// thinking blocks so multi-step codebase exploration stays compact.
-			j, reads, explores, ms := i, 0, 0, int64(0)
-			lastExplore := i
-			for j < len(snap.Items) {
-				cur := snap.Items[j]
-				if exploration(cur) {
-					explores++
-					if cur.ToolName == "Read" || cur.ToolName == "Outline" {
-						reads++
-					}
-					ms += cur.DurationMs
-					lastExplore = j
-					j++
-					continue
-				}
-				if cur.Kind == core.ItemThinking && cur.Finished && (cur.Collapsed || thinkMode == config.ThinkingDisplayHidden) {
-					j++
-					continue
-				}
-				break
-			}
-			j = lastExplore + 1
+			j, explores, reads, ms := explorationGroupRange(snap.Items, i, thinkMode)
 			if explores >= 2 {
 				id := "group:" + it.ID
 				runs := []styledRun{
@@ -569,7 +581,13 @@ func (a *App) renderToolBodyRows(it core.TranscriptItem, w int) []renderedLine {
 					fill = true
 				}
 			}
-			for _, wl := range wrapWordText(raw, bodyW) {
+			var wrapped []string
+			if isDiffBlock {
+				wrapped = wrapText(expandTabs(raw, 2), bodyW)
+			} else {
+				wrapped = wrapWordText(raw, bodyW)
+			}
+			for _, wl := range wrapped {
 				entries = append(entries, toolBodyEntry{
 					runs: []styledRun{{text: wl, style: lineSt}},
 					base: lineSt,

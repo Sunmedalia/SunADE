@@ -1006,22 +1006,24 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 		a.submitAgentInput(ws, p, v, false)
 	case "backspace":
 		if v.cursor > 0 {
-			v.input = append(v.input[:v.cursor-1], v.input[v.cursor:]...)
-			v.cursor--
+			prev := prevGraphemeBoundary(v.input, v.cursor)
+			v.input = append(v.input[:prev], v.input[v.cursor:]...)
+			v.cursor = prev
 			a.refreshAgentAutocomplete(ws, v)
 		}
 	case "delete":
 		if v.cursor < len(v.input) {
-			v.input = append(v.input[:v.cursor], v.input[v.cursor+1:]...)
+			next := nextGraphemeBoundary(v.input, v.cursor)
+			v.input = append(v.input[:v.cursor], v.input[next:]...)
 			a.refreshAgentAutocomplete(ws, v)
 		}
 	case "left":
 		if v.cursor > 0 {
-			v.cursor--
+			v.cursor = prevGraphemeBoundary(v.input, v.cursor)
 		}
 	case "right":
 		if v.cursor < len(v.input) {
-			v.cursor++
+			v.cursor = nextGraphemeBoundary(v.input, v.cursor)
 		}
 	case "home", "ctrl+a":
 		v.cursor = 0
@@ -1380,7 +1382,7 @@ func moveComposerCursorLine(v *agentPaneView, delta int) bool {
 	if target+1 < len(starts) {
 		nextEnd = starts[target+1] - 1 // exclude '\n'
 	}
-	v.cursor = min(nextEnd, nextStart+col)
+	v.cursor = snapGraphemeBoundary(v.input, min(nextEnd, nextStart+col))
 	return true
 }
 
@@ -1420,25 +1422,24 @@ func (a *App) yankAgentSelection(snap core.AgentSnapshot, v *agentPaneView, code
 	if v.selected != "" {
 		if strings.HasPrefix(v.selected, "group:") {
 			firstID := strings.TrimPrefix(v.selected, "group:")
+			thinkMode := a.effectiveThinkingDisplay(snap)
 			var lines []string
-			capturing := false
-			for _, it := range snap.Items {
-				if it.ID == firstID {
-					capturing = true
-				}
-				if !capturing {
+			for i, it := range snap.Items {
+				if it.ID != firstID {
 					continue
 				}
-				if exploration(it) {
-					title := it.Title
-					if title == "" {
-						title = it.ToolName
+				end, explores, _, _ := explorationGroupRange(snap.Items, i, thinkMode)
+				if explores >= 2 {
+					for _, member := range snap.Items[i:end] {
+						if !exploration(member) {
+							continue
+						}
+						title := member.Title
+						if title == "" {
+							title = member.ToolName
+						}
+						lines = append(lines, title)
 					}
-					lines = append(lines, title)
-					continue
-				}
-				if it.Kind == core.ItemThinking && it.Finished {
-					continue
 				}
 				break
 			}
