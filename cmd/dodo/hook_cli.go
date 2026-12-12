@@ -130,6 +130,7 @@ func hookCmdEmit(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 		FilePath:  strings.TrimSpace(*filePath),
 		SessionID: strings.TrimSpace(*sessionID),
 		CWD:       strings.TrimSpace(*cwd),
+		FromHook:  os.Getenv("DODO_HOOK_ACTIVE") == "1",
 	}
 	if *forceInbox {
 		v := true
@@ -174,6 +175,11 @@ func hookCmdEmit(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 		}
 		return 0, nil
 	}
+	// Explicitly advertise whether this CLI invocation will actually output
+	// `additionalContext` to the caller so the daemon never prematurely
+	// acknowledges unread direct messages for non-injecting clients.
+	acceptCtx := *jsonOut || hookCLISupportsAdditionalContext(req.Agent)
+	req.AcceptContext = &acceptCtx
 
 	opts := muxGlobalOpts{
 		ConfigPath: *cfgPath,
@@ -271,6 +277,15 @@ func hookCmdEmit(g muxGlobalOpts, args []string, env muxCLIEnv) (int, error) {
 		_ = enc.Encode(resp)
 	}
 	return 0, nil
+}
+
+func hookCLISupportsAdditionalContext(agent string) bool {
+	switch strings.ToLower(strings.TrimSpace(agent)) {
+	case "claude", "gemini":
+		return true
+	default:
+		return false
+	}
 }
 
 func isTerminalReader(r io.Reader) bool {

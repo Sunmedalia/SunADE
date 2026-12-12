@@ -231,7 +231,7 @@ func (m *WorkspaceManager) muxHook(ctx context.Context, req daemon.MuxHookReques
 	cfg := m.cfg
 
 	if cls.State == "clear" {
-		p.ExternalAgent = nil
+		p.SetExternalAgent(nil)
 	} else {
 		msg := strings.TrimSpace(req.Message)
 		if msg == "" && strings.TrimSpace(req.Tool) != "" {
@@ -243,14 +243,14 @@ func (m *WorkspaceManager) muxHook(ctx context.Context, req daemon.MuxHookReques
 		if len(msg) > 120 {
 			msg = strings.ToValidUTF8(msg[:120], "") + "…"
 		}
-		p.ExternalAgent = &ExternalAgentStatus{
+		p.SetExternalAgent(&ExternalAgentStatus{
 			Agent:     agentName,
 			State:     cls.State,
 			Tool:      strings.TrimSpace(req.Tool),
 			Message:   msg,
 			SessionID: strings.TrimSpace(req.SessionID),
 			UpdatedAt: time.Now(),
-		}
+		})
 	}
 	m.mu.Unlock()
 
@@ -344,28 +344,8 @@ func (m *WorkspaceManager) muxHook(ctx context.Context, req daemon.MuxHookReques
 		resp.InboxID = saved.ID
 	}
 
-	// On turn-start hooks (UserPromptSubmit / BeforeAgent), deliver only unread
-	// messages explicitly addressed to this harness (to == @<agent>) so other
-	// harnesses can hand off tasks without spamming unrelated turns.
-	if cls.InjectContext && m.inbox != nil && agentName != "" && agentName != "external" {
-		directUnread := m.inbox.List(inbox.Filter{
-			WorkspaceID: wsID,
-			DirectTo:    agentName,
-			UnreadFor:   agentName,
-			Limit:       5,
-		})
-		if len(directUnread) > 0 {
-			resp.AdditionalContext = inbox.FormatDirectContext(agentName, directUnread)
-			ids := make([]uint64, len(directUnread))
-			for i, msg := range directUnread {
-				ids[i] = msg.ID
-			}
-			_, _ = m.inbox.Ack(agentName, 0, ids)
-		}
-	}
-
 	// Optionally evaluate dodo's configured hooks for this agent (with recursion guard).
-	if cls.DodoEvent != "" && os.Getenv("DODO_HOOK_ACTIVE") != "1" {
+	if cls.DodoEvent != "" && !req.FromHook && os.Getenv("DODO_HOOK_ACTIVE") != "1" {
 		if hooks := hooksForExternalAgent(cfg, agentName); len(hooks) > 0 {
 			runner := harness.NewHookRunner(wsRoot, false, false, hooks)
 			payload := map[string]any{
@@ -389,8 +369,42 @@ func (m *WorkspaceManager) muxHook(ctx context.Context, req daemon.MuxHookReques
 		}
 	}
 
+	// On turn-start hooks (UserPromptSubmit / BeforeAgent), deliver only unread
+	// messages explicitly addressed to this harness (to == @<agent>) when the
+	// client accepts context injection (explicitly via AcceptContext, or by
+	// default only for claude/gemini) and no hook decision overrides output.
+	acceptCtx := supportsHookContextInjection(agentName)
+	if req.AcceptContext != nil {
+		acceptCtx = *req.AcceptContext
+	}
+	if cls.InjectContext && acceptCtx && resp.Decision == "" && m.inbox != nil && agentName != "" && agentName != "external" {
+		directUnread := m.inbox.List(inbox.Filter{
+			WorkspaceID: wsID,
+			DirectTo:    agentName,
+			UnreadFor:   agentName,
+			Limit:       5,
+		})
+		if len(directUnread) > 0 {
+			resp.AdditionalContext = inbox.FormatDirectContext(agentName, directUnread)
+			ids := make([]uint64, len(directUnread))
+			for i, msg := range directUnread {
+				ids[i] = msg.ID
+			}
+			_, _ = m.inbox.Ack(agentName, 0, ids)
+		}
+	}
+
 	m.emitChange()
 	return resp, nil
+}
+
+func supportsHookContextInjection(agentName string) bool {
+	switch strings.ToLower(strings.TrimSpace(agentName)) {
+	case "claude", "gemini":
+		return true
+	default:
+		return false
+	}
 }
 
 func hooksForExternalAgent(cfg config.Config, agentName string) []config.AgentHookConfig {

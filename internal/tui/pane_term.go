@@ -35,7 +35,7 @@ func (a *App) drawTerminalPane(ws *core.Workspace, p *core.Pane, r core.Rect, fo
 	} else if tab != nil && tab.Scroll > 0 {
 		badge = fmt.Sprintf("scroll +%d", tab.Scroll)
 		badgeSt = a.styles.Info
-	} else if ext := p.ExternalAgent; ext != nil {
+	} else if ext := p.ExternalAgentStatus(); ext != nil {
 		switch ext.State {
 		case "permission":
 			mark := "⚠"

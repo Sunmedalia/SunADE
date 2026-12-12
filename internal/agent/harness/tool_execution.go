@@ -285,6 +285,9 @@ func isParallelSafeToolCall(reg *tools.Registry, call llm.ContentPart, argErr st
 	switch call.ToolName {
 	case "update_plan":
 		return false
+	case "Inbox":
+		var req tools.InboxRequest
+		return json.Unmarshal(call.Input, &req) == nil && (req.Action == "" || req.Action == "list")
 	case "spawn_subagent":
 		var req tools.SubagentRequest
 		return json.Unmarshal(call.Input, &req) == nil && (req.Role == "" || req.Role == "explore" || req.Role == "review")

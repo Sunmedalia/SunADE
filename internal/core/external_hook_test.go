@@ -139,8 +139,8 @@ func TestMuxHookUpdatesTelemetryStatsPermissionsAndEvents(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if termPane.ExternalAgent != nil {
-		t.Fatalf("expected SessionEnd to clear ExternalAgent, got %+v", termPane.ExternalAgent)
+	if ext := termPane.ExternalAgentStatus(); ext != nil {
+		t.Fatalf("expected SessionEnd to clear ExternalAgent, got %+v", ext)
 	}
 
 	// Verify muxEventBus received external_agent.hook + agent.permission events.

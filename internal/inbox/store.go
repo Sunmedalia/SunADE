@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -108,11 +109,14 @@ type Filter struct {
 
 // Store is a thread-safe, bounded, JSONL-backed multi-reader inbox.
 type Store struct {
-	mu      sync.RWMutex
-	path    string
-	maxMsgs int
-	nextID  uint64
-	msgs    []Message
+	mu          sync.RWMutex
+	path        string
+	maxMsgs     int
+	nextID      uint64
+	msgs        []Message
+	lastSize    int64
+	lastModTime time.Time
+	lastInfo    os.FileInfo
 }
 
 // NormalizeRecipient canonicalizes a harness/reader identifier (strips leading "@" and lowercases).
@@ -153,11 +157,74 @@ func Open(path string, maxMsgs int) (*Store, error) {
 		maxMsgs: maxMsgs,
 	}
 	if s.path != "" {
-		if err := s.loadLocked(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.withFileLockLocked(func() error {
+			return s.reloadLocked()
+		}); err != nil {
 			return nil, err
 		}
 	}
 	return s, nil
+}
+
+func (s *Store) withFileLockLocked(fn func() error) error {
+	if s.path == "" {
+		return fn()
+	}
+	unlock, err := acquireFileLock(s.path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return fn()
+}
+
+func (s *Store) reloadLocked() error {
+	if seq := s.readSeqLocked(); seq > s.nextID {
+		s.nextID = seq
+	}
+	err := s.loadLocked()
+	if errors.Is(err, os.ErrNotExist) {
+		s.msgs = nil
+		s.lastSize = 0
+		s.lastModTime = time.Time{}
+		s.lastInfo = nil
+		return nil
+	}
+	return err
+}
+
+func (s *Store) syncIfDiskChanged() {
+	if s == nil || s.path == "" {
+		return
+	}
+	info, err := os.Stat(s.path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			s.mu.RLock()
+			empty := len(s.msgs) == 0 && s.lastInfo == nil
+			s.mu.RUnlock()
+			if empty {
+				return
+			}
+		} else {
+			return
+		}
+	} else {
+		s.mu.RLock()
+		unchanged := s.lastInfo != nil &&
+			info.Size() == s.lastSize &&
+			info.ModTime().Equal(s.lastModTime) &&
+			os.SameFile(info, s.lastInfo)
+		s.mu.RUnlock()
+		if unchanged {
+			return
+		}
+	}
+	s.mu.Lock()
+	_ = s.withFileLockLocked(func() error {
+		return s.reloadLocked()
+	})
+	s.mu.Unlock()
 }
 
 // Path returns the backing JSONL file path (or "" for in-memory stores).
@@ -178,54 +245,72 @@ func (s *Store) Post(msg Message) (Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.nextID++
-	msg.ID = s.nextID
-	if msg.Timestamp.IsZero() {
-		msg.Timestamp = time.Now().UTC()
-	}
-	msg.From = strings.TrimSpace(msg.From)
-	if msg.From == "" {
-		msg.From = "unknown"
-	}
-	msg.To = NormalizeRecipient(msg.To)
-	if msg.To == "" || msg.To == "all" {
-		msg.To = "*"
-	}
-	msg.Kind = strings.ToLower(strings.TrimSpace(msg.Kind))
-	if msg.Kind == "" {
-		msg.Kind = "message"
-	}
-	msg.Title = truncateUTF8(strings.TrimSpace(msg.Title), maxTitleBytes)
-	msg.Body = truncateUTF8(strings.TrimSpace(msg.Body), maxBodyBytes)
-	msg.FilePath = strings.TrimSpace(msg.FilePath)
-	msg.Event = strings.TrimSpace(msg.Event)
-	if msg.ReadBy == nil {
-		msg.ReadBy = map[string]int64{}
-	}
-	// Mark the sender as having already read their own message.
-	if sender := NormalizeRecipient(msg.From); sender != "" {
-		msg.ReadBy[sender] = msg.Timestamp.UnixMilli()
-	}
-
-	s.msgs = append(s.msgs, cloneMessage(msg))
-	trimmed := false
-	if len(s.msgs) > s.maxMsgs {
-		s.msgs = append([]Message(nil), s.msgs[len(s.msgs)-s.maxMsgs:]...)
-		trimmed = true
-	}
-
-	if s.path != "" {
-		if trimmed {
-			if err := s.rewriteFileLocked(); err != nil {
-				return cloneMessage(msg), err
-			}
-		} else {
-			if err := s.appendFileLocked(msg); err != nil {
-				return cloneMessage(msg), err
+	var saved Message
+	err := s.withFileLockLocked(func() error {
+		if s.path != "" {
+			if err := s.reloadLocked(); err != nil {
+				return err
 			}
 		}
-	}
-	return cloneMessage(msg), nil
+		nextID := s.nextID + 1
+		msg.ID = nextID
+		if msg.Timestamp.IsZero() {
+			msg.Timestamp = time.Now().UTC()
+		}
+		msg.From = strings.TrimSpace(msg.From)
+		if msg.From == "" {
+			msg.From = "unknown"
+		}
+		msg.To = NormalizeRecipient(msg.To)
+		if msg.To == "" || msg.To == "all" {
+			msg.To = "*"
+		}
+		msg.Kind = strings.ToLower(strings.TrimSpace(msg.Kind))
+		if msg.Kind == "" {
+			msg.Kind = "message"
+		}
+		msg.Title = truncateUTF8(strings.TrimSpace(msg.Title), maxTitleBytes)
+		msg.Body = truncateUTF8(strings.TrimSpace(msg.Body), maxBodyBytes)
+		msg.FilePath = strings.TrimSpace(msg.FilePath)
+		msg.Event = strings.TrimSpace(msg.Event)
+		if msg.ReadBy == nil {
+			msg.ReadBy = map[string]int64{}
+		}
+		// Mark the sender as having already read their own message.
+		if sender := NormalizeRecipient(msg.From); sender != "" {
+			msg.ReadBy[sender] = msg.Timestamp.UnixMilli()
+		}
+
+		candidate := append(append([]Message(nil), s.msgs...), cloneMessage(msg))
+		trimmed := false
+		if len(candidate) > s.maxMsgs {
+			candidate = append([]Message(nil), candidate[len(candidate)-s.maxMsgs:]...)
+			trimmed = true
+		}
+
+		if s.path != "" {
+			if trimmed {
+				if err := s.rewriteMsgsLocked(candidate); err != nil {
+					return err
+				}
+			} else {
+				if err := s.appendFileLocked(msg); err != nil {
+					return err
+				}
+			}
+			if err := s.writeSeqLocked(nextID); err != nil {
+				return err
+			}
+		}
+		s.nextID = nextID
+		s.msgs = candidate
+		if s.path != "" {
+			s.recordDiskStatLocked()
+		}
+		saved = cloneMessage(msg)
+		return nil
+	})
+	return saved, err
 }
 
 // List returns matching messages in chronological (ascending ID) order.
@@ -233,6 +318,7 @@ func (s *Store) List(f Filter) []Message {
 	if s == nil {
 		return nil
 	}
+	s.syncIfDiskChanged()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -272,8 +358,8 @@ func (s *Store) List(f Filter) []Message {
 }
 
 // Ack marks matching messages as read by reader. If ids is non-empty, only
-// those message IDs are marked; otherwise all messages with ID <= upToID
-// (or all messages if upToID == 0) are marked.
+// those message IDs are marked (and every ID must be > 0); otherwise all
+// messages with ID <= upToID (or all messages if upToID == 0) are marked.
 func (s *Store) Ack(reader string, upToID uint64, ids []uint64) (int, error) {
 	if s == nil {
 		return 0, nil
@@ -282,41 +368,61 @@ func (s *Store) Ack(reader string, upToID uint64, ids []uint64) (int, error) {
 	if r == "" {
 		r = "human"
 	}
+	hasExplicitIDs := len(ids) > 0
 	idSet := make(map[uint64]bool, len(ids))
 	for _, id := range ids {
-		if id > 0 {
-			idSet[id] = true
+		if id == 0 {
+			return 0, errors.New("invalid message id 0: message IDs must be >= 1")
 		}
+		idSet[id] = true
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	now := time.Now().UnixMilli()
 	marked := 0
-	for i := range s.msgs {
-		m := &s.msgs[i]
-		if len(idSet) > 0 {
-			if !idSet[m.ID] {
-				continue
+	err := s.withFileLockLocked(func() error {
+		if s.path != "" {
+			if err := s.reloadLocked(); err != nil {
+				return err
 			}
-		} else if upToID > 0 && m.ID > upToID {
-			continue
 		}
-		if m.ReadBy == nil {
-			m.ReadBy = map[string]int64{}
+		now := time.Now().UnixMilli()
+		candidate := make([]Message, len(s.msgs))
+		for i, orig := range s.msgs {
+			m := cloneMessage(orig)
+			match := true
+			if hasExplicitIDs {
+				match = idSet[m.ID]
+			} else if upToID > 0 && m.ID > upToID {
+				match = false
+			}
+			if match {
+				if m.ReadBy == nil {
+					m.ReadBy = map[string]int64{}
+				}
+				if _, already := m.ReadBy[r]; !already {
+					m.ReadBy[r] = now
+					marked++
+				}
+			}
+			candidate[i] = m
 		}
-		if _, already := m.ReadBy[r]; !already {
-			m.ReadBy[r] = now
-			marked++
+		if marked > 0 && s.path != "" {
+			if err := s.rewriteMsgsLocked(candidate); err != nil {
+				marked = 0
+				return err
+			}
 		}
-	}
-	if marked > 0 && s.path != "" {
-		if err := s.rewriteFileLocked(); err != nil {
-			return marked, err
+		if marked > 0 {
+			s.msgs = candidate
+			if s.path != "" {
+				s.recordDiskStatLocked()
+			}
 		}
-	}
-	return marked, nil
+		return nil
+	})
+	return marked, err
 }
 
 // UnreadCount returns the count of unread messages visible to reader.
@@ -325,6 +431,7 @@ func (s *Store) UnreadCount(reader string, workspaceID int) int {
 	if s == nil {
 		return 0
 	}
+	s.syncIfDiskChanged()
 	r := NormalizeRecipient(reader)
 	if r == "" {
 		r = "human"
@@ -353,6 +460,7 @@ func (s *Store) LatestNotice() (uint64, *Message) {
 	if s == nil {
 		return 0, nil
 	}
+	s.syncIfDiskChanged()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if len(s.msgs) == 0 {
@@ -371,26 +479,50 @@ func (s *Store) Clear(workspaceID int) (int, error) {
 	defer s.mu.Unlock()
 
 	removed := 0
-	if workspaceID <= 0 {
-		removed = len(s.msgs)
-		s.msgs = nil
-	} else {
-		kept := make([]Message, 0, len(s.msgs))
-		for _, m := range s.msgs {
-			if m.WorkspaceID == workspaceID {
-				removed++
-				continue
+	err := s.withFileLockLocked(func() error {
+		if s.path != "" {
+			if err := s.reloadLocked(); err != nil {
+				return err
 			}
-			kept = append(kept, m)
 		}
-		s.msgs = kept
-	}
-	if removed > 0 && s.path != "" {
-		if err := s.rewriteFileLocked(); err != nil {
-			return removed, err
+		var kept []Message
+		if workspaceID <= 0 {
+			removed = len(s.msgs)
+			kept = nil
+		} else {
+			kept = make([]Message, 0, len(s.msgs))
+			for _, m := range s.msgs {
+				if m.WorkspaceID == workspaceID {
+					removed++
+					continue
+				}
+				kept = append(kept, m)
+			}
 		}
-	}
-	return removed, nil
+		if removed > 0 && s.path != "" {
+			// Persist the allocated high-water mark before rewriting so clearing
+			// all messages (or clearing a workspace holding the highest ID) never
+			// causes reopened stores to reuse IDs and break --since cursors.
+			if s.nextID > 0 {
+				if err := s.writeSeqLocked(s.nextID); err != nil {
+					removed = 0
+					return err
+				}
+			}
+			if err := s.rewriteMsgsLocked(kept); err != nil {
+				removed = 0
+				return err
+			}
+		}
+		if removed > 0 {
+			s.msgs = kept
+			if s.path != "" {
+				s.recordDiskStatLocked()
+			}
+		}
+		return nil
+	})
+	return removed, err
 }
 
 func (s *Store) loadLocked() error {
@@ -422,12 +554,80 @@ func (s *Store) loadLocked() error {
 		loaded = loaded[len(loaded)-s.maxMsgs:]
 	}
 	s.msgs = loaded
-	s.nextID = maxID
+	if maxID > s.nextID {
+		s.nextID = maxID
+	}
+	s.recordDiskStatLocked()
 	return sc.Err()
 }
 
+func (s *Store) recordDiskStatLocked() {
+	if s.path == "" {
+		return
+	}
+	if info, err := os.Stat(s.path); err == nil {
+		s.lastSize = info.Size()
+		s.lastModTime = info.ModTime()
+		s.lastInfo = info
+	}
+}
+
+func (s *Store) seqPath() string {
+	if s.path == "" {
+		return ""
+	}
+	return s.path + ".seq"
+}
+
+func (s *Store) readSeqLocked() uint64 {
+	p := s.seqPath()
+	if p == "" {
+		return 0
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+func (s *Store) writeSeqLocked(id uint64) error {
+	p := s.seqPath()
+	if p == "" || id == 0 {
+		return nil
+	}
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".dodo-inbox-seq-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.WriteString(strconv.FormatUint(id, 10) + "\n"); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return os.Rename(tmpName, p)
+}
+
 func (s *Store) appendFileLocked(msg Message) error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(msg)
@@ -444,9 +644,9 @@ func (s *Store) appendFileLocked(msg Message) error {
 	return err
 }
 
-func (s *Store) rewriteFileLocked() error {
+func (s *Store) rewriteMsgsLocked(msgs []Message) error {
 	dir := filepath.Dir(s.path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".dodo-inbox-*")
@@ -455,7 +655,7 @@ func (s *Store) rewriteFileLocked() error {
 	}
 	tmpName := tmp.Name()
 	bw := bufio.NewWriter(tmp)
-	for _, m := range s.msgs {
+	for _, m := range msgs {
 		raw, err := json.Marshal(m)
 		if err != nil {
 			_ = tmp.Close()

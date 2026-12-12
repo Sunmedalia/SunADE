@@ -8,7 +8,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const dodoHookCmdMarker = "hook emit --agent"
@@ -374,9 +376,19 @@ func IsExternalHookInstalled(agentID, path string) bool {
 		return strings.Contains(content, dodoHookCmdMarker) && strings.Contains(content, agentID)
 	}
 	if id == "codex" {
-		return isCodexDodoNotifyLine(content)
+		return codexHasDodoNotify(content)
 	}
-	return strings.Contains(content, dodoHookCmdMarker) && strings.Contains(content, id)
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err == nil {
+		hooksObj, _ := root["hooks"].(map[string]any)
+		for _, rawList := range hooksObj {
+			if list, ok := rawList.([]any); ok && hookListHasDodo(list, id) {
+				return true
+			}
+		}
+		return false
+	}
+	return isDodoHookCmd(content, id)
 }
 
 // ExternalHookConfigSnippet returns a ready-to-paste hook configuration snippet
@@ -501,8 +513,14 @@ func installStandardJSONHookFile(path, agent, binary string, events []string, dr
 		return InstallHookResult{}, err
 	}
 
-	hooksObj, _ := root["hooks"].(map[string]any)
-	if hooksObj == nil {
+	var hooksObj map[string]any
+	if rawHooks, exists := root["hooks"]; exists && rawHooks != nil {
+		m, ok := rawHooks.(map[string]any)
+		if !ok {
+			return InstallHookResult{}, fmt.Errorf("parse %s: expected \"hooks\" to be a JSON object", path)
+		}
+		hooksObj = m
+	} else {
 		hooksObj = map[string]any{}
 	}
 	cmd := DodoHookCommand(binary, agent)
@@ -541,10 +559,10 @@ func installStandardJSONHookFile(path, agent, binary string, events []string, dr
 		AlreadyInstalled: added == 0,
 		Preview:          string(encoded),
 	}
-	if dryRun {
+	if dryRun || added == 0 {
 		return res, nil
 	}
-	if err := writeHookFileAtomic(path, encoded, 0o644); err != nil {
+	if err := writeHookFileAtomic(path, encoded, 0o600); err != nil {
 		return InstallHookResult{}, err
 	}
 	return res, nil
@@ -564,8 +582,14 @@ func installCursorHookFile(path, binary string, dryRun bool) (InstallHookResult,
 	if _, ok := root["version"]; !ok {
 		root["version"] = 1
 	}
-	hooksObj, _ := root["hooks"].(map[string]any)
-	if hooksObj == nil {
+	var hooksObj map[string]any
+	if rawHooks, exists := root["hooks"]; exists && rawHooks != nil {
+		m, ok := rawHooks.(map[string]any)
+		if !ok {
+			return InstallHookResult{}, fmt.Errorf("parse %s: expected \"hooks\" to be a JSON object", path)
+		}
+		hooksObj = m
+	} else {
 		hooksObj = map[string]any{}
 	}
 	added := 0
@@ -592,19 +616,508 @@ func installCursorHookFile(path, binary string, dryRun bool) (InstallHookResult,
 		AlreadyInstalled: added == 0,
 		Preview:          string(encoded),
 	}
-	if dryRun {
+	if dryRun || added == 0 {
 		return res, nil
 	}
-	if err := writeHookFileAtomic(path, encoded, 0o644); err != nil {
+	if err := writeHookFileAtomic(path, encoded, 0o600); err != nil {
 		return InstallHookResult{}, err
 	}
 	return res, nil
 }
 
-func isCodexDodoNotifyLine(line string) bool {
-	return (strings.Contains(line, dodoHookCmdMarker) ||
-		(strings.Contains(line, `"hook"`) && strings.Contains(line, `"emit"`) && strings.Contains(line, `"--agent"`))) &&
-		strings.Contains(line, "codex")
+type codexNotifyKind int
+
+const (
+	codexNotifyCustom codexNotifyKind = iota
+	codexNotifyStandaloneDodo
+	codexNotifyCompositeDodo
+)
+
+type codexNotifyRange struct {
+	startLine int // inclusive line index
+	endLine   int // inclusive line index
+	kind      codexNotifyKind
+}
+
+// tomlScanState tracks cross-line TOML constructs (multiline basic/literal
+// strings, multiline arrays, and inline tables) so lines inside a literal are
+// never mistaken for top-level table headers or `notify = ...` assignments.
+type tomlScanState struct {
+	inMultiBasic   bool // inside """..."""
+	inMultiLiteral bool // inside '''...'''
+	arrayDepth     int  // inside [...]
+	braceDepth     int  // inside {...}
+}
+
+func (st *tomlScanState) inContinuation() bool {
+	return st.inMultiBasic || st.inMultiLiteral || st.arrayDepth > 0 || st.braceDepth > 0
+}
+
+// advance scans a single line (or value slice) and updates st for subsequent
+// lines, respecting TOML escapes, multiline string quote runs (3..5 quotes),
+// single-line strings, comments, and array bracket depth.
+func (st *tomlScanState) advance(s string) {
+	inBasic := false
+	inLiteral := false
+	for i := 0; i < len(s); {
+		if st.inMultiBasic {
+			if s[i] == '\\' {
+				i += 2
+				continue
+			}
+			if s[i] == '"' {
+				run := 0
+				for i+run < len(s) && s[i+run] == '"' {
+					run++
+				}
+				if run >= 3 {
+					// TOML allows 1-2 extra quotes directly before the closing """ (3..5 total).
+					if run > 5 {
+						run = 5
+					}
+					st.inMultiBasic = false
+					i += run
+					continue
+				}
+				i += run
+				continue
+			}
+			i++
+			continue
+		}
+		if st.inMultiLiteral {
+			if s[i] == '\'' {
+				run := 0
+				for i+run < len(s) && s[i+run] == '\'' {
+					run++
+				}
+				if run >= 3 {
+					if run > 5 {
+						run = 5
+					}
+					st.inMultiLiteral = false
+					i += run
+					continue
+				}
+				i += run
+				continue
+			}
+			i++
+			continue
+		}
+		if inBasic {
+			if s[i] == '\\' {
+				i += 2
+				continue
+			}
+			if s[i] == '"' {
+				inBasic = false
+			}
+			i++
+			continue
+		}
+		if inLiteral {
+			if s[i] == '\'' {
+				inLiteral = false
+			}
+			i++
+			continue
+		}
+		switch s[i] {
+		case '#':
+			return
+		case '"':
+			if i+2 < len(s) && s[i+1] == '"' && s[i+2] == '"' {
+				st.inMultiBasic = true
+				i += 3
+				continue
+			}
+			inBasic = true
+			i++
+		case '\'':
+			if i+2 < len(s) && s[i+1] == '\'' && s[i+2] == '\'' {
+				st.inMultiLiteral = true
+				i += 3
+				continue
+			}
+			inLiteral = true
+			i++
+		case '[':
+			st.arrayDepth++
+			i++
+		case ']':
+			if st.arrayDepth > 0 {
+				st.arrayDepth--
+			}
+			i++
+		case '{':
+			st.braceDepth++
+			i++
+		case '}':
+			if st.braceDepth > 0 {
+				st.braceDepth--
+			}
+			i++
+		default:
+			i++
+		}
+	}
+}
+
+// findTopLevelCodexNotify scans TOML statements (tracking multiline strings,
+// arrays, and inline tables) and locates:
+//   - Any top-level `notify` assignment (bare `notify`, double-quoted `"notify"`,
+//     or single-quoted `'notify'`), with its full line span and whether its
+//     command arguments invoke Dodo's codex hook.
+//   - Any top-level conflicting `notify.*` dotted key or `[notify]` / `[[notify]]`
+//     table header (marked isDodo: false) so installation never creates invalid
+//     duplicate-key TOML.
+func findTopLevelCodexNotify(content string) []codexNotifyRange {
+	lines := strings.Split(content, "\n")
+	var found []codexNotifyRange
+	var st tomlScanState
+	inTopLevel := true
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if i == 0 {
+			line = strings.TrimPrefix(line, "\uFEFF")
+		}
+		if st.inContinuation() {
+			st.advance(line)
+			continue
+		}
+		trim := strings.TrimSpace(line)
+		if trim == "" || strings.HasPrefix(trim, "#") {
+			continue
+		}
+		// Any [table] or [[array_table]] header leaves the top-level section.
+		if strings.HasPrefix(trim, "[") {
+			inTopLevel = false
+			if rootKey, ok := parseTOMLTableRootKey(trim); ok && rootKey == "notify" {
+				found = append(found, codexNotifyRange{
+					startLine: i,
+					endLine:   i,
+					kind:      codexNotifyCustom,
+				})
+			}
+			continue
+		}
+		rootKey, dotted, val, ok := parseTOMLKeyAssignment(line)
+		if !ok {
+			continue
+		}
+		if !inTopLevel || rootKey != "notify" {
+			st.advance(val)
+			continue
+		}
+		end := i
+		valBuf := stripTOMLInlineComment(val)
+		var notifySt tomlScanState
+		notifySt.advance(val)
+		for notifySt.inContinuation() && end+1 < len(lines) {
+			end++
+			part := lines[end]
+			if !notifySt.inMultiBasic && !notifySt.inMultiLiteral {
+				valBuf += "\n" + stripTOMLInlineComment(part)
+			} else {
+				valBuf += "\n" + part
+			}
+			notifySt.advance(part)
+		}
+		kind := codexNotifyCustom
+		if !dotted {
+			kind = classifyCodexNotifyValue(valBuf)
+		}
+		found = append(found, codexNotifyRange{
+			startLine: i,
+			endLine:   end,
+			kind:      kind,
+		})
+		i = end
+	}
+	return found
+}
+
+// parseTOMLKeyToken parses a single TOML key segment (bare, double-quoted
+// basic string with escapes, or single-quoted literal string) from s.
+func parseTOMLKeyToken(s string) (key string, rest string, ok bool) {
+	s = strings.TrimLeft(s, " \t")
+	if s == "" {
+		return "", "", false
+	}
+	switch s[0] {
+	case '"':
+		i := 1
+		var sb strings.Builder
+		for i < len(s) {
+			c := s[i]
+			i++
+			if c == '"' {
+				return sb.String(), s[i:], true
+			}
+			if c == '\\' {
+				if i >= len(s) {
+					return "", "", false
+				}
+				esc := s[i]
+				i++
+				switch esc {
+				case '"', '\\':
+					sb.WriteByte(esc)
+				case 'b':
+					sb.WriteByte('\b')
+				case 't':
+					sb.WriteByte('\t')
+				case 'n':
+					sb.WriteByte('\n')
+				case 'f':
+					sb.WriteByte('\f')
+				case 'r':
+					sb.WriteByte('\r')
+				case 'u':
+					if i+4 > len(s) {
+						return "", "", false
+					}
+					v, err := strconv.ParseUint(s[i:i+4], 16, 32)
+					if err != nil || !utf8.ValidRune(rune(v)) {
+						return "", "", false
+					}
+					sb.WriteRune(rune(v))
+					i += 4
+				case 'U':
+					if i+8 > len(s) {
+						return "", "", false
+					}
+					v, err := strconv.ParseUint(s[i:i+8], 16, 32)
+					if err != nil || !utf8.ValidRune(rune(v)) {
+						return "", "", false
+					}
+					sb.WriteRune(rune(v))
+					i += 8
+				default:
+					return "", "", false
+				}
+				continue
+			}
+			sb.WriteByte(c)
+		}
+		return "", "", false
+
+	case '\'':
+		end := strings.IndexByte(s[1:], '\'')
+		if end < 0 {
+			return "", "", false
+		}
+		return s[1 : 1+end], s[2+end:], true
+
+	default:
+		i := 0
+		for i < len(s) {
+			c := s[i]
+			if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+				i++
+				continue
+			}
+			break
+		}
+		if i == 0 {
+			return "", "", false
+		}
+		return s[:i], s[i:], true
+	}
+}
+
+func parseTOMLTableRootKey(trim string) (string, bool) {
+	rest := trim
+	if strings.HasPrefix(rest, "[[") {
+		rest = rest[2:]
+	} else if strings.HasPrefix(rest, "[") {
+		rest = rest[1:]
+	} else {
+		return "", false
+	}
+	key, _, ok := parseTOMLKeyToken(rest)
+	return key, ok
+}
+
+func parseTOMLKeyAssignment(line string) (rootKey string, dotted bool, val string, ok bool) {
+	trim := strings.TrimSpace(line)
+	if trim == "" || strings.HasPrefix(trim, "#") {
+		return "", false, "", false
+	}
+	first, rest, parsed := parseTOMLKeyToken(trim)
+	if !parsed {
+		return "", false, "", false
+	}
+	rest = strings.TrimLeft(rest, " \t")
+	for strings.HasPrefix(rest, ".") {
+		dotted = true
+		_, nextRest, nextOK := parseTOMLKeyToken(rest[1:])
+		if !nextOK {
+			return "", false, "", false
+		}
+		rest = strings.TrimLeft(nextRest, " \t")
+	}
+	if !strings.HasPrefix(rest, "=") {
+		return "", false, "", false
+	}
+	return first, dotted, strings.TrimSpace(rest[1:]), true
+}
+
+func stripTOMLInlineComment(s string) string {
+	inDouble := false
+	inSingle := false
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if inDouble {
+			if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inDouble = false
+			}
+			continue
+		}
+		if inSingle {
+			if c == '\'' {
+				inSingle = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inDouble = true
+		case '\'':
+			inSingle = true
+		case '#':
+			return strings.TrimSpace(s[:i])
+		}
+	}
+	return strings.TrimSpace(s)
+}
+
+func parseTOMLStringArray(raw string) ([]string, bool) {
+	s := strings.TrimSpace(raw)
+	if !strings.HasPrefix(s, "[") || !strings.HasSuffix(s, "]") {
+		return nil, false
+	}
+	inner := s[1 : len(s)-1]
+	var out []string
+	i := 0
+	for i < len(inner) {
+		for i < len(inner) && (inner[i] == ' ' || inner[i] == '\t' || inner[i] == '\r' || inner[i] == '\n' || inner[i] == ',') {
+			i++
+		}
+		if i >= len(inner) {
+			break
+		}
+		switch inner[i] {
+		case '"':
+			i++
+			var sb strings.Builder
+			closed := false
+			for i < len(inner) {
+				c := inner[i]
+				i++
+				if c == '\\' && i < len(inner) {
+					esc := inner[i]
+					i++
+					switch esc {
+					case '"', '\\':
+						sb.WriteByte(esc)
+					case 'n':
+						sb.WriteByte('\n')
+					case 't':
+						sb.WriteByte('\t')
+					case 'r':
+						sb.WriteByte('\r')
+					default:
+						sb.WriteByte(esc)
+					}
+					continue
+				}
+				if c == '"' {
+					closed = true
+					break
+				}
+				sb.WriteByte(c)
+			}
+			if !closed {
+				return nil, false
+			}
+			out = append(out, sb.String())
+		case '\'':
+			i++
+			start := i
+			for i < len(inner) && inner[i] != '\'' {
+				i++
+			}
+			if i >= len(inner) {
+				return nil, false
+			}
+			out = append(out, inner[start:i])
+			i++
+		default:
+			return nil, false
+		}
+	}
+	return out, true
+}
+
+// classifyCodexNotifyValue distinguishes:
+//   - codexNotifyStandaloneDodo: installer-generated standalone argv invocation
+//     (`["dodo", "hook", "emit", "--agent", "codex", ...]`), safe to auto-remove.
+//   - codexNotifyCompositeDodo: shell wrapper (`["sh", "-c", "... dodo hook emit --agent codex ..."]`)
+//     that may chain user commands and must NEVER be deleted automatically.
+//   - codexNotifyCustom: any other custom `notify` configuration.
+func classifyCodexNotifyValue(raw string) codexNotifyKind {
+	val := strings.TrimSpace(stripTOMLInlineComment(raw))
+	args, ok := parseTOMLStringArray(val)
+	if !ok || len(args) == 0 {
+		return codexNotifyCustom
+	}
+	baseBin := strings.ToLower(filepath.Base(strings.TrimSpace(args[0])))
+	if (baseBin == "sh" || baseBin == "bash" || baseBin == "zsh" || baseBin == "dash" || baseBin == "fish") &&
+		len(args) >= 3 && (args[1] == "-c" || args[1] == "-lc") {
+		if isDodoHookCmd(args[2], "codex") {
+			return codexNotifyCompositeDodo
+		}
+		return codexNotifyCustom
+	}
+	// Accept ["dodo", "hook", "emit", "--agent", "codex", ...]
+	// and ["dodo", "mux", "hook", "emit", "--agent", "codex", ...].
+	idx := 1
+	if len(args) > idx && strings.EqualFold(args[idx], "mux") {
+		idx++
+	}
+	if len(args) >= idx+4 &&
+		strings.EqualFold(args[idx], "hook") &&
+		strings.EqualFold(args[idx+1], "emit") &&
+		args[idx+2] == "--agent" &&
+		strings.EqualFold(args[idx+3], "codex") {
+		return codexNotifyStandaloneDodo
+	}
+	// Also accept ["--agent=codex"] form after `hook emit`.
+	if len(args) >= idx+3 &&
+		strings.EqualFold(args[idx], "hook") &&
+		strings.EqualFold(args[idx+1], "emit") &&
+		strings.EqualFold(args[idx+2], "--agent=codex") {
+		return codexNotifyStandaloneDodo
+	}
+	return codexNotifyCustom
+}
+
+func codexHasDodoNotify(content string) bool {
+	for _, r := range findTopLevelCodexNotify(content) {
+		if r.kind == codexNotifyStandaloneDodo || r.kind == codexNotifyCompositeDodo {
+			return true
+		}
+	}
+	return false
 }
 
 func installCodexHookFile(path, binary string, dryRun bool) (InstallHookResult, error) {
@@ -619,24 +1132,30 @@ func installCodexHookFile(path, binary string, dryRun bool) (InstallHookResult, 
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return InstallHookResult{}, err
 	}
-	if isCodexDodoNotifyLine(existing) {
-		return InstallHookResult{
-			Agent:            "codex",
-			Path:             path,
-			Added:            0,
-			AlreadyInstalled: true,
-			Preview:          existing,
-		}, nil
-	}
-	for _, ln := range strings.Split(existing, "\n") {
-		trim := strings.TrimSpace(ln)
-		if strings.HasPrefix(trim, "notify") && strings.Contains(trim, "=") {
-			return InstallHookResult{}, fmt.Errorf("%s already defines a custom `notify` setting; add manually:\n  %s", path, line)
+	ranges := findTopLevelCodexNotify(existing)
+	for _, r := range ranges {
+		if r.kind == codexNotifyStandaloneDodo || r.kind == codexNotifyCompositeDodo {
+			return InstallHookResult{
+				Agent:            "codex",
+				Path:             path,
+				Added:            0,
+				AlreadyInstalled: true,
+				Preview:          existing,
+			}, nil
 		}
 	}
-	updated := line + "\n"
-	if strings.TrimSpace(existing) != "" {
-		updated += "\n" + existing
+	if len(ranges) > 0 {
+		return InstallHookResult{}, fmt.Errorf("%s already defines a custom `notify` setting; add manually:\n  %s", path, line)
+	}
+	bom := ""
+	body := existing
+	if strings.HasPrefix(body, "\uFEFF") {
+		bom = "\uFEFF"
+		body = strings.TrimPrefix(body, "\uFEFF")
+	}
+	updated := bom + line + "\n"
+	if strings.TrimSpace(body) != "" {
+		updated += "\n" + body
 	}
 	res := InstallHookResult{
 		Agent:   "codex",
@@ -647,7 +1166,7 @@ func installCodexHookFile(path, binary string, dryRun bool) (InstallHookResult, 
 	if dryRun {
 		return res, nil
 	}
-	if err := writeHookFileAtomic(path, []byte(updated), 0o644); err != nil {
+	if err := writeHookFileAtomic(path, []byte(updated), 0o600); err != nil {
 		return InstallHookResult{}, err
 	}
 	return res, nil
@@ -661,19 +1180,44 @@ func uninstallCodexHookFile(path string) (UninstallHookResult, error) {
 	if err != nil {
 		return UninstallHookResult{}, err
 	}
-	var kept []string
+	content := string(data)
+	ranges := findTopLevelCodexNotify(content)
+	removeLine := map[int]bool{}
 	removed := 0
-	for _, ln := range strings.Split(string(data), "\n") {
-		if isCodexDodoNotifyLine(ln) {
-			removed++
+	compositeFound := false
+	lines := strings.Split(content, "\n")
+	for _, r := range ranges {
+		if r.kind == codexNotifyCompositeDodo {
+			compositeFound = true
+			continue
+		}
+		if r.kind != codexNotifyStandaloneDodo {
+			continue
+		}
+		removed++
+		for idx := r.startLine; idx <= r.endLine; idx++ {
+			removeLine[idx] = true
+		}
+		// Remove the single blank separator line inserted after top-level notify
+		// (only when followed by more content, preserving any trailing newline).
+		if next := r.endLine + 1; next+1 < len(lines) && strings.TrimSpace(lines[next]) == "" {
+			removeLine[next] = true
+		}
+	}
+	if removed == 0 {
+		if compositeFound {
+			return UninstallHookResult{Agent: "codex", Path: path}, fmt.Errorf("%s uses a combined `notify` shell command; please remove the Dodo hook part manually to preserve your other command(s)", path)
+		}
+		return UninstallHookResult{Agent: "codex", Path: path}, nil
+	}
+	kept := make([]string, 0, len(lines))
+	for i, ln := range lines {
+		if removeLine[i] {
 			continue
 		}
 		kept = append(kept, ln)
 	}
-	if removed == 0 {
-		return UninstallHookResult{Agent: "codex", Path: path}, nil
-	}
-	if err := writeHookFileAtomic(path, []byte(strings.Join(kept, "\n")), 0o644); err != nil {
+	if err := writeHookFileAtomic(path, []byte(strings.Join(kept, "\n")), 0o600); err != nil {
 		return UninstallHookResult{}, err
 	}
 	return UninstallHookResult{Agent: "codex", Path: path, Removed: removed}, nil
@@ -696,15 +1240,20 @@ func uninstallJSONHookFile(path, agent string) (UninstallHookResult, error) {
 		return UninstallHookResult{Agent: agent, Path: path}, nil
 	}
 	removed := 0
+	skippedCombined := 0
 	for ev, rawList := range hooksObj {
-		list, _ := rawList.([]any)
+		list, ok := rawList.([]any)
+		if !ok {
+			continue
+		}
 		var kept []any
 		for _, item := range list {
-			if hookEntryHasDodo(item, agent) {
-				removed++
-				continue
+			pruned, keep, n, combined := pruneDodoFromHookEntry(item, agent)
+			removed += n
+			skippedCombined += combined
+			if keep {
+				kept = append(kept, pruned)
 			}
-			kept = append(kept, item)
 		}
 		if len(kept) == 0 {
 			delete(hooksObj, ev)
@@ -713,6 +1262,9 @@ func uninstallJSONHookFile(path, agent string) (UninstallHookResult, error) {
 		}
 	}
 	if removed == 0 {
+		if skippedCombined > 0 {
+			return UninstallHookResult{Agent: agent, Path: path}, fmt.Errorf("%s uses a combined shell command containing Dodo hooks; please remove the Dodo hook part manually to preserve your other command(s)", path)
+		}
 		return UninstallHookResult{Agent: agent, Path: path}, nil
 	}
 	if len(hooksObj) == 0 {
@@ -725,10 +1277,61 @@ func uninstallJSONHookFile(path, agent string) (UninstallHookResult, error) {
 		return UninstallHookResult{}, err
 	}
 	encoded = append(encoded, '\n')
-	if err := writeHookFileAtomic(path, encoded, 0o644); err != nil {
+	if err := writeHookFileAtomic(path, encoded, 0o600); err != nil {
 		return UninstallHookResult{}, err
 	}
 	return UninstallHookResult{Agent: agent, Path: path, Removed: removed}, nil
+}
+
+// pruneDodoFromHookEntry filters out only standalone Dodo-managed commands from
+// a single hook entry. Combined shell commands (e.g. "my-cmd && dodo hook emit
+// --agent claude") and non-Dodo sibling commands/outer fields are preserved;
+// the outer entry is dropped only when its hooks slice becomes empty.
+func pruneDodoFromHookEntry(item any, agent string) (any, bool, int, int) {
+	m, ok := item.(map[string]any)
+	if !ok {
+		return item, true, 0, 0
+	}
+	if sub, hasSub := m["hooks"].([]any); hasSub {
+		keptSub := make([]any, 0, len(sub))
+		removed := 0
+		combined := 0
+		for _, h := range sub {
+			if hm, ok := h.(map[string]any); ok {
+				if cmd, ok := hm["command"].(string); ok {
+					if isStandaloneDodoHookCmd(cmd, agent) {
+						removed++
+						continue
+					}
+					if isDodoHookCmd(cmd, agent) {
+						combined++
+					}
+				}
+			}
+			keptSub = append(keptSub, h)
+		}
+		if removed == 0 {
+			return item, true, 0, combined
+		}
+		if len(keptSub) == 0 {
+			return nil, false, removed, combined
+		}
+		cp := make(map[string]any, len(m))
+		for k, v := range m {
+			cp[k] = v
+		}
+		cp["hooks"] = keptSub
+		return cp, true, removed, combined
+	}
+	if cmd, ok := m["command"].(string); ok {
+		if isStandaloneDodoHookCmd(cmd, agent) {
+			return nil, false, 1, 0
+		}
+		if isDodoHookCmd(cmd, agent) {
+			return item, true, 0, 1
+		}
+	}
+	return item, true, 0, 0
 }
 
 func hookListHasDodo(list []any, agent string) bool {
@@ -760,13 +1363,141 @@ func hookEntryHasDodo(item any, agent string) bool {
 }
 
 func isDodoHookCmd(cmd, agent string) bool {
-	return strings.Contains(cmd, dodoHookCmdMarker) && (agent == "" || strings.Contains(cmd, agent))
+	idx := strings.Index(cmd, dodoHookCmdMarker)
+	if idx < 0 {
+		return false
+	}
+	if agent == "" {
+		return true
+	}
+	rest := strings.TrimSpace(cmd[idx+len(dodoHookCmdMarker):])
+	if strings.HasPrefix(rest, "=") {
+		rest = strings.TrimSpace(rest[1:])
+	}
+	fields := strings.Fields(rest)
+	if len(fields) == 0 {
+		return false
+	}
+	token := strings.Trim(fields[0], `"'`)
+	return strings.EqualFold(token, agent)
 }
 
-func writeHookFileAtomic(path string, data []byte, perm os.FileMode) error {
+// isStandaloneDodoHookCmd reports whether cmd is a standalone Dodo hook
+// invocation (with no shell chaining, piping, redirection, or subshell
+// operators outside quotes), safe to auto-remove during uninstall.
+func isStandaloneDodoHookCmd(cmd, agent string) bool {
+	if !isDodoHookCmd(cmd, agent) {
+		return false
+	}
+	s := strings.TrimSpace(cmd)
+	if s == "" {
+		return false
+	}
+	inDouble := false
+	inSingle := false
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if inSingle {
+			if c == '\'' {
+				inSingle = false
+			}
+			continue
+		}
+		if inDouble {
+			if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inDouble = false
+			} else if c == '`' || (c == '$' && i+1 < len(s) && s[i+1] == '(') {
+				return false
+			}
+			continue
+		}
+		switch c {
+		case '\\':
+			escaped = true
+		case '"':
+			inDouble = true
+		case '\'':
+			inSingle = true
+		case '&', '|', ';', '\n', '\r', '`', '>', '<', '(', ')':
+			return false
+		case '$':
+			if i+1 < len(s) && s[i+1] == '(' {
+				return false
+			}
+		}
+	}
+	rest := strings.TrimSpace(skipShellWord(s))
+	if strings.HasPrefix(rest, "mux ") || strings.HasPrefix(rest, "mux\t") {
+		rest = strings.TrimSpace(rest[3:])
+	}
+	return strings.HasPrefix(rest, dodoHookCmdMarker) && isDodoHookCmd(rest, agent)
+}
+
+func skipShellWord(s string) string {
+	i := 0
+	inDouble := false
+	inSingle := false
+	escaped := false
+	for i < len(s) {
+		c := s[i]
+		if escaped {
+			escaped = false
+			i++
+			continue
+		}
+		if inSingle {
+			if c == '\'' {
+				inSingle = false
+			}
+			i++
+			continue
+		}
+		if inDouble {
+			if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inDouble = false
+			}
+			i++
+			continue
+		}
+		switch c {
+		case '\\':
+			escaped = true
+			i++
+		case '"':
+			inDouble = true
+			i++
+		case '\'':
+			inSingle = true
+			i++
+		case ' ', '\t':
+			return s[i:]
+		default:
+			i++
+		}
+	}
+	return ""
+}
+
+func writeHookFileAtomic(path string, data []byte, defaultPerm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
+	}
+	perm := defaultPerm
+	if perm == 0 {
+		perm = 0o600
+	}
+	if info, err := os.Stat(path); err == nil {
+		perm = info.Mode().Perm()
 	}
 	tmp, err := os.CreateTemp(dir, ".dodo-hook-*")
 	if err != nil {

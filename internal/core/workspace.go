@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"dodo/internal/agent/tools"
 	"dodo/internal/config"
@@ -52,10 +53,29 @@ type Pane struct {
 	NextTabID int
 
 	// Live external CLI agent telemetry reported via `dodo hook` / `dodo mux hook`.
-	ExternalAgent *ExternalAgentStatus
+	// Accessed concurrently by daemon RPC/PTY callbacks and the TUI render loop.
+	externalAgent atomic.Pointer[ExternalAgentStatus]
 
 	// Cached last layout rect for mouse hits and mux capture/resize.
 	Rect Rect
+}
+
+// ExternalAgentStatus returns a thread-safe snapshot of the pane's external CLI
+// agent telemetry (or nil when none is active).
+func (p *Pane) ExternalAgentStatus() *ExternalAgentStatus {
+	if p == nil {
+		return nil
+	}
+	return p.externalAgent.Load()
+}
+
+// SetExternalAgent atomically replaces the pane's external CLI agent status.
+// Callers must pass an immutable *ExternalAgentStatus (or nil to clear).
+func (p *Pane) SetExternalAgent(st *ExternalAgentStatus) {
+	if p == nil {
+		return
+	}
+	p.externalAgent.Store(st)
 }
 
 // WorkspaceTab owns one split layout and remembers its focus and zoom.
@@ -542,10 +562,7 @@ func (m *WorkspaceManager) spawnTerminalTabWithOptsLocked(ws *Workspace, p *Pane
 				})
 			},
 			OnCommandFinished: func(exitCode int, hasCode bool) {
-				m.mu.Lock()
-				clearedExt := p.ExternalAgent != nil
-				p.ExternalAgent = nil
-				m.mu.Unlock()
+				clearedExt := p.externalAgent.Swap(nil) != nil
 				ev := daemon.MuxEvent{
 					Type:        "pane.cmd_done",
 					WorkspaceID: wsID,
@@ -566,7 +583,7 @@ func (m *WorkspaceManager) spawnTerminalTabWithOptsLocked(ws *Workspace, p *Pane
 				tab.Exited = true
 				tab.ExitCode = info.Code
 				tab.ExitErr = info.Err
-				p.ExternalAgent = nil
+				p.SetExternalAgent(nil)
 				if info.Code == 0 {
 					m.closeTerminalTabLocked(ws, p, tab)
 				}
@@ -824,7 +841,7 @@ func (m *WorkspaceManager) WorkspaceStatuses() []WorkspaceStatus {
 						st.HasError = true
 					}
 				}
-				if ext := p.ExternalAgent; ext != nil {
+				if ext := p.ExternalAgentStatus(); ext != nil {
 					switch ext.State {
 					case "running":
 						ts.RunningCount++
@@ -847,7 +864,6 @@ func (m *WorkspaceManager) WorkspaceStatuses() []WorkspaceStatus {
 
 func (m *WorkspaceManager) GlobalStats() GlobalStats {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 	var g GlobalStats
 	g.Workspaces = len(m.workspaces)
 	for _, ws := range m.workspaces {
@@ -864,7 +880,7 @@ func (m *WorkspaceManager) GlobalStats() GlobalStats {
 				}
 				g.PendingPermissions += len(as.Permissions)
 			}
-			if ext := p.ExternalAgent; ext != nil {
+			if ext := p.ExternalAgentStatus(); ext != nil {
 				g.ActiveAgents++
 				switch ext.State {
 				case "running":
@@ -878,8 +894,10 @@ func (m *WorkspaceManager) GlobalStats() GlobalStats {
 			}
 		}
 	}
-	if m.inbox != nil {
-		g.UnreadInbox = m.inbox.UnreadCount("human", 0)
+	inb := m.inbox
+	m.mu.RUnlock()
+	if inb != nil {
+		g.UnreadInbox = inb.UnreadCount("human", 0)
 	}
 	return g
 }
@@ -1397,7 +1415,7 @@ func (m *WorkspaceManager) JumpToPendingPermission() (*Workspace, *Pane, *Pendin
 						return ws, p, snap.Permissions[0]
 					}
 				}
-				if ext := p.ExternalAgent; ext != nil && ext.State == "permission" {
+				if ext := p.ExternalAgentStatus(); ext != nil && ext.State == "permission" {
 					title := ext.Message
 					if title == "" {
 						title = ext.Agent + " waiting for approval"

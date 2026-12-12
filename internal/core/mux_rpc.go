@@ -534,7 +534,7 @@ func (m *WorkspaceManager) paneInfoLocked(ws *Workspace, p *Pane) (daemon.MuxPan
 		} else {
 			info.Title = "terminal"
 		}
-		if ext := p.ExternalAgent; ext != nil {
+		if ext := p.ExternalAgentStatus(); ext != nil {
 			info.ExternalAgent = ext.Agent
 			info.ExternalAgentState = ext.State
 			info.ExternalAgentMsg = ext.Message

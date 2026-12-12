@@ -966,11 +966,11 @@ func TestExternalAgentHookBadgeAndJumpToPermission(t *testing.T) {
 	}
 
 	// Running external agent renders spinner badge on terminal header and top bar active pill.
-	tp.ExternalAgent = &core.ExternalAgentStatus{
+	tp.SetExternalAgent(&core.ExternalAgentStatus{
 		Agent: "claude",
 		State: "running",
 		Tool:  "Bash",
-	}
+	})
 	app.Draw()
 	txt := screenText(scr)
 	if !strings.Contains(txt, "claude · Bash") || !strings.Contains(txt, "1 active") {
@@ -978,12 +978,12 @@ func TestExternalAgentHookBadgeAndJumpToPermission(t *testing.T) {
 	}
 
 	// Permission request renders warning badge and Alt+P jumps focus to the Terminal pane.
-	tp.ExternalAgent = &core.ExternalAgentStatus{
+	tp.SetExternalAgent(&core.ExternalAgentStatus{
 		Agent:   "claude",
 		State:   "permission",
 		Tool:    "Bash",
 		Message: "Approve command",
-	}
+	})
 	app.mgr.FocusKind(core.PaneAgent)
 	app.SyncFocusWithActivePane()
 	app.Draw()

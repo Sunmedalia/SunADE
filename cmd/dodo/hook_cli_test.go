@@ -171,8 +171,8 @@ func TestHookCLIEmitEndToEndWithDaemonAndDenyDecision(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Fatalf("codex hook emit failed: code=%d err=%v out=%s", code, err, out.String())
 	}
-	if termPane.ExternalAgent == nil || termPane.ExternalAgent.Agent != "codex" || termPane.ExternalAgent.State != "completed" {
-		t.Fatalf("expected terminal pane updated with codex completed state, got %+v", termPane.ExternalAgent)
+	if ext := termPane.ExternalAgentStatus(); ext == nil || ext.Agent != "codex" || ext.State != "completed" {
+		t.Fatalf("expected terminal pane updated with codex completed state, got %+v", ext)
 	}
 }
 

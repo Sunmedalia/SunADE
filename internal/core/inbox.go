@@ -30,8 +30,13 @@ func (m *WorkspaceManager) InboxPath() string {
 // PostInbox appends a message to the shared inbox, emits an `inbox.message`
 // mux event, and notifies attached UI clients.
 func (m *WorkspaceManager) PostInbox(msg inbox.Message) inbox.Message {
+	saved, _ := m.postInboxErr(msg)
+	return saved
+}
+
+func (m *WorkspaceManager) postInboxErr(msg inbox.Message) (inbox.Message, error) {
 	if m == nil || m.inbox == nil {
-		return msg
+		return msg, fmt.Errorf("shared inbox is unavailable")
 	}
 	if msg.Workspace == "" && msg.WorkspaceID > 0 {
 		m.mu.RLock()
@@ -40,7 +45,10 @@ func (m *WorkspaceManager) PostInbox(msg inbox.Message) inbox.Message {
 		}
 		m.mu.RUnlock()
 	}
-	saved, _ := m.inbox.Post(msg)
+	saved, err := m.inbox.Post(msg)
+	if err != nil {
+		return inbox.Message{}, err
+	}
 	detail := saved.From
 	if saved.To != "" && saved.To != "*" {
 		detail += "->" + saved.To
@@ -56,7 +64,7 @@ func (m *WorkspaceManager) PostInbox(msg inbox.Message) inbox.Message {
 		Text:        saved.Summary(),
 	})
 	m.emitChange()
-	return saved
+	return saved, nil
 }
 
 // ListInbox returns inbox messages matching filter in ascending ID order.
@@ -69,26 +77,42 @@ func (m *WorkspaceManager) ListInbox(f inbox.Filter) []inbox.Message {
 
 // AckInbox marks messages as read for reader and notifies attached UI clients.
 func (m *WorkspaceManager) AckInbox(reader string, upToID uint64, ids []uint64) int {
+	n, _ := m.ackInboxErr(reader, upToID, ids)
+	return n
+}
+
+func (m *WorkspaceManager) ackInboxErr(reader string, upToID uint64, ids []uint64) (int, error) {
 	if m == nil || m.inbox == nil {
-		return 0
+		return 0, fmt.Errorf("shared inbox is unavailable")
 	}
-	n, _ := m.inbox.Ack(reader, upToID, ids)
+	n, err := m.inbox.Ack(reader, upToID, ids)
+	if err != nil {
+		return 0, err
+	}
 	if n > 0 {
 		m.emitChange()
 	}
-	return n
+	return n, nil
 }
 
 // ClearInbox removes inbox messages (all when workspaceID <= 0, or scoped to workspaceID).
 func (m *WorkspaceManager) ClearInbox(workspaceID int) int {
+	n, _ := m.clearInboxErr(workspaceID)
+	return n
+}
+
+func (m *WorkspaceManager) clearInboxErr(workspaceID int) (int, error) {
 	if m == nil || m.inbox == nil {
-		return 0
+		return 0, fmt.Errorf("shared inbox is unavailable")
 	}
-	n, _ := m.inbox.Clear(workspaceID)
+	n, err := m.inbox.Clear(workspaceID)
+	if err != nil {
+		return 0, err
+	}
 	if n > 0 {
 		m.emitChange()
 	}
-	return n
+	return n, nil
 }
 
 // UnreadInboxCount returns unread messages for reader across all or one workspace.
@@ -129,7 +153,7 @@ func (m *WorkspaceManager) handleAgentInboxTool(_ context.Context, wsID, paneID 
 		if from == "" {
 			from = "dodo"
 		}
-		saved := m.PostInbox(inbox.Message{
+		saved, err := m.postInboxErr(inbox.Message{
 			WorkspaceID: wsID,
 			PaneID:      paneID,
 			From:        from,
@@ -138,6 +162,9 @@ func (m *WorkspaceManager) handleAgentInboxTool(_ context.Context, wsID, paneID 
 			Title:       title,
 			Body:        body,
 		})
+		if err != nil {
+			return "", err
+		}
 		return fmt.Sprintf("Posted inbox #%d (%s -> %s): %s", saved.ID, saved.From, saved.To, saved.Summary()), nil
 	}
 	wsTitle := ""
@@ -187,13 +214,16 @@ func (m *WorkspaceManager) muxInbox(req daemon.MuxInboxRequest) (daemon.MuxInbox
 		}, nil
 
 	case "list":
-		wsID := req.WorkspaceID
-		if !req.AllWorkspaces && wsID == 0 && strings.TrimSpace(req.Target) != "" {
-			m.mu.RLock()
-			if ws, _, err := m.resolveTargetLocked(req.Target); err == nil && ws != nil {
-				wsID = ws.ID
+		wsID := 0
+		if !req.AllWorkspaces {
+			wsID = req.WorkspaceID
+			if wsID <= 0 && strings.TrimSpace(req.Target) != "" {
+				m.mu.RLock()
+				if ws, _, err := m.resolveTargetLocked(req.Target); err == nil && ws != nil {
+					wsID = ws.ID
+				}
+				m.mu.RUnlock()
 			}
-			m.mu.RUnlock()
 		}
 		reader := strings.TrimSpace(req.Reader)
 		f := inbox.Filter{
@@ -248,10 +278,17 @@ func (m *WorkspaceManager) muxInbox(req daemon.MuxInboxRequest) (daemon.MuxInbox
 		m.mu.RLock()
 		if strings.TrimSpace(req.Target) != "" {
 			if ws, p, err := m.resolveTargetLocked(req.Target); err == nil && ws != nil {
-				wsID = ws.ID
-				wsTitle = ws.DisplayTitle()
-				if p != nil {
-					paneID = p.ID
+				if wsID <= 0 {
+					wsID = ws.ID
+					wsTitle = ws.DisplayTitle()
+					if p != nil {
+						paneID = p.ID
+					}
+				} else if ws.ID == wsID {
+					wsTitle = ws.DisplayTitle()
+					if p != nil {
+						paneID = p.ID
+					}
 				}
 			}
 		}
@@ -280,7 +317,7 @@ func (m *WorkspaceManager) muxInbox(req daemon.MuxInboxRequest) (daemon.MuxInbox
 		if kind == "" {
 			kind = "message"
 		}
-		saved := m.PostInbox(inbox.Message{
+		saved, err := m.postInboxErr(inbox.Message{
 			WorkspaceID: wsID,
 			Workspace:   wsTitle,
 			PaneID:      paneID,
@@ -292,6 +329,9 @@ func (m *WorkspaceManager) muxInbox(req daemon.MuxInboxRequest) (daemon.MuxInbox
 			Body:        body,
 			FilePath:    req.FilePath,
 		})
+		if err != nil {
+			return daemon.MuxInboxResponse{}, err
+		}
 		return daemon.MuxInboxResponse{
 			OK:       true,
 			Path:     m.InboxPath(),
@@ -304,7 +344,10 @@ func (m *WorkspaceManager) muxInbox(req daemon.MuxInboxRequest) (daemon.MuxInbox
 		if reader == "" {
 			reader = "human"
 		}
-		n := m.AckInbox(reader, req.UpToID, req.IDs)
+		n, err := m.ackInboxErr(reader, req.UpToID, req.IDs)
+		if err != nil {
+			return daemon.MuxInboxResponse{}, err
+		}
 		return daemon.MuxInboxResponse{
 			OK:       true,
 			Path:     m.InboxPath(),
@@ -313,11 +356,43 @@ func (m *WorkspaceManager) muxInbox(req daemon.MuxInboxRequest) (daemon.MuxInbox
 		}, nil
 
 	case "clear":
-		wsID := req.WorkspaceID
 		if req.AllWorkspaces {
-			wsID = 0
+			n, err := m.clearInboxErr(0)
+			if err != nil {
+				return daemon.MuxInboxResponse{}, err
+			}
+			return daemon.MuxInboxResponse{
+				OK:       true,
+				Path:     m.InboxPath(),
+				Affected: n,
+			}, nil
 		}
-		n := m.ClearInbox(wsID)
+		wsID := req.WorkspaceID
+		if wsID <= 0 && strings.TrimSpace(req.Target) != "" {
+			m.mu.RLock()
+			ws, _, err := m.resolveTargetLocked(req.Target)
+			m.mu.RUnlock()
+			if err != nil {
+				return daemon.MuxInboxResponse{}, err
+			}
+			if ws != nil {
+				wsID = ws.ID
+			}
+		}
+		if wsID <= 0 {
+			m.mu.RLock()
+			if ws := m.activeWorkspaceLocked(); ws != nil {
+				wsID = ws.ID
+			}
+			m.mu.RUnlock()
+		}
+		if wsID <= 0 {
+			return daemon.MuxInboxResponse{}, invalidControl("cannot determine workspace to clear; specify --workspace or pass --all")
+		}
+		n, err := m.clearInboxErr(wsID)
+		if err != nil {
+			return daemon.MuxInboxResponse{}, err
+		}
 		return daemon.MuxInboxResponse{
 			OK:       true,
 			Path:     m.InboxPath(),
