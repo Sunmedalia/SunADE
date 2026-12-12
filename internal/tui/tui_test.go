@@ -621,4 +621,26 @@ func TestUppercaseLocalKeysReachTheirHandlers(t *testing.T) {
 	if av.scrollLines != 0 {
 		t.Fatalf("expected G to jump back to the bottom, got %d", av.scrollLines)
 	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "g", tcell.ModNone))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "G", tcell.ModShift))
+	if av.scrollLines != 0 {
+		t.Fatalf("expected Shift+G to jump back to the bottom, got %d", av.scrollLines)
+	}
+}
+
+func TestCloseLastTaskAndPaneSkipConfirm(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+	app.closeWorkspace(ws.ID)
+	if app.modal != nil {
+		t.Fatal("expected closing the only task to skip confirmation modal")
+	}
+	if !strings.Contains(app.toast, "cannot close") {
+		t.Fatalf("expected error toast for closing last task, got %q", app.toast)
+	}
+	app.toast = ""
+	app.closePane(ws.ActivePaneID)
+	if app.modal != nil {
+		t.Fatal("expected closing the only pane to skip confirmation modal")
+	}
 }

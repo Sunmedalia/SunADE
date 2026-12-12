@@ -47,7 +47,7 @@ func (a *App) closePane(paneID int) {
 		}
 		a.SyncFocusWithActivePane()
 	}
-	if !a.mgr.PaneBusy(paneID) {
+	if !a.mgr.CanClosePane(paneID) || !a.mgr.PaneBusy(paneID) {
 		doClose()
 		return
 	}
@@ -73,7 +73,7 @@ func (a *App) closeWorkspaceTab(wsID, tabID int) {
 		}
 		a.SyncFocusWithActivePane()
 	}
-	if !a.mgr.TabActivity(wsID, tabID) {
+	if !a.mgr.CanCloseWorkspaceTab(wsID, tabID) || !a.mgr.TabActivity(wsID, tabID) {
 		doClose()
 		return
 	}
@@ -82,8 +82,9 @@ func (a *App) closeWorkspaceTab(wsID, tabID int) {
 
 // closeWorkspace closes a task after confirmation; worktree tasks can also drop the worktree.
 func (a *App) closeWorkspace(wsID int) {
+	workspaces := a.mgr.Workspaces()
 	var target *core.Workspace
-	for _, ws := range a.mgr.Workspaces() {
+	for _, ws := range workspaces {
 		if ws.ID == wsID {
 			target = ws
 		}
@@ -101,6 +102,10 @@ func (a *App) closeWorkspace(wsID int) {
 			a.SyncFocusWithActivePane()
 			a.Toast("Closed task " + title)
 		}
+	}
+	if len(workspaces) <= 1 {
+		doClose(false)()
+		return
 	}
 	detail := "All tabs, shells and agents of this task will be stopped"
 	if !a.mgr.WorkspaceActivity(wsID) {

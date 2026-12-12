@@ -107,11 +107,23 @@ func (m *WorkspaceManager) HidePane(paneID int) error {
 
 // HideActivePane hides the focused pane of the active tab.
 func (m *WorkspaceManager) HideActivePane() error {
-	ws := m.ActiveWorkspace()
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
 	if ws == nil {
+		m.mu.Unlock()
 		return fmt.Errorf("no active task")
 	}
-	return m.HidePane(ws.ActivePaneID)
+	p := ws.Panes[ws.ActivePaneID]
+	if p == nil {
+		m.mu.Unlock()
+		return fmt.Errorf("pane %%%d not found", ws.ActivePaneID)
+	}
+	err := m.hidePaneLocked(p)
+	m.mu.Unlock()
+	if err == nil {
+		m.emitChange()
+	}
+	return err
 }
 
 // RestorePane brings a hidden pane back into its layout and focuses it.
@@ -156,7 +168,7 @@ func (m *WorkspaceManager) hidePaneLocked(p *Pane) error {
 	}
 	tab.Layout = newRoot
 	tab.Hidden = append(tab.Hidden, h)
-	if tab.ZoomedPaneID == p.ID {
+	if tab.ZoomedPaneID == p.ID || len(tab.Layout.LeafIDs()) <= 1 {
 		tab.ZoomedPaneID = 0
 	}
 	if tab.ActivePaneID == p.ID {
@@ -182,12 +194,21 @@ func (m *WorkspaceManager) ensureVisibleLocked(p *Pane) {
 	h := tab.Hidden[idx]
 	tab.Hidden = append(tab.Hidden[:idx], tab.Hidden[idx+1:]...)
 	placed := tab.Layout.WrapSubtree(h.Siblings, h.Axis, h.PaneID, h.Ratio, h.First)
-	if !placed && len(h.Siblings) > 0 {
-		placed = tab.Layout.SplitLeafAt(h.Siblings[0], h.Axis, h.PaneID, h.Ratio, h.First)
+	if !placed {
+		for _, sibID := range h.Siblings {
+			if tab.Layout.SplitLeafAt(sibID, h.Axis, h.PaneID, h.Ratio, h.First) {
+				placed = true
+				break
+			}
+		}
 	}
 	if !placed {
 		target, axis, ratio := m.companionSlotLocked(tab)
-		tab.Layout.SplitLeafAt(target, axis, h.PaneID, ratio, false)
+		if !tab.Layout.SplitLeafAt(target, axis, h.PaneID, ratio, false) {
+			if leaves := tab.Layout.LeafIDs(); len(leaves) > 0 {
+				tab.Layout.SplitLeafAt(leaves[0], axis, h.PaneID, ratio, false)
+			}
+		}
 	}
 	tab.ZoomedPaneID = 0
 }

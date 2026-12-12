@@ -468,6 +468,8 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 			} else {
 				v.scrollLines = 999999
 			}
+		case "shift+g":
+			v.scrollLines = 0
 		case "space":
 			p.Agent.ToggleLatestCollapse()
 		}

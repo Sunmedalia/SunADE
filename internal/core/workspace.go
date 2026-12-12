@@ -769,7 +769,7 @@ func (m *WorkspaceManager) closePaneLocked(ws *Workspace, paneID int) error {
 	}
 	delete(ws.Panes, paneID)
 	tab.Layout = newRoot
-	if tab.ZoomedPaneID == paneID {
+	if tab.ZoomedPaneID == paneID || len(tab.Layout.LeafIDs()) <= 1 {
 		tab.ZoomedPaneID = 0
 	}
 	if tab.ActivePaneID == paneID {
@@ -872,6 +872,12 @@ func (m *WorkspaceManager) AddTerminalTab() *TerminalTab {
 	p := ws.ActivePane()
 	if p == nil || p.Kind != PaneTerminal {
 		p = ws.FindPaneByKind(PaneTerminal)
+	}
+	if p == nil {
+		if idx := ws.hiddenIndexByKind(PaneTerminal); idx >= 0 {
+			p = ws.Panes[ws.Hidden[idx].PaneID]
+			m.ensureVisibleLocked(p)
+		}
 	}
 	if p == nil {
 		m.mu.Unlock()

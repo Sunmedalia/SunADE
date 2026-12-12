@@ -366,3 +366,34 @@ func TestNativeAgentControllerRoundTrip(t *testing.T) {
 	}
 	t.Fatalf("timed out waiting for assistant reply; snapshot=%+v", ag.Snapshot())
 }
+
+func TestAddTerminalTabRestoresHiddenAndSpawnsNewTab(t *testing.T) {
+	mgr := NewWorkspaceManager(ManagerOptions{
+		Root:        t.TempDir(),
+		Config:      config.Default(),
+		SkipTermPTY: true,
+	})
+	defer mgr.Close()
+
+	termPane := mgr.TogglePane(PaneTerminal)
+	if termPane == nil || len(termPane.Terms) != 1 {
+		t.Fatalf("expected 1 terminal tab initially, got %v", termPane)
+	}
+	if err := mgr.HideActivePane(); err != nil {
+		t.Fatalf("HideActivePane: %v", err)
+	}
+	if mgr.PaneState(PaneTerminal) != PaneHidden {
+		t.Fatalf("expected terminal to be hidden, got %v", mgr.PaneState(PaneTerminal))
+	}
+
+	tab := mgr.AddTerminalTab()
+	if tab == nil {
+		t.Fatal("expected AddTerminalTab to create a new terminal tab")
+	}
+	if mgr.PaneState(PaneTerminal) != PaneVisible {
+		t.Fatalf("expected terminal to be restored visible, got %v", mgr.PaneState(PaneTerminal))
+	}
+	if len(termPane.Terms) != 2 {
+		t.Fatalf("expected 2 terminal tabs after AddTerminalTab on hidden terminal, got %d", len(termPane.Terms))
+	}
+}

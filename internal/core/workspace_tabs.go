@@ -152,6 +152,27 @@ func (m *WorkspaceManager) WorkspaceActivity(workspaceID int) bool {
 	return false
 }
 
+// CanClosePane reports whether paneID can currently be closed without violating
+// the invariant that a tab keeps at least one visible pane.
+func (m *WorkspaceManager) CanClosePane(paneID int) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, ws := range m.workspaces {
+		if p := ws.Panes[paneID]; p != nil {
+			return p.tab.hiddenIndex(paneID) >= 0 || len(p.tab.Layout.LeafIDs()) > 1
+		}
+	}
+	return false
+}
+
+// CanCloseWorkspaceTab reports whether closing tabID in workspaceID is allowed.
+func (m *WorkspaceManager) CanCloseWorkspaceTab(workspaceID, tabID int) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	ws, idx := m.findActiveWorkspaceTabLocked(workspaceID, tabID)
+	return idx >= 0 && len(ws.tabs) > 1
+}
+
 // PaneBusy reports whether closing paneID would stop a running agent turn or live shell.
 func (m *WorkspaceManager) PaneBusy(paneID int) bool {
 	m.mu.RLock()

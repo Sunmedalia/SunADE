@@ -159,11 +159,7 @@ func (a *App) drawWorkbenchPaneFrame(r core.Rect, title, badge string, badgeSt t
 	if showClose {
 		a.put(x, r.Y, controlW, " "+closeGlyph+" ", a.styles.Muted.Bold(true))
 		a.registerClick(core.Rect{X: x, Y: r.Y, W: controlW, H: 1}, func() {
-			if err := a.mgr.ClosePane(paneID); err != nil {
-				a.Toast(err.Error())
-			} else {
-				a.SyncFocusWithActivePane()
-			}
+			a.closePane(paneID)
 		})
 	}
 	return inner
