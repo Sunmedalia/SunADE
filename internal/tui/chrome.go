@@ -595,12 +595,19 @@ func (a *App) focusHints() string {
 		}
 		return "Enter Send · Alt+Enter Newline · Tab Mode · / Cmd · @ File"
 	case FocusAgentLog:
-		return "[ / ] Select · Space Toggle · j/k Scroll · G Latest · Esc Input"
+		return "[ / ] Select · Space Toggle · y/Y Copy · j/k Scroll · G Latest · Esc Input"
 	case FocusTerminal:
 		return "PTY Live · Shift+PgUp Scroll · Alt+T Hide · ^Space Prefix"
 	case FocusDiff:
 		return "n/N Hunk · a/r Hunk · A/R File · v Split · o Open · Tab Files↔Diff"
 	case FocusFiles:
+		if ws := a.mgr.ActiveWorkspace(); ws != nil {
+			if p := ws.ActivePane(); p != nil {
+				if fc := paneFilesCtrl(ws, p); fc != nil && isMarkdownFile(fc.Snapshot().RelPath) {
+					return "m Preview/Raw · j/k Scroll · / Search · y Copy · @ Agent · Esc Back"
+				}
+			}
+		}
 		return "l/Enter Open · h/Esc Back · / Filter · v Select · @ Agent"
 	case FocusConfig:
 		return "j/k Move · Enter Select/Edit · / Filter · Esc Back"

@@ -100,8 +100,17 @@ func TestMarkdownInlineCodePreservesHeadingStyleAndCodeAliases(t *testing.T) {
 	if len(rows) < 4 {
 		t.Fatalf("expected rendered heading and code rows, got %d", len(rows))
 	}
-	if !rows[0].style.HasBold() || len(rows[0].spans) == 0 || strings.Contains(rows[0].text, "`") {
-		t.Fatalf("expected bold heading with inline code span stripped of backticks: %+v", rows[0])
+	if !rows[0].style.HasBold() || len(rows[0].runs) < 2 || strings.Contains(rows[0].text, "`") {
+		t.Fatalf("expected bold heading with inline code run stripped of backticks: %+v", rows[0])
+	}
+	foundCodeRun := false
+	for _, r := range rows[0].runs {
+		if r.text == "code" && r.style.HasBold() && r.style.GetBackground() == app.palette.InlineCodeBG {
+			foundCodeRun = true
+		}
+	}
+	if !foundCodeRun {
+		t.Fatalf("expected inline code run in heading to preserve bold with InlineCodeBG: %+v", rows[0].runs)
 	}
 	if ext := markdownCodeLangExt("typescript"); ext != "ts" {
 		t.Fatalf("expected typescript alias -> ts, got %q", ext)

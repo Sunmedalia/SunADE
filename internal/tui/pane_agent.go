@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"dodo/internal/syntax"
 	"fmt"
 	"regexp"
 	"strings"
@@ -10,12 +9,6 @@ import (
 	"dodo/internal/core"
 	"github.com/gdamore/tcell/v3"
 )
-
-type renderedLine struct {
-	text  string
-	style tcell.Style
-	spans []syntax.Span
-}
 
 type slashCmd struct {
 	name string
@@ -175,7 +168,8 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 	if (snap.Pending > 0 || len(mentions(string(v.input))) > 0) && inner.H-permH-footerH >= 6 {
 		extra = 1
 	}
-	inputH := min(6, max(1, len(wrapText(string(v.input), max(1, inner.W-4)))), max(1, inner.H-permH-extra-footerH-2))
+	inputLines, _, _ := wrapComposerLines(v.input, v.cursor, max(1, inner.W-4))
+	inputH := min(6, max(1, len(inputLines)), max(1, inner.H-permH-extra-footerH-2))
 	composerH := inputH + 1 + footerH + extra
 	planH := 0
 	if len(snap.Plan) > 0 && inner.H-permH-composerH >= 6 {
@@ -276,7 +270,14 @@ func (a *App) drawAgentWelcome(r core.Rect, snap core.AgentSnapshot) {
 	if y+1 < r.Y+r.H {
 		a.put(x, y+1, r.X+r.W-x, "Start a conversation in this workspace", a.styles.Base.Bold(true))
 	}
-	for i, row := range [][2]string{{"@file", "Attach a file or line range"}, {"/model", "Choose a provider and model"}, {"Tab", "Change mode · " + snap.Mode}, {"Ctrl+K", "Browse commands"}} {
+	for i, row := range [][2]string{
+		{"@file", "Attach a file or line range"},
+		{"/model", "Choose a provider and model"},
+		{"Tab", "Change mode · " + snap.Mode},
+		{"Esc / y", "Scroll transcript & copy reply"},
+		{"Ctrl+O", "Toggle latest thinking block"},
+		{"Ctrl+K", "Browse commands"},
+	} {
 		yy := y + 3 + i
 		if yy >= r.Y+r.H {
 			break
@@ -413,9 +414,7 @@ func (a *App) drawAgentComposer(r core.Rect, paneID int, ag *core.AgentControlle
 			a.screen.ShowCursor(r.X+3, r.Y+1)
 		}
 	} else {
-		wrapped := wrapText(raw, inputW)
-		before := wrapText(string(v.input[:v.cursor]), inputW)
-		curLineIdx := max(0, len(before)-1)
+		wrapped, curLineIdx, curCol := wrapComposerLines(v.input, v.cursor, inputW)
 		startRow := max(0, len(wrapped)-inputAreaH)
 		if curLineIdx < startRow {
 			startRow = curLineIdx
@@ -427,11 +426,7 @@ func (a *App) drawAgentComposer(r core.Rect, paneID int, ag *core.AgentControlle
 		}
 		if focused && a.screen != nil && a.modal == nil {
 			curRow := max(0, min(inputAreaH-1, curLineIdx-startRow))
-			curCol := 0
-			if len(before) > 0 {
-				curCol = min(inputW, displayWidth(before[len(before)-1]))
-			}
-			a.screen.ShowCursor(r.X+3+curCol, r.Y+1+curRow)
+			a.screen.ShowCursor(r.X+3+min(inputW, curCol), r.Y+1+curRow)
 		}
 	}
 
@@ -908,6 +903,10 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 			v.toggle(p.Agent, v.selected)
 		case "[", "]":
 			v.selectBlock(name)
+		case "y":
+			a.yankAgentSelection(snap, v, e.Str() == "Y")
+		case "shift+y":
+			a.yankAgentSelection(snap, v, true)
 		case "ctrl+o":
 			if !p.Agent.ToggleLatestThinking() {
 				a.Toast("No thinking or tool blocks to toggle")
@@ -1383,4 +1382,107 @@ func moveComposerCursorLine(v *agentPaneView, delta int) bool {
 	}
 	v.cursor = min(nextEnd, nextStart+col)
 	return true
+}
+
+func (a *App) copyToClipboard(text, label string) {
+	if text == "" {
+		return
+	}
+	_ = a.clip.Write(text)
+	lines := strings.Count(text, "\n") + 1
+	if lines > 1 {
+		a.Toast(fmt.Sprintf("Copied %s (%d lines)", label, lines))
+	} else {
+		a.Toast(fmt.Sprintf("Copied %s (%d chars)", label, len([]rune(text))))
+	}
+}
+
+func (a *App) yankAgentSelection(snap core.AgentSnapshot, v *agentPaneView, codeOnly bool) {
+	if codeOnly {
+		for i := len(snap.Items) - 1; i >= 0; i-- {
+			it := snap.Items[i]
+			if it.Kind != core.ItemAssistant {
+				continue
+			}
+			if lang, code, ok := extractLastCodeBlock(it.Text); ok && code != "" {
+				lbl := "code block"
+				if lang != "" {
+					lbl = lang + " code block"
+				}
+				a.copyToClipboard(code, lbl)
+				return
+			}
+		}
+		a.Toast("No code block found to copy")
+		return
+	}
+
+	if v.selected != "" {
+		if strings.HasPrefix(v.selected, "group:") {
+			firstID := strings.TrimPrefix(v.selected, "group:")
+			var lines []string
+			capturing := false
+			for _, it := range snap.Items {
+				if it.ID == firstID {
+					capturing = true
+				}
+				if !capturing {
+					continue
+				}
+				if exploration(it) {
+					title := it.Title
+					if title == "" {
+						title = it.ToolName
+					}
+					lines = append(lines, title)
+					continue
+				}
+				if it.Kind == core.ItemThinking && it.Finished {
+					continue
+				}
+				break
+			}
+			if len(lines) > 0 {
+				a.copyToClipboard(strings.Join(lines, "\n"), "explored summary")
+				return
+			}
+		} else {
+			for _, it := range snap.Items {
+				if it.ID != v.selected {
+					continue
+				}
+				switch it.Kind {
+				case core.ItemThinking:
+					if strings.TrimSpace(it.Text) != "" {
+						a.copyToClipboard(strings.TrimSpace(it.Text), "thinking block")
+						return
+					}
+				case core.ItemToolCall:
+					var parts []string
+					if it.Title != "" {
+						parts = append(parts, it.Title)
+					}
+					if strings.TrimSpace(it.Args) != "" {
+						parts = append(parts, strings.TrimSpace(it.Args))
+					}
+					if strings.TrimSpace(it.Detail) != "" {
+						parts = append(parts, strings.TrimSpace(it.Detail))
+					}
+					if len(parts) > 0 {
+						a.copyToClipboard(strings.Join(parts, "\n"), "tool output")
+						return
+					}
+				}
+			}
+		}
+	}
+
+	for i := len(snap.Items) - 1; i >= 0; i-- {
+		it := snap.Items[i]
+		if it.Kind == core.ItemAssistant && strings.TrimSpace(it.Text) != "" {
+			a.copyToClipboard(strings.TrimSpace(it.Text), "assistant reply")
+			return
+		}
+	}
+	a.Toast("Nothing to copy yet")
 }
