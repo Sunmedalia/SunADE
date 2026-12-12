@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"dodo/internal/config"
-	"github.com/alecthomas/chroma/v2"
+	"dodo/internal/syntax"
 	"github.com/gdamore/tcell/v3"
 )
 
@@ -174,29 +174,25 @@ func mixColor(a, b tcell.Color, pct int) tcell.Color {
 	return tcell.NewRGBColor(int32(r), int32(g), int32(bl))
 }
 
-// syntaxStyle maps a Chroma token type into a clean, readable style harmonized with the theme.
-func (p Palette) syntaxStyle(tok chroma.TokenType, bg tcell.Color) tcell.Style {
+// syntaxStyle maps a lightweight syntax.TokenKind into a theme-harmonized style.
+func (p Palette) syntaxStyle(tok syntax.TokenKind, bg tcell.Color) tcell.Style {
 	base := tcell.StyleDefault.Background(bg).Foreground(p.FG)
-	switch tok.Category() {
-	case chroma.Comment:
+	switch tok {
+	case syntax.TokenComment:
 		return base.Foreground(p.Muted).Italic(true)
-	case chroma.Keyword:
+	case syntax.TokenKeyword:
 		return base.Foreground(p.Accent).Bold(true)
-	case chroma.LiteralString:
+	case syntax.TokenString:
 		return base.Foreground(p.Success)
-	case chroma.LiteralNumber:
+	case syntax.TokenNumber:
 		return base.Foreground(p.Warning)
-	case chroma.Name:
-		switch tok {
-		case chroma.NameFunction, chroma.NameFunctionMagic:
-			return base.Foreground(p.Info)
-		case chroma.NameClass, chroma.NameBuiltin, chroma.NameBuiltinPseudo:
-			return base.Foreground(p.Warning)
-		case chroma.NameTag, chroma.NameDecorator:
-			return base.Foreground(p.Accent)
-		}
-		return base
-	case chroma.Operator, chroma.Punctuation:
+	case syntax.TokenFunction:
+		return base.Foreground(p.Info)
+	case syntax.TokenType:
+		return base.Foreground(p.Warning)
+	case syntax.TokenDecorator:
+		return base.Foreground(p.Accent)
+	case syntax.TokenOperator:
 		return base.Foreground(p.Muted)
 	default:
 		return base

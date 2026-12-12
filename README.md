@@ -26,7 +26,7 @@ make build
 | **内置 Native Agent** | 纯 Go Agent Harness，支持 Anthropic / OpenAI / Gemini / DeepSeek / Ollama，内联权限审批、`@file` 与 `/cmd` 补全、检查点回滚 |
 | **外部 ACP Agent 编排** | 通过 ACP v1 统一接入 Claude Code、Codex、Gemini CLI，与 Native Agent 共享同一套对话与审阅体验 |
 | **多文件 Diff 审阅** | 逐 Hunk (`a`/`r`) 或逐文件 (`A`/`R`) 接受/拒绝 Agent 与 Git 改动，支持 Unified 与 Side-by-Side (`v`) |
-| **只读代码预览联动** | Tree-sitter / Chroma 语法高亮只读查看，支持 `v` 选行 + `Enter` / `@` 直接插入 `@path:L1-L2` 到 Agent 输入框 |
+| **只读代码预览联动** | 零依赖轻量语法高亮只读查看，支持 `v` 选行 + `Enter` / `@` 直接插入 `@path:L1-L2` 到 Agent 输入框 |
 | **Git Worktree 隔离** | `Alt+N` 一键创建共享目录或独立 Git Worktree Workspace，分支、终端目录与 Diff 基线完全隔离 |
 | **后台 Daemon 与 `dodo mux`** | macOS/Linux 默认守护进程保活；`dodo mux` 提供类 tmux CLI 控制分屏、发送按键、捕获输出、等待条件与执行命令 |
 
