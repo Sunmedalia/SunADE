@@ -267,9 +267,9 @@ func (a *App) drawBottomBar() {
 	case FocusTerminal:
 		hints = "PTY Live · Shift+PgUp Scroll · Alt+A Agent · Alt+D Diff · Alt+F Files · Alt+Z Zoom · ^Space Prefix"
 	case FocusDiff:
-		hints = "Tab Files/Diff · n/N Hunk · a/r Accept/Reject Hunk · A/R File · v Side-by-Side · o Open File · Alt+A Agent"
+		hints = "Tab/Esc Files↔Diff · n/N Hunk · a/r Accept/Reject · v Split · o Open File · Alt+W Close"
 	case FocusFiles:
-		hints = "Tab Tree/Code · / Filter · v Select Lines · @ Send to Agent · ^P Quick Open · Alt+A Agent"
+		hints = "Esc/Bksp/h Back to Tree · l/Enter Open · Tab Switch · / Filter · v Select · @ Agent · Alt+W Close"
 	case FocusSidebar:
 		hints = "j/k Select · Enter Switch · n New Task · x Close · Esc Back · ^B Hide Rail"
 	}

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"dodo/internal/core"
@@ -23,8 +24,11 @@ type filesPaneView struct {
 	searchQuery string
 }
 
-func (v *filesPaneView) clearSelection() {
-	v.selAnchor = -1
+func newFilesPaneView() *filesPaneView {
+	return &filesPaneView{
+		focusTree: true,
+		selAnchor: -1,
+	}
 }
 
 func (v *filesPaneView) selectedRange() (int, int, bool) {
@@ -38,19 +42,27 @@ func (v *filesPaneView) selectedRange() (int, int, bool) {
 	return lo, hi, true
 }
 
+func paneFilesCtrl(ws *core.Workspace, p *core.Pane) *core.FilesController {
+	if p != nil && p.Files != nil {
+		return p.Files
+	}
+	if ws != nil {
+		return ws.Files
+	}
+	return nil
+}
+
 func (a *App) drawFilesPane(ws *core.Workspace, p *core.Pane, r core.Rect, focused bool) {
-	if ws == nil || ws.Files == nil {
+	fc := paneFilesCtrl(ws, p)
+	if ws == nil || p == nil || fc == nil {
 		return
 	}
-	v := a.filesView(ws.ID)
-	if v.selAnchor == 0 && v.codeLine == 0 && !v.focusTree {
-		// Initialize selAnchor lazily to -1 on first render if never set.
-	}
-	snap := ws.Files.Snapshot()
+	v := a.filesView(p.ID)
+	snap := fc.Snapshot()
 
-	title := "◇ Files (Read-Only)"
+	title := "◇ Files"
 	if a.ascii {
-		title = "# Files (RO)"
+		title = "# Files"
 	}
 	if snap.RelPath != "" {
 		title = "◇ " + snap.RelPath
@@ -66,41 +78,34 @@ func (a *App) drawFilesPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 	}
 
 	closable := len(ws.Layout.LeafIDs()) > 1
-	paneID := 0
-	if p != nil {
-		paneID = p.ID
-	}
-	inner := a.drawPaneFrameWithClose(r, title, badge, badgeSt, focused, closable, paneID)
-	if inner.W < 8 || inner.H < 3 {
+	inner := a.drawPaneFrameWithClose(r, title, badge, badgeSt, focused, closable, p.ID)
+	if inner.W < 6 || inner.H < 2 {
 		return
 	}
 
-	treeW := 0
-	if inner.W >= 44 {
-		treeW = min(26, inner.W/3)
-	} else if v.focusTree {
-		treeW = inner.W
-	}
-
-	codeR := inner
-	if treeW > 0 {
-		treeR := core.Rect{X: inner.X, Y: inner.Y, W: treeW, H: inner.H}
-		a.drawFilesTree(treeR, ws, v, focused && v.focusTree)
-		if treeW < inner.W {
-			g := a.glyphs()
-			for y := inner.Y; y < inner.Y+inner.H; y++ {
-				a.put(inner.X+treeW, y, 1, g.v, a.styles.Border)
-			}
-			codeR = core.Rect{X: inner.X + treeW + 1, Y: inner.Y, W: inner.W - treeW - 1, H: inner.H}
-		} else {
+	narrow := inner.W < 44
+	if narrow {
+		if v.focusTree || snap.RelPath == "" {
+			v.focusTree = true
+			a.drawFilesTree(inner, fc, v, focused)
 			return
 		}
+		a.drawFilesCode(inner, ws, fc, snap, v, focused, true)
+		return
 	}
 
-	a.drawFilesCode(codeR, snap, v, focused && !v.focusTree)
+	treeW := min(26, inner.W/3)
+	treeR := core.Rect{X: inner.X, Y: inner.Y, W: treeW, H: inner.H}
+	a.drawFilesTree(treeR, fc, v, focused && v.focusTree)
+	g := a.glyphs()
+	for y := inner.Y; y < inner.Y+inner.H; y++ {
+		a.put(inner.X+treeW, y, 1, g.v, a.styles.Border)
+	}
+	codeR := core.Rect{X: inner.X + treeW + 1, Y: inner.Y, W: inner.W - treeW - 1, H: inner.H}
+	a.drawFilesCode(codeR, ws, fc, snap, v, focused && !v.focusTree, false)
 }
 
-func (a *App) drawFilesTree(r core.Rect, ws *core.Workspace, v *filesPaneView, focused bool) {
+func (a *App) drawFilesTree(r core.Rect, fc *core.FilesController, v *filesPaneView, focused bool) {
 	a.fill(r, a.styles.Surface)
 	y := r.Y
 	if v.filterMode || v.filter != "" {
@@ -116,11 +121,11 @@ func (a *App) drawFilesTree(r core.Rect, ws *core.Workspace, v *filesPaneView, f
 		if focused {
 			hdrSt = a.styles.Surface.Foreground(a.palette.Accent).Bold(true)
 		}
-		a.put(r.X+1, y, max(0, r.W-2), "TREE (/ filter)", hdrSt)
+		a.put(r.X+1, y, max(0, r.W-2), fitLabel("FILES (/ filter)", max(0, r.W-2)), hdrSt)
 		y++
 	}
 
-	entries := ws.Files.Entries(v.filter)
+	entries := fc.Entries(v.filter)
 	if v.treeIdx >= len(entries) {
 		v.treeIdx = max(0, len(entries)-1)
 	}
@@ -147,7 +152,7 @@ func (a *App) drawFilesTree(r core.Rect, ws *core.Workspace, v *filesPaneView, f
 		indent := strings.Repeat("  ", ent.Depth)
 		icon := "· "
 		if ent.Dir {
-			if ws.Files.IsExpanded(ent.Path) {
+			if fc.IsExpanded(ent.Path) {
 				icon = "▾ "
 			} else {
 				icon = "▸ "
@@ -161,9 +166,9 @@ func (a *App) drawFilesTree(r core.Rect, ws *core.Workspace, v *filesPaneView, f
 		a.registerClick(rowR, func() {
 			v.treeIdx = capturedIdx
 			if captured.Dir {
-				ws.Files.ToggleDir(context.Background(), captured.Path)
+				fc.ToggleDir(context.Background(), captured.Path)
 			} else {
-				_ = ws.Files.OpenFile(context.Background(), captured.Path)
+				_ = fc.OpenFile(context.Background(), captured.Path)
 				v.codeLine = 0
 				v.codeScroll = 0
 				v.selAnchor = -1
@@ -173,35 +178,86 @@ func (a *App) drawFilesTree(r core.Rect, ws *core.Workspace, v *filesPaneView, f
 	}
 }
 
-func (a *App) drawFilesCode(r core.Rect, snap core.FilePreviewSnapshot, v *filesPaneView, focused bool) {
+func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, _ *core.FilesController, snap core.FilePreviewSnapshot, v *filesPaneView, focused bool, narrow bool) {
 	if r.W < 6 || r.H < 2 {
-		return
-	}
-	if snap.LoadErr != "" {
-		a.put(r.X+2, r.Y+1, max(0, r.W-4), fitLabel("Error: "+snap.LoadErr, max(0, r.W-4)), a.styles.Danger)
-		return
-	}
-	if snap.Binary {
-		a.put(r.X+2, r.Y+1, max(0, r.W-4), "Binary file preview not supported.", a.styles.Muted)
-		return
-	}
-	if len(snap.Lines) == 0 {
-		a.put(r.X+2, r.Y+1, max(0, r.W-4), "Select a file on the left, or press Ctrl+P to Quick Open.", a.styles.Muted)
-		a.put(r.X+2, r.Y+2, max(0, r.W-4), "Tip: Press v to select lines, then Enter or @ to reference them in Agent!", a.styles.Info)
 		return
 	}
 
 	y := r.Y
 	h := r.H
+
+	// Always draw a crisp 1-row action/navigation bar when a file is open so users
+	// can ALWAYS click [← Files] (especially on narrow panes!) or [@Agent].
+	if snap.RelPath != "" && h >= 2 {
+		barR := core.Rect{X: r.X, Y: y, W: r.W, H: 1}
+		a.fill(barR, a.styles.Raised)
+		bx := r.X + 1
+		backLbl := "← Files"
+		if a.ascii {
+			backLbl = "<- Files"
+		}
+		bw := a.drawPill(bx, y, " "+backLbl+" ", a.styles.Surface.Foreground(a.palette.Accent).Bold(true))
+		a.registerClick(core.Rect{X: bx, Y: y, W: bw, H: 1}, func() {
+			v.focusTree = true
+			v.selAnchor = -1
+		})
+		bx += bw + 1
+
+		// Right-aligned [@Agent] pill
+		refLbl := " @Agent "
+		rw := displayWidth(refLbl)
+		rightLimit := r.X + r.W - 1
+		if rightLimit-rw > bx+4 {
+			rx := rightLimit - rw
+			a.drawPill(rx, y, refLbl, a.styles.Surface.Foreground(a.palette.Info))
+			rel := snap.RelPath
+			a.registerClick(core.Rect{X: rx, Y: y, W: rw, H: 1}, func() {
+				ref := "@" + rel
+				if lo, hi, ok := v.selectedRange(); ok {
+					ref = fmt.Sprintf("@%s:L%d-L%d", rel, lo+1, hi+1)
+					v.selAnchor = -1
+				}
+				a.sendRefToAgent(ws, ref)
+			})
+			rightLimit = rx - 1
+		}
+		if avail := rightLimit - bx; avail > 2 {
+			pathLbl := snap.RelPath
+			if narrow {
+				pathLbl = filepath.Base(snap.RelPath)
+			}
+			a.put(bx, y, avail, fitLabel(pathLbl, avail), a.styles.Raised.Foreground(a.palette.Muted))
+		}
+		y++
+		h--
+	}
+
+	if snap.LoadErr != "" {
+		a.put(r.X+2, y+1, max(0, r.W-4), fitLabel("Error: "+snap.LoadErr, max(0, r.W-4)), a.styles.Danger)
+		return
+	}
+	if snap.Binary {
+		a.put(r.X+2, y+1, max(0, r.W-4), "Binary file preview not supported.", a.styles.Muted)
+		return
+	}
+	if len(snap.Lines) == 0 {
+		a.put(r.X+2, y+1, max(0, r.W-4), "Select a file on the left, or press Ctrl+P to Quick Open.", a.styles.Muted)
+		a.put(r.X+2, y+2, max(0, r.W-4), "Tip: Press v to select lines, then Enter or @ to reference in Agent.", a.styles.Info)
+		return
+	}
+
 	if v.searchMode || v.searchQuery != "" {
 		q := "Find: " + v.searchQuery
 		if v.searchMode {
 			q += "_"
 		}
-		a.fill(core.Rect{X: r.X, Y: y, W: r.W, H: 1}, a.styles.Raised)
-		a.put(r.X+1, y, max(0, r.W-2), fitLabel(q, max(0, r.W-2)), a.styles.Raised.Foreground(a.palette.Accent))
+		a.fill(core.Rect{X: r.X, Y: y, W: r.W, H: 1}, a.styles.Surface)
+		a.put(r.X+1, y, max(0, r.W-2), fitLabel(q, max(0, r.W-2)), a.styles.Surface.Foreground(a.palette.Accent))
 		y++
 		h--
+	}
+	if h <= 0 {
+		return
 	}
 
 	total := len(snap.Lines)
@@ -214,12 +270,15 @@ func (a *App) drawFilesCode(r core.Rect, snap core.FilePreviewSnapshot, v *files
 	if v.codeLine < v.codeScroll {
 		v.codeScroll = v.codeLine
 	}
-	if h > 0 && v.codeLine >= v.codeScroll+h {
+	if v.codeLine >= v.codeScroll+h {
 		v.codeScroll = v.codeLine - h + 1
 	}
 
 	gutterW := 5
-	codeW := max(1, r.W-gutterW-2)
+	if r.W < 24 {
+		gutterW = 4
+	}
+	codeW := max(1, r.W-gutterW-1)
 	selLo, selHi, hasSel := v.selectedRange()
 
 	for row := 0; row < min(h, total-v.codeScroll); row++ {
@@ -238,7 +297,8 @@ func (a *App) drawFilesCode(r core.Rect, snap core.FilePreviewSnapshot, v *files
 		if focused && lineIdx == v.codeLine {
 			numSt = tcell.StyleDefault.Background(bg).Foreground(a.palette.Accent).Bold(true)
 		}
-		a.put(r.X, lineY, gutterW, fmt.Sprintf("%4d ", lineIdx+1), numSt)
+		numFmt := fmt.Sprintf("%*d ", gutterW-1, lineIdx+1)
+		a.put(r.X, lineY, gutterW, numFmt, numSt)
 
 		var spans []syntax.Span
 		if lineIdx < len(snap.LineSpans) {
@@ -285,15 +345,15 @@ func (a *App) drawHighlightedLine(x, y, maxW int, line string, spans []syntax.Sp
 
 func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 	ws := a.mgr.ActiveWorkspace()
-	if ws == nil || ws.Files == nil {
+	if ws == nil {
 		return
 	}
-	v := a.filesView(ws.ID)
-
-	// Ensure selAnchor starts uninitialized (-1) on brand new filesPaneView
-	if v.selAnchor == 0 && v.focusTree {
-		v.selAnchor = -1
+	p := ws.ActivePane()
+	fc := paneFilesCtrl(ws, p)
+	if p == nil || fc == nil {
+		return
 	}
+	v := a.filesView(p.ID)
 
 	// Active filter typing inside file tree
 	if v.filterMode {
@@ -326,7 +386,7 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 			v.searchQuery = ""
 		case "enter":
 			v.searchMode = false
-			a.findNextInFile(ws.Files.Snapshot(), v, true)
+			a.findNextInFile(fc.Snapshot(), v, true)
 		case "backspace":
 			if len(v.searchQuery) > 0 {
 				r := []rune(v.searchQuery)
@@ -341,22 +401,23 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 	}
 
 	if name == "tab" {
-		v.focusTree = !v.focusTree
-		return
-	}
-	if name == "escape" {
-		if v.selAnchor >= 0 {
-			v.selAnchor = -1
-			return
+		if fc.Snapshot().RelPath != "" {
+			v.focusTree = !v.focusTree
 		}
-		a.mgr.FocusKind(core.PaneAgent)
-		a.focus = FocusAgentInput
 		return
 	}
 
 	if v.focusTree {
-		entries := ws.Files.Entries(v.filter)
+		entries := fc.Entries(v.filter)
 		switch name {
+		case "escape":
+			if v.filter != "" {
+				v.filter = ""
+				v.treeIdx = 0
+				return
+			}
+			a.mgr.FocusKind(core.PaneAgent)
+			a.focus = FocusAgentInput
 		case "/":
 			v.filterMode = true
 		case "j", "down":
@@ -367,13 +428,31 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 			if v.treeIdx > 0 {
 				v.treeIdx--
 			}
+		case "h", "left", "backspace":
+			// Collapse expanded dir, or jump back up to parent directory!
+			if v.treeIdx >= 0 && v.treeIdx < len(entries) {
+				ent := entries[v.treeIdx]
+				if ent.Dir && fc.IsExpanded(ent.Path) {
+					fc.ToggleDir(context.Background(), ent.Path)
+					return
+				}
+				if ent.Depth > 0 {
+					parentDir := filepath.Dir(ent.Path)
+					for i := v.treeIdx - 1; i >= 0; i-- {
+						if entries[i].Dir && entries[i].Path == parentDir {
+							v.treeIdx = i
+							return
+						}
+					}
+				}
+			}
 		case "enter", "l", "right":
 			if v.treeIdx >= 0 && v.treeIdx < len(entries) {
 				ent := entries[v.treeIdx]
 				if ent.Dir {
-					ws.Files.ToggleDir(context.Background(), ent.Path)
+					fc.ToggleDir(context.Background(), ent.Path)
 				} else {
-					_ = ws.Files.OpenFile(context.Background(), ent.Path)
+					_ = fc.OpenFile(context.Background(), ent.Path)
 					v.codeLine = 0
 					v.codeScroll = 0
 					v.selAnchor = -1
@@ -384,9 +463,23 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 		return
 	}
 
-	// Code viewer navigation & send-to-Agent integration
-	snap := ws.Files.Snapshot()
+	// Code viewer navigation & back-to-tree controls
+	snap := fc.Snapshot()
 	switch name {
+	case "escape":
+		if v.selAnchor >= 0 {
+			v.selAnchor = -1
+			return
+		}
+		if v.searchQuery != "" {
+			v.searchQuery = ""
+			return
+		}
+		// Always step back to the file tree first (critical on narrow panes!).
+		v.focusTree = true
+	case "backspace", "h", "left":
+		v.selAnchor = -1
+		v.focusTree = true
 	case "/":
 		v.searchMode = true
 		v.searchQuery = ""

@@ -32,6 +32,7 @@ type Pane struct {
 	ID    int
 	Kind  PaneKind
 	Agent *AgentController
+	Files *FilesController
 
 	// Terminal pane state (1..N tabs).
 	Terms     []*TerminalTab
@@ -291,8 +292,9 @@ func (m *WorkspaceManager) newPaneLocked(ws *Workspace, kind PaneKind) *Pane {
 			m.emitChange()
 		}()
 	case PaneFiles:
+		p.Files = NewFilesController(ws.Root, m.backend)
 		go func() {
-			_ = ws.Files.RefreshTree(context.Background())
+			_ = p.Files.RefreshTree(context.Background())
 			m.emitChange()
 		}()
 	}
@@ -641,39 +643,30 @@ func (m *WorkspaceManager) ToggleCompanion(kind PaneKind) *Pane {
 		return existing
 	}
 
-	// If there is already a single companion pane of another non-agent kind in a 2-pane layout,
-	// replace or reuse cleanly? Better: keep Terminal alive in background if switching to Diff/Files!
-	// For simplicity and zero process loss: if 2 panes exist and the second is Diff or Files (stateless),
-	// swap it in place; if Terminal is running, open or keep Terminal tab alive on ws!
+	// Open kind as its own first-class Pane without overwriting other open panes:
+	// - If only 1 pane is open -> split horizontally (54% Primary | 46% New Pane)
+	// - If >= 2 panes are open -> split the last non-agent pane vertically so Agent
+	//   keeps full height on the left and Term / Diff / Files stack cleanly on the right
+	//   without being squeezed into narrow vertical slivers.
 	leaves := ws.Layout.LeafIDs()
-	if len(leaves) == 2 {
-		otherID := leaves[1]
-		if otherID == ws.ActivePaneID && ws.Panes[leaves[0]].Kind != PaneAgent {
-			otherID = leaves[0]
-		}
-		other := ws.Panes[otherID]
-		if other != nil && other.Kind != PaneAgent && other.Kind != PaneTerminal {
-			// Replace lightweight Diff/Files companion cleanly.
-			newP := m.newPaneLocked(ws, kind)
-			leaf := ws.Layout.FindLeaf(otherID)
-			if leaf != nil {
-				leaf.PaneID = newP.ID
-				delete(ws.Panes, otherID)
-				ws.ActivePaneID = newP.ID
-				m.mu.Unlock()
-				m.emitChange()
-				return newP
+	targetID := ws.ActivePaneID
+	axis := SplitHorizontal
+	ratio := 0.54
+	if len(leaves) == 1 {
+		targetID = leaves[0]
+	} else {
+		axis = SplitVertical
+		ratio = 0.50
+		// Prefer splitting the last non-agent pane so Agent stays tall on the left.
+		for i := len(leaves) - 1; i >= 0; i-- {
+			if p := ws.Panes[leaves[i]]; p != nil && p.Kind != PaneAgent {
+				targetID = p.ID
+				break
 			}
 		}
 	}
-
-	// Open side-by-side next to the primary pane.
-	targetID := ws.ActivePaneID
-	if ap := ws.FindPaneByKind(PaneAgent); ap != nil {
-		targetID = ap.ID
-	}
 	newP := m.newPaneLocked(ws, kind)
-	ws.Layout.SplitLeaf(targetID, SplitHorizontal, newP.ID, 0.54)
+	ws.Layout.SplitLeaf(targetID, axis, newP.ID, ratio)
 	ws.ActivePaneID = newP.ID
 	m.mu.Unlock()
 	m.emitChange()

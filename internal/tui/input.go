@@ -217,12 +217,10 @@ func (a *App) handleGlobalKey(name string) bool {
 		a.jumpToPermission()
 		return true
 	case "alt+v":
-		_, _ = a.mgr.SplitActive(core.SplitHorizontal, core.PaneTerminal)
-		a.SyncFocusWithActivePane()
+		a.openSplitPickerModal(core.SplitHorizontal)
 		return true
 	case "alt+s":
-		_, _ = a.mgr.SplitActive(core.SplitVertical, core.PaneTerminal)
-		a.SyncFocusWithActivePane()
+		a.openSplitPickerModal(core.SplitVertical)
 		return true
 	case "alt+h", "alt+left":
 		if !a.mgr.Navigate(core.DirLeft) && a.sidebarOpen {
@@ -463,11 +461,15 @@ func (a *App) handleMouseScroll(x, y, delta int) {
 				t.Scroll = max(0, t.Scroll-delta)
 			}
 		case core.PaneDiff:
-			dv := a.diffView(ws.ID)
+			dv := a.diffView(p.ID)
 			dv.scroll = max(0, dv.scroll+delta)
 		case core.PaneFiles:
-			fv := a.filesView(ws.ID)
-			fv.codeScroll = max(0, fv.codeScroll+delta)
+			fv := a.filesView(p.ID)
+			if fv.focusTree {
+				fv.treeScroll = max(0, fv.treeScroll+delta)
+			} else {
+				fv.codeScroll = max(0, fv.codeScroll+delta)
+			}
 		}
 		return
 	}

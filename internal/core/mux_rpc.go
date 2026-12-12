@@ -234,7 +234,11 @@ func (m *WorkspaceManager) paneInfoLocked(ws *Workspace, p *Pane) daemon.MuxPane
 		sum := ws.Review.Summary()
 		info.Title = fmt.Sprintf("Diff (%d)", sum.PendingFiles)
 	case PaneFiles:
-		snap := ws.Files.Snapshot()
+		fc := p.Files
+		if fc == nil {
+			fc = ws.Files
+		}
+		snap := fc.Snapshot()
 		if snap.RelPath != "" {
 			info.Title = snap.RelPath
 		} else {
@@ -418,7 +422,11 @@ func (m *WorkspaceManager) muxCapture(req daemon.MuxCaptureRequest) (daemon.MuxC
 		}
 		text = b.String()
 	case PaneFiles:
-		snap := ws.Files.Snapshot()
+		fc := p.Files
+		if fc == nil {
+			fc = ws.Files
+		}
+		snap := fc.Snapshot()
 		text = strings.Join(snap.Lines, "\n")
 	}
 	m.mu.RUnlock()

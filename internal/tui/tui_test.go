@@ -123,11 +123,12 @@ func TestThreeTierInputRoutingAndPrefixParity(t *testing.T) {
 func TestFilesVisualSelectSendsReferenceToAgent(t *testing.T) {
 	app, _, _, _ := newTestApp(t, 140, 40)
 	ws := app.mgr.ActiveWorkspace()
-	if err := ws.Files.OpenFile(context.Background(), "main.go"); err != nil {
+	fp := app.mgr.FocusKind(core.PaneFiles)
+	fc := paneFilesCtrl(ws, fp)
+	if err := fc.OpenFile(context.Background(), "main.go"); err != nil {
 		t.Fatal(err)
 	}
-	app.mgr.FocusKind(core.PaneFiles)
-	fv := app.filesView(ws.ID)
+	fv := app.filesView(fp.ID)
 	fv.focusTree = false
 	fv.codeLine = 0
 	fv.selAnchor = -1
@@ -228,5 +229,74 @@ func TestTerminalCanBeClosedAllWays(t *testing.T) {
 	app.Draw()
 	if ws.FindPaneByKind(core.PaneTerminal) != nil || app.focus != FocusAgentInput {
 		t.Fatalf("expected Esc on exited terminal to close pane and focus Agent")
+	}
+}
+
+func TestAllPanesCoexistAndNarrowFilesBackNavigation(t *testing.T) {
+	app, scr, mt, dir := newTestApp(t, 140, 40)
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "nested.go"), []byte("package sub\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ws := app.mgr.ActiveWorkspace()
+
+	// Open Term, Diff, and Files -> all 4 panes (Agent + Term + Diff + Files) coexist as real panes!
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "t", tcell.ModAlt))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "d", tcell.ModAlt))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "f", tcell.ModAlt))
+	app.Draw()
+	if got := len(ws.Layout.LeafIDs()); got != 4 {
+		t.Fatalf("expected 4 independent panes (Agent+Term+Diff+Files), got %d", got)
+	}
+
+	// Shrink terminal so the Files pane is narrow (< 44 cols) and verify open + back navigation!
+	mt.SetSize(vt.Coord{X: 68, Y: 22})
+	scr.Sync()
+	fp := ws.FindPaneByKind(core.PaneFiles)
+	fv := app.filesView(fp.ID)
+	fc := paneFilesCtrl(ws, fp)
+	_ = fc.RefreshTree(context.Background())
+	fv.focusTree = true
+	app.Draw()
+
+	// Open main.go inside narrow Files pane -> shows code view with clickable [← Files] bar
+	if err := fc.OpenFile(context.Background(), "main.go"); err != nil {
+		t.Fatal(err)
+	}
+	fv.focusTree = false
+	app.focus = FocusFiles
+	app.Draw()
+	txt := screenText(scr)
+	if !strings.Contains(txt, "Files") {
+		t.Fatalf("expected [← Files] back button visible in narrow Files pane:\n%s", txt)
+	}
+
+	// Press Esc from code viewer -> steps back to file tree (NOT straight out to Agent!)
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
+	app.Draw()
+	if !fv.focusTree || app.focus != FocusFiles {
+		t.Fatalf("expected Esc in code viewer to return to file tree; focusTree=%v focus=%v", fv.focusTree, app.focus)
+	}
+
+	// Switch back to code viewer and verify Backspace also returns to file tree
+	fv.focusTree = false
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyBackspace, "", tcell.ModNone))
+	app.Draw()
+	if !fv.focusTree {
+		t.Fatalf("expected Backspace in code viewer to return to file tree")
+	}
+
+	// Click [← Files] pill in narrow code viewer -> returns to file tree
+	fv.focusTree = false
+	app.Draw()
+	backBtnX := fp.Rect.X + 3
+	backBtnY := fp.Rect.Y + 1
+	app.HandleEvent(tcell.NewEventMouse(backBtnX, backBtnY, tcell.Button1, tcell.ModNone))
+	app.HandleEvent(tcell.NewEventMouse(backBtnX, backBtnY, tcell.ButtonNone, tcell.ModNone))
+	app.Draw()
+	if !fv.focusTree {
+		t.Fatalf("expected clicking [← Files] button to return to file tree")
 	}
 }

@@ -233,13 +233,11 @@ func (a *App) openCommandPalette() {
 		{Label: "Jump to Pending Permission", Detail: "Focus workspace waiting for approval", Badge: "Alt+P", Action: func() {
 			a.jumpToPermission()
 		}},
-		{Label: "Split Right (Terminal)", Detail: "Free BSP horizontal split", Badge: "Alt+V", Action: func() {
-			_, _ = a.mgr.SplitActive(core.SplitHorizontal, core.PaneTerminal)
-			a.SyncFocusWithActivePane()
+		{Label: "Split Right (Choose Pane…)", Detail: "Split horizontally with Agent / Terminal / Diff / Files", Badge: "Alt+V", Action: func() {
+			a.openSplitPickerModal(core.SplitHorizontal)
 		}},
-		{Label: "Split Down (Terminal)", Detail: "Free BSP vertical split", Badge: "Alt+S", Action: func() {
-			_, _ = a.mgr.SplitActive(core.SplitVertical, core.PaneTerminal)
-			a.SyncFocusWithActivePane()
+		{Label: "Split Down (Choose Pane…)", Detail: "Split vertically with Agent / Terminal / Diff / Files", Badge: "Alt+S", Action: func() {
+			a.openSplitPickerModal(core.SplitVertical)
 		}},
 		{Label: "Toggle Pane Zoom", Detail: "Maximize or restore active pane", Badge: "Alt+Z", Action: func() {
 			a.mgr.ToggleZoom()
@@ -304,9 +302,13 @@ func (a *App) openQuickOpenModal() {
 		items = append(items, ModalItem{
 			Label: r,
 			Action: func() {
-				_ = ws.Files.OpenFile(context.Background(), r)
-				a.mgr.FocusKind(core.PaneFiles)
-				fv := a.filesView(ws.ID)
+				fp := a.mgr.FocusKind(core.PaneFiles)
+				if fp == nil {
+					return
+				}
+				fc := paneFilesCtrl(ws, fp)
+				_ = fc.OpenFile(context.Background(), r)
+				fv := a.filesView(fp.ID)
 				fv.focusTree = false
 				fv.codeLine = 0
 				fv.codeScroll = 0
@@ -321,6 +323,37 @@ func (a *App) openQuickOpenModal() {
 		Hint:        "Enter opens file in Read-Only preview · Esc cancels",
 		Filterable:  true,
 		Items:       items,
+	})
+}
+
+func (a *App) openSplitPickerModal(axis core.SplitAxis) {
+	dirLbl := "Right"
+	if axis == core.SplitVertical {
+		dirLbl = "Down"
+	}
+	a.openModal(&Modal{
+		Title:       "Split " + dirLbl + " — Choose Pane Type",
+		Placeholder: "Select pane type…",
+		Hint:        "Enter splits active pane · Esc cancels",
+		Filterable:  true,
+		Items: []ModalItem{
+			{Label: "Terminal Pane", Detail: "Live PTY shell in current workspace", Badge: "term", Action: func() {
+				_, _ = a.mgr.SplitActive(axis, core.PaneTerminal)
+				a.SyncFocusWithActivePane()
+			}},
+			{Label: "Files Pane (Read-Only)", Detail: "Independent file browser & syntax viewer", Badge: "files", Action: func() {
+				_, _ = a.mgr.SplitActive(axis, core.PaneFiles)
+				a.SyncFocusWithActivePane()
+			}},
+			{Label: "Diff Review Pane", Detail: "Multi-file Hunk Diff review", Badge: "diff", Action: func() {
+				_, _ = a.mgr.SplitActive(axis, core.PaneDiff)
+				a.SyncFocusWithActivePane()
+			}},
+			{Label: "Agent Pane", Detail: "Additional concurrent AI Agent session", Badge: "agent", Action: func() {
+				_, _ = a.mgr.SplitActive(axis, core.PaneAgent)
+				a.SyncFocusWithActivePane()
+			}},
+		},
 	})
 }
 

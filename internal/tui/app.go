@@ -232,20 +232,20 @@ func (a *App) agentView(paneID int) *agentPaneView {
 	return v
 }
 
-func (a *App) diffView(wsID int) *diffPaneView {
-	v, ok := a.diffViews[wsID]
+func (a *App) diffView(paneID int) *diffPaneView {
+	v, ok := a.diffViews[paneID]
 	if !ok {
 		v = &diffPaneView{}
-		a.diffViews[wsID] = v
+		a.diffViews[paneID] = v
 	}
 	return v
 }
 
-func (a *App) filesView(wsID int) *filesPaneView {
-	v, ok := a.filesViews[wsID]
+func (a *App) filesView(paneID int) *filesPaneView {
+	v, ok := a.filesViews[paneID]
 	if !ok {
-		v = &filesPaneView{focusTree: true}
-		a.filesViews[wsID] = v
+		v = newFilesPaneView()
+		a.filesViews[paneID] = v
 	}
 	return v
 }

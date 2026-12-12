@@ -18,16 +18,16 @@ type diffPaneView struct {
 }
 
 func (a *App) drawDiffPane(ws *core.Workspace, p *core.Pane, r core.Rect, focused bool) {
-	if ws == nil || ws.Review == nil {
+	if ws == nil || p == nil || ws.Review == nil {
 		return
 	}
-	v := a.diffView(ws.ID)
+	v := a.diffView(p.ID)
 	files := ws.Review.Files()
 	sum := ws.Review.Summary()
 
-	title := "Δ Diff Review"
+	title := "Δ Diff"
 	if a.ascii {
-		title = "D Diff Review"
+		title = "D Diff"
 	}
 	badge := "clean"
 	badgeSt := a.styles.Muted
@@ -58,23 +58,26 @@ func (a *App) drawDiffPane(ws *core.Workspace, p *core.Pane, r core.Rect, focuse
 		v.hunkIdx = max(0, len(curFile.Hunks)-1)
 	}
 
-	// Split inner area: left changed file list (when wide enough) + right hunk diff
-	listW := 0
-	if inner.W >= 48 {
-		listW = min(26, inner.W/3)
-	}
-	diffR := inner
-	if listW > 0 {
-		listR := core.Rect{X: inner.X, Y: inner.Y, W: listW, H: inner.H}
-		a.drawDiffFileList(listR, files, v, focused && v.focusFiles)
-		g := a.glyphs()
-		for y := inner.Y; y < inner.Y+inner.H; y++ {
-			a.put(inner.X+listW, y, 1, g.v, a.styles.Border)
+	// Narrow pane: switch cleanly between changed file list and diff content.
+	narrow := inner.W < 48
+	if narrow {
+		if v.focusFiles {
+			a.drawDiffFileList(inner, files, v, focused)
+			return
 		}
-		diffR = core.Rect{X: inner.X + listW + 1, Y: inner.Y, W: inner.W - listW - 1, H: inner.H}
+		a.drawDiffContent(inner, curFile, len(files), v, focused, true)
+		return
 	}
 
-	a.drawDiffContent(diffR, curFile, v, focused && !v.focusFiles)
+	listW := min(26, inner.W/3)
+	listR := core.Rect{X: inner.X, Y: inner.Y, W: listW, H: inner.H}
+	a.drawDiffFileList(listR, files, v, focused && v.focusFiles)
+	g := a.glyphs()
+	for y := inner.Y; y < inner.Y+inner.H; y++ {
+		a.put(inner.X+listW, y, 1, g.v, a.styles.Border)
+	}
+	diffR := core.Rect{X: inner.X + listW + 1, Y: inner.Y, W: inner.W - listW - 1, H: inner.H}
+	a.drawDiffContent(diffR, curFile, len(files), v, focused && !v.focusFiles, false)
 }
 
 func (a *App) drawDiffFileList(r core.Rect, files []*review.File, v *diffPaneView, focused bool) {
@@ -107,23 +110,38 @@ func (a *App) drawDiffFileList(r core.Rect, files []*review.File, v *diffPaneVie
 			v.fileIdx = idx
 			v.hunkIdx = 0
 			v.scroll = 0
+			v.focusFiles = false
 		})
 	}
 }
 
-func (a *App) drawDiffContent(r core.Rect, f *review.File, v *diffPaneView, focused bool) {
+func (a *App) drawDiffContent(r core.Rect, f *review.File, fileCount int, v *diffPaneView, focused bool, narrow bool) {
 	if r.W < 6 || r.H < 3 {
 		return
 	}
-	// Header line with file path, mode toggle, and accept/reject action pills
+	// Header line with clickable [← Files] pill, file path, and view mode
 	hdrR := core.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}
 	a.fill(hdrR, a.styles.Raised)
+	x := r.X
+	if narrow || fileCount > 1 {
+		backLbl := fmt.Sprintf(" ← Files(%d) ", fileCount)
+		if a.ascii {
+			backLbl = fmt.Sprintf(" <- Files(%d) ", fileCount)
+		}
+		bw := a.drawPill(x, r.Y, backLbl, a.styles.Surface.Foreground(a.palette.Accent).Bold(true))
+		a.registerClick(core.Rect{X: x, Y: r.Y, W: bw, H: 1}, func() {
+			v.focusFiles = true
+		})
+		x += bw + 1
+	}
 	modeLbl := "Unified"
 	if v.sideBySide {
 		modeLbl = "Split"
 	}
-	hdr := fmt.Sprintf(" %s  (%d hunks · %s)", f.RelPath, len(f.Hunks), modeLbl)
-	a.put(r.X, r.Y, r.W, fitLabel(hdr, r.W), a.styles.Raised.Bold(true))
+	hdr := fmt.Sprintf("%s (%d hunks · %s)", f.RelPath, len(f.Hunks), modeLbl)
+	if avail := r.X + r.W - x; avail > 2 {
+		a.put(x, r.Y, avail, fitLabel(hdr, avail), a.styles.Raised.Bold(true))
+	}
 
 	bodyR := core.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: r.H - 1}
 	if bodyR.H <= 0 {
@@ -281,7 +299,11 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 	if ws == nil || ws.Review == nil {
 		return
 	}
-	v := a.diffView(ws.ID)
+	p := ws.ActivePane()
+	if p == nil {
+		return
+	}
+	v := a.diffView(p.ID)
 	files := ws.Review.Files()
 
 	if name == "g" && e.Str() == "g" {
@@ -290,6 +312,10 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 		return
 	}
 	if name == "escape" {
+		if !v.focusFiles && len(files) > 0 {
+			v.focusFiles = true
+			return
+		}
 		a.mgr.FocusKind(core.PaneAgent)
 		a.focus = FocusAgentInput
 		return
@@ -301,6 +327,14 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 	switch name {
 	case "tab":
 		v.focusFiles = !v.focusFiles
+	case "backspace", "h", "left":
+		if !v.focusFiles {
+			v.focusFiles = true
+		}
+	case "l", "right":
+		if v.focusFiles {
+			v.focusFiles = false
+		}
 	case "v":
 		v.sideBySide = !v.sideBySide
 	case "j", "down":
@@ -350,10 +384,17 @@ func (a *App) handleDiffKey(e *tcell.EventKey, name string) {
 	case "o":
 		if v.fileIdx >= 0 && v.fileIdx < len(files) {
 			rel := files[v.fileIdx].RelPath
-			_ = ws.Files.OpenFile(context.Background(), rel)
-			a.mgr.FocusKind(core.PaneFiles)
-			a.filesView(ws.ID).focusTree = false
-			a.focus = FocusFiles
+			fp := a.mgr.FocusKind(core.PaneFiles)
+			if fp != nil {
+				fc := paneFilesCtrl(ws, fp)
+				_ = fc.OpenFile(context.Background(), rel)
+				fv := a.filesView(fp.ID)
+				fv.focusTree = false
+				fv.codeLine = 0
+				fv.codeScroll = 0
+				fv.selAnchor = -1
+				a.focus = FocusFiles
+			}
 		}
 	default:
 		switch e.Str() {
