@@ -466,7 +466,11 @@ func (a *App) handleMouseScroll(x, y, delta int) {
 			}
 		case core.PaneDiff:
 			dv := a.diffView(p.ID)
-			dv.scroll = max(0, dv.scroll+delta)
+			if dv.showPR {
+				dv.prScroll = max(0, dv.prScroll+delta)
+			} else {
+				dv.scroll = max(0, dv.scroll+delta)
+			}
 		case core.PaneFiles:
 			fv := a.filesView(p.ID)
 			scrollTree := fv.focusTree

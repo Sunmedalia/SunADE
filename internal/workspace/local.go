@@ -326,6 +326,26 @@ func (l *LocalBackend) GitBranches(ctx context.Context, root string) ([]gitservi
 	return gitservice.Branches(l.toolCtx(ctx), root)
 }
 
+func (l *LocalBackend) GitSwitchBranch(ctx context.Context, root, name string) error {
+	return gitservice.SwitchBranch(l.toolCtx(ctx), root, name)
+}
+
+func (l *LocalBackend) GitViewPullRequest(ctx context.Context, root string, number int) (*gitservice.PullRequest, error) {
+	return gitservice.ViewPullRequest(l.toolCtx(ctx), root, number)
+}
+
+func (l *LocalBackend) GitListPullRequests(ctx context.Context, root string, limit int) ([]gitservice.PRSummary, error) {
+	return gitservice.ListPullRequests(l.toolCtx(ctx), root, limit)
+}
+
+func (l *LocalBackend) GitOpenPullRequest(ctx context.Context, root string, number int) error {
+	return gitservice.OpenPullRequestInBrowser(l.toolCtx(ctx), root, number)
+}
+
+func (l *LocalBackend) GitReadReviewBase(ctx context.Context, root, relPath string, fromHEAD bool) (string, bool, error) {
+	return gitservice.ReadReviewBase(l.toolCtx(ctx), root, relPath, fromHEAD)
+}
+
 func (l *LocalBackend) GitReadBaseContent(ctx context.Context, root, relPath string) (string, bool, error) {
 	return gitservice.ReadBaseContent(l.toolCtx(ctx), root, relPath)
 }

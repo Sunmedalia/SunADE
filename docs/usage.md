@@ -47,6 +47,7 @@ dodo 是终端原生的 AI Agent 工作台。本文按“先建立概念 → 再
 - `Files` `Diff` `Term`：副面板开关。**高亮**表示正在显示；带 `•` 表示**已隐藏但仍在运行**；普通样式表示未打开。点击即在“显示 / 隐藏”之间切换。窄屏时缩写为 `F` `D` `T`。
 - `Cmd`：打开命令面板（同 `Ctrl+K`）。
 - `+ Tab`：只有一个 Tab 时出现在这里；有多个 Tab 时移到 Tab 栏。
+- `⎇ 分支名 ▾`：点击列出当前仓库的全部本地分支（当前分支置顶，标注 `current` / `worktree` / 上游）。可输入过滤；选中其他分支并确认后执行 `git switch`，被其他 worktree 占用的分支不可切换。切换会同步更新所有共用该目录的 Task，并按新 HEAD 重建它们的 Diff 审阅基线；重建完成前 Accept / Reject 暂不可用；同一目录同时只能进行一次切换。若 `git switch` 报错（例如 `post-checkout` hook 失败）但 HEAD 实际已改变或无法确认，仍会按实际 checkout 更新 Task 并重建（或清空）审阅基线，并单独提示该错误。基线无法安全读取的改动文件（读取失败、二进制或过大）不会进入审阅列表，以免 Reject 误删或覆盖内容，而是在 Diff 面板顶部列出，按 `g` 重试。侧栏 Worktree Task 下的分支行同样可点击。命令面板中为 `Git: Local Branches…`。
 - 右侧状态：`ZOOM`（当前面板已放大，点击还原）、运行中的 Agent 数、`Δn` 待审阅文件数（点击打开 Diff）、`⚠ n perm` 待审批的权限请求（点击跳转）。
 
 **Tab 栏**：只有一个 Tab 时不显示，把这一行留给内容区。Tab 名称默认取第一个面板（Agent 名称或 `Term` / `Diff` / `Files`），可在命令面板中重命名。活动 Tab 带 `×` 关闭按钮；放不下的 Tab 收进 `Tabs` 选择器。
@@ -136,6 +137,22 @@ Diff 面板汇总当前 Task 中 Agent 的改动以及 Git 工作区的改动，
 | `A` / `R` | 接受 / 拒绝整个文件 |
 | `v` | 切换 Unified / Side-by-Side |
 | `o` | 在 Files 面板中打开当前文件 |
+| `p` | 在 `Changes` 与 `Pull Request` 视图之间切换（也可点击面板顶部的标签） |
+
+Diff 审阅基线绑定到当时的 checkout（HEAD 与分支）。如果在终端里提交或切换了分支，下次刷新或执行 Accept / Reject 时会发现 checkout 已变化：审阅按新 HEAD 重建，本次操作被拒绝，所有共用该目录的 Task 的分支名同步更新。Git 新增文件的基线优先取 HEAD，HEAD 中没有时取暂存区（stage 0），因此对已暂存的新文件执行 Reject 会恢复为暂存内容，而不是删除文件。Reject 写盘前会核对磁盘内容是否与审阅时一致；工作区文件变为二进制或在刷新后又被修改时会拒绝写入，并提示按 `g` 刷新。
+
+**Pull Request 视图**通过 GitHub CLI（需安装 `gh` 并 `gh auth login`）展示当前分支的 PR：编号、标题、状态（Open / Draft / Merged / Closed）、作者、`head → base`、增删行数与文件数、评论数、Review 结论、可合并状态、CI Checks 明细、各 Reviewer 最新结论和描述正文；下方列出仓库的 Open PR（每次加载最新 30 条，超出时按 `m` 再加载 30 条，或按 `#` 输入编号直接打开任意 PR），点击可查看任一 PR 的详情。每个 Diff 面板独立记住自己正在查看的 PR；切换分支后自动重新获取。命令面板中为 `Git: Pull Request`。
+
+| 键 | 功能 |
+|---|---|
+| `g` | 重新拉取 PR 信息 |
+| `j/k`、`Ctrl+D/U`、鼠标滚轮 | 滚动 |
+| `n` / `N` | 查看下一个 / 上一个 Open PR |
+| `c` | 回到当前分支的 PR |
+| `m` | 加载更多 Open PR |
+| `#` | 按编号打开 PR |
+| `w` | 在浏览器中打开 PR（`gh pr view --web`） |
+| `p` / `Esc` | 返回改动列表 |
 
 ### Files（只读）
 
