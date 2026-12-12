@@ -93,6 +93,35 @@ func (a *App) showBranchModal(wsID int, root string, branches []gitservice.Branc
 	})
 }
 
+// branchSwitchMessage describes the outcome of a branch switch. A switch can
+// fail in git, leave the resulting branch unconfirmed, and fail to rebuild the
+// Diff review independently, so each combination is reported as it is.
+func branchSwitchMessage(target, branch string, issues int, err error) string {
+	const retry = " (g in Diff retries)"
+	incomplete := errors.Is(err, core.ErrSwitchIncomplete)
+	unconfirmed := errors.Is(err, core.ErrCheckoutUnconfirmed)
+	rebuildFailed := errors.Is(err, core.ErrReviewRebuild)
+	switch {
+	case incomplete && unconfirmed && rebuildFailed:
+		return "Switch to " + target + " reported an error and the current branch could not be confirmed; old Diff baselines were cleared, rebuild failed" + retry + ": " + err.Error()
+	case incomplete && unconfirmed:
+		return "Switch to " + target + " reported an error and the current branch could not be confirmed; Diff baselines were rebuilt from the current HEAD: " + err.Error()
+	case incomplete && rebuildFailed:
+		return "Checkout changed to " + branch + ", but git reported an error (hook?) and the Diff review rebuild failed" + retry + ": " + err.Error()
+	case incomplete:
+		return "Checkout changed to " + branch + ", but git reported an error (hook?); Diff baselines were rebuilt: " + err.Error()
+	case rebuildFailed:
+		return "Switched to " + branch + ", but the Diff review rebuild failed" + retry + ": " + err.Error()
+	case err != nil:
+		return "Switch failed: " + err.Error()
+	}
+	msg := "Switched to " + branch
+	if issues > 0 {
+		msg += fmt.Sprintf(" · %d changed file(s) not reviewable, see Diff", issues)
+	}
+	return msg
+}
+
 // checkoutBranch returns the branch recorded for a task on root, or def.
 func (a *App) checkoutBranch(root, def string) string {
 	for _, ws := range a.mgr.Workspaces() {
@@ -141,20 +170,7 @@ func (a *App) confirmSwitchBranch(wsID int, root string, b gitservice.Branch) {
 			err := finish(ctx, name)
 			a.Post(func() {
 				a.invalidatePRDetails(root)
-				switch {
-				case errors.Is(err, core.ErrSwitchIncomplete):
-					a.Toast("Checkout changed to " + a.checkoutBranch(root, name) + ", but git reported an error (hook?); Diff baseline rebuilt: " + err.Error())
-				case errors.Is(err, core.ErrReviewRebuild):
-					a.Toast("Switched to " + name + ", but Diff review rebuild failed (g in Diff retries): " + err.Error())
-				case err != nil:
-					a.Toast("Switch failed: " + err.Error())
-				default:
-					msg := "Switched to " + name
-					if n := a.reviewIssueCount(root); n > 0 {
-						msg += fmt.Sprintf(" · %d changed file(s) not reviewable, see Diff", n)
-					}
-					a.Toast(msg)
-				}
+				a.Toast(branchSwitchMessage(name, a.checkoutBranch(root, name), a.reviewIssueCount(root), err))
 			})
 		}()
 	})

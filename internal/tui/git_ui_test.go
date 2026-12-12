@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -160,5 +162,44 @@ func TestPRDetailFollowsEachPaneSelection(t *testing.T) {
 	app.ensurePR(ws, branchMode)
 	if nd := st.details[prKey(0, "main")]; nd == nil || nd.seq <= staleSeq {
 		t.Fatal("refetch must use a newer request id")
+	}
+}
+
+func TestBranchSwitchMessageReflectsEveryOutcome(t *testing.T) {
+	gitErr := errors.New("hook exited 1")
+	wrap := func(errs ...error) error {
+		var out []error
+		for _, e := range errs {
+			out = append(out, fmt.Errorf("%w: %v", e, gitErr))
+		}
+		return errors.Join(out...)
+	}
+	cases := []struct {
+		name      string
+		err       error
+		issues    int
+		want, not []string
+	}{
+		{"success", nil, 0, []string{"Switched to main"}, []string{"not reviewable"}},
+		{"success with issues", nil, 2, []string{"Switched to main", "2 changed file(s) not reviewable"}, nil},
+		{"plain failure", gitErr, 0, []string{"Switch failed"}, []string{"Checkout changed"}},
+		{"hook after checkout", wrap(core.ErrSwitchIncomplete), 0, []string{"Checkout changed to main", "rebuilt"}, []string{"failed", "could not be confirmed"}},
+		{"hook and rebuild failure", wrap(core.ErrSwitchIncomplete, core.ErrReviewRebuild), 0, []string{"Checkout changed to main", "rebuild failed", "g in Diff retries"}, []string{"were rebuilt"}},
+		{"unconfirmed, rebuilt", wrap(core.ErrSwitchIncomplete, core.ErrCheckoutUnconfirmed), 0, []string{"could not be confirmed", "rebuilt from the current HEAD"}, []string{"Checkout changed", "rebuild failed"}},
+		{"unconfirmed and rebuild failure", wrap(core.ErrSwitchIncomplete, core.ErrCheckoutUnconfirmed, core.ErrReviewRebuild), 0, []string{"could not be confirmed", "cleared", "rebuild failed", "g in Diff retries"}, []string{"Checkout changed", "were rebuilt"}},
+		{"rebuild failure only", wrap(core.ErrReviewRebuild), 0, []string{"Switched to main", "rebuild failed", "g in Diff retries"}, nil},
+	}
+	for _, c := range cases {
+		msg := branchSwitchMessage("main", "main", c.issues, c.err)
+		for _, w := range c.want {
+			if !strings.Contains(msg, w) {
+				t.Errorf("%s: %q lacks %q", c.name, msg, w)
+			}
+		}
+		for _, n := range c.not {
+			if strings.Contains(msg, n) {
+				t.Errorf("%s: %q must not claim %q", c.name, msg, n)
+			}
+		}
 	}
 }

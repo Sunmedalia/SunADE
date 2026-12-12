@@ -373,8 +373,8 @@ func TestBranchSwitchHookFailureAfterCheckoutRebuildsBaselines(t *testing.T) {
 	}
 
 	err := switchTo(t, mgr, dir, "main")
-	if !errors.Is(err, ErrSwitchIncomplete) {
-		t.Fatalf("expected ErrSwitchIncomplete, got %v", err)
+	if !errors.Is(err, ErrSwitchIncomplete) || errors.Is(err, ErrCheckoutUnconfirmed) || errors.Is(err, ErrReviewRebuild) {
+		t.Fatalf("expected only ErrSwitchIncomplete, got %v", err)
 	}
 	if got := mgr.WorkspaceBranch(ws); got != "main" {
 		t.Fatalf("task should follow the actual checkout, got %q", got)
@@ -400,8 +400,11 @@ func TestBranchSwitchUnconfirmedHeadClearsBaselines(t *testing.T) {
 	fb.failSwitch.Store(true)
 	fb.failStatus.Store(true)
 	err := switchTo(t, mgr, dir, "main")
-	if !errors.Is(err, ErrSwitchIncomplete) || !errors.Is(err, ErrReviewRebuild) {
-		t.Fatalf("expected incomplete switch and rebuild failure, got %v", err)
+	if !errors.Is(err, ErrSwitchIncomplete) || !errors.Is(err, ErrCheckoutUnconfirmed) || !errors.Is(err, ErrReviewRebuild) {
+		t.Fatalf("expected incomplete, unconfirmed switch and rebuild failure, got %v", err)
+	}
+	if got := mgr.WorkspaceBranch(ws); got != "feature" {
+		t.Fatalf("an unconfirmed checkout must not relabel the task, got %q", got)
 	}
 	if ws.Review.Reloading() || ws.Review.Summary().PendingFiles != 0 || len(ws.Review.Issues()) == 0 {
 		t.Fatalf("old baselines must be cleared with a retryable issue: files=%+v issues=%+v", ws.Review.Files(), ws.Review.Issues())

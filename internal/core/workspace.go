@@ -436,6 +436,11 @@ var ErrReviewRebuild = errors.New("switched branch, but the Diff review could no
 // review baselines rebuilt for the new HEAD anyway.
 var ErrSwitchIncomplete = errors.New("git switch reported an error, but the checkout changed")
 
+// ErrCheckoutUnconfirmed accompanies ErrSwitchIncomplete when the branch
+// after the failed switch could not be read; task branch labels are left as
+// they were.
+var ErrCheckoutUnconfirmed = errors.New("the resulting branch could not be confirmed")
+
 // BeginBranchSwitch freezes the Diff review of every task whose checkout is
 // root, so no Accept/Reject can write an old baseline while HEAD moves. Call
 // it on the UI loop; the returned function runs `git switch` (blocking), then
@@ -511,6 +516,9 @@ func (m *WorkspaceManager) BeginBranchSwitch(root string) (func(ctx context.Cont
 		var errs []error
 		if switchErr != nil {
 			errs = append(errs, fmt.Errorf("%w: %v", ErrSwitchIncomplete, switchErr))
+			if afterErr != nil {
+				errs = append(errs, fmt.Errorf("%w: %v", ErrCheckoutUnconfirmed, afterErr))
+			}
 		}
 		if rebuildErr != nil {
 			errs = append(errs, fmt.Errorf("%w: %v", ErrReviewRebuild, rebuildErr))
