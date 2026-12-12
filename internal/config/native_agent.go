@@ -248,6 +248,7 @@ func (u AgentUIConfig) EffectiveShowTimestamps() bool {
 
 // NativeAgentConfig configures Dodo's built-in Go Agent Harness.
 type NativeAgentConfig struct {
+	BackgroundCompaction     bool                         `json:"backgroundCompaction,omitempty"`
 	Enabled                  *bool                        `json:"enabled,omitempty"`
 	DefaultProvider          string                       `json:"defaultProvider,omitempty"`
 	DefaultModel             string                       `json:"defaultModel,omitempty"`

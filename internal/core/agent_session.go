@@ -1474,16 +1474,17 @@ func (a *AgentController) appendItemLocked(it TranscriptItem) {
 	a.items = append(a.items, it)
 }
 
-func (a *AgentController) appendDeltaLocked(kind ItemKind, text string) {
+func (a *AgentController) appendDeltaLocked(kind ItemKind, text, stepID string) {
 	if text == "" {
 		return
 	}
-	if n := len(a.items); n > 0 && a.items[n-1].Kind == kind && !a.items[n-1].Finished {
+	if n := len(a.items); n > 0 && a.items[n-1].Kind == kind && a.items[n-1].StepID == stepID && !a.items[n-1].Finished {
 		a.items[n-1].Text += text
 		return
 	}
 	a.appendItemLocked(TranscriptItem{
 		Kind:      kind,
+		StepID:    stepID,
 		Text:      text,
 		Collapsed: kind == ItemThinking,
 		CreatedAt: time.Now(),

@@ -154,7 +154,12 @@ func runNativeAgentCLI(cfg config.Config, opts agentCLIOptions) (int, error) {
 		cfgDir = filepath.Dir(cfg.FilePath)
 	}
 	workspaceMCPTrusted := resolveCLIWorkspaceMCPTrust(cfg, ws, opts.TrustWorkspaceMCP)
+	streamOutput := harness.StreamAppendText
+	if opts.JSONOutput {
+		streamOutput = harness.StreamResettable
+	}
 	sess, err := harness.NewSession(harness.Options{
+		StreamOutput:        streamOutput,
 		AgentName:           config.NativeAgentID,
 		WorkspaceKey:        ws,
 		ConfigDir:           cfgDir,
@@ -182,7 +187,7 @@ func runNativeAgentCLI(cfg config.Config, opts agentCLIOptions) (int, error) {
 					status = "error"
 				}
 				fmt.Fprintf(os.Stderr, "\n[tool:%s %s] %s\n", ev.ToolName, status, ev.Title)
-			case harness.EventSystemNotice:
+			case harness.EventSystemNotice, harness.EventVerification:
 				fmt.Fprintf(os.Stderr, "\n[harness] %s\n", ev.Text)
 			}
 		},

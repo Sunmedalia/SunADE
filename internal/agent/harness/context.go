@@ -2,6 +2,8 @@ package harness
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -207,6 +209,46 @@ Core Operating Rules:
 	}
 }
 
+func prunedResult(p llm.ContentPart, prior []llm.Message) string {
+	preview := safeUTF8Prefix(p.Text, 240)
+	var hint string
+	switch p.ToolName {
+	case "Read", "Edit", "MultiEdit", "Write":
+		if len(prior) > 0 {
+			for _, call := range prior[len(prior)-1].Parts {
+				if call.Type != "tool_use" || call.ToolCallID != p.ToolCallID {
+					continue
+				}
+				var args struct {
+					Path          string `json:"file_path"`
+					Offset, Limit int
+				}
+				if json.Unmarshal(call.Input, &args) == nil {
+					hint = safeUTF8Prefix(args.Path, 160)
+					if p.ToolName == "Read" {
+						hint += fmt.Sprintf(" offset=%d limit=%d", args.Offset, args.Limit)
+					}
+				}
+				break
+			}
+		}
+	case "Bash":
+		preview = safeUTF8Prefix(p.Text, 120) + "\n...\n" + safeUTF8Suffix(p.Text, 360)
+	case "Grep", "Glob":
+		preview = safeUTF8Prefix(p.Text, 320) + "\n...\n" + safeUTF8Suffix(p.Text, 100)
+	case "spawn_subagent":
+		var result SubagentResult
+		if json.Unmarshal([]byte(p.Text), &result) == nil {
+			preview = result.Status + " " + result.StopReason + "\n" + safeUTF8Prefix(result.Report, 360)
+		}
+	default:
+		if p.IsError {
+			preview += "\n" + safeUTF8Suffix(p.Text, 160)
+		}
+	}
+	return fmt.Sprintf("%s\n... [pruned %s output: %d bytes total, sha256=%x %s]", preview, p.ToolName, len(p.Text), sha256.Sum256([]byte(p.Text)), hint)
+}
+
 // MicroCompactUpTo applies pressure-gated non-destructive pruning on a copy of
 // messages, compacting oversized tool_result payloads ONLY for indices < cutoff.
 // Keeping cutoff fixed (0 during normal operation) keeps the prompt prefix
@@ -231,12 +273,7 @@ func MicroCompactUpTo(messages []llm.Message, cutoff int) ([]llm.Message, int) {
 				if newParts == nil {
 					newParts = append([]llm.ContentPart(nil), m.Parts...)
 				}
-				preview := safeUTF8Prefix(p.Text, 240)
-				if nl := strings.LastIndexByte(preview, '\n'); nl > 80 {
-					preview = preview[:nl]
-				}
-				newParts[j].Text = fmt.Sprintf("%s\n... [pruned %s output: %d bytes omitted; re-run tool if full text is needed]",
-					preview, p.ToolName, len(p.Text)-len(preview))
+				newParts[j].Text = prunedResult(p, messages[:i])
 				compactedCount++
 			}
 		}
@@ -352,7 +389,10 @@ func BuildCompactionTranscript(msgs []llm.Message, maxBytes int) string {
 		}
 		transcript.WriteByte('\n')
 	}
-	raw := transcript.String()
+	return limitCompactionTranscript(transcript.String(), maxBytes)
+}
+
+func limitCompactionTranscript(raw string, maxBytes int) string {
 	if len(raw) <= maxBytes {
 		return raw
 	}

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"dodo/internal/acp"
 	"dodo/internal/agent"
 	"dodo/internal/agent/llm"
 	"dodo/internal/syntax"
@@ -43,7 +44,7 @@ func BuildRepoMap(ctx context.Context, host agent.HostEnv, focusPaths []string, 
 	var cands []candidate
 	for _, abs := range files {
 		rel := normalizeRelPath(root, abs, host.IsRemote())
-		if !isCodeFileForRepoMap(rel) {
+		if !isCodeFileForRepoMap(rel) || acp.IsSensitiveReadPath(rel) {
 			continue
 		}
 		score := 10
@@ -79,7 +80,11 @@ func BuildRepoMap(ctx context.Context, host agent.HostEnv, focusPaths []string, 
 			break
 		}
 		c := cands[i]
-		prev, err := ws.ReadPreview(ctx, c.abs, 48*1024)
+		path, err := host.PathGuard().ResolveRead(ctx, root, c.abs)
+		if err != nil || acp.IsSensitiveReadPath(normalizeRelPath(root, path, host.IsRemote())) {
+			continue
+		}
+		prev, err := ws.ReadPreview(ctx, path, 48*1024)
 		if err != nil || len(prev.Data) == 0 {
 			continue
 		}

@@ -416,3 +416,21 @@ func TestCycleModeIncludesBypass(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeStepResetRemovesOnlyTheFailedAttempt(t *testing.T) {
+	ac := NewAgentController(t.TempDir(), config.Default(), nil, nil, nil)
+	defer ac.Close()
+
+	ac.handleHarnessEvent(harness.Event{Kind: harness.EventTextDelta, TurnID: "turn", MessageID: "previous", Text: "prior committed text"})
+	ac.handleHarnessEvent(harness.Event{Kind: harness.EventThinkingDelta, TurnID: "turn", MessageID: "failed", Text: "partial thought"})
+	ac.handleHarnessEvent(harness.Event{Kind: harness.EventTextDelta, TurnID: "turn", MessageID: "failed", Text: "partial reply"})
+	ac.handleHarnessEvent(harness.Event{Kind: harness.EventToolStart, TurnID: "turn", MessageID: "failed", ToolCallID: "speculative", ToolName: "Read"})
+	ac.handleHarnessEvent(harness.Event{Kind: harness.EventStepReset, TurnID: "turn", MessageID: "failed"})
+	ac.handleHarnessEvent(harness.Event{Kind: harness.EventTextDelta, TurnID: "turn", MessageID: "retry", Text: "complete reply"})
+	ac.handleHarnessEvent(harness.Event{Kind: harness.EventTurnDone, TurnID: "turn", StopReason: acp.StopReasonEndTurn})
+
+	items := ac.Snapshot().Items
+	if len(items) != 2 || items[0].Text != "prior committed text" || items[1].Text != "complete reply" {
+		t.Fatalf("unexpected transcript: %+v", items)
+	}
+}

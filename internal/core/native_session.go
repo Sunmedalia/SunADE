@@ -223,9 +223,6 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 				if it.StepID == ev.MessageID {
 					continue
 				}
-				if it.ToolStatus == "running" {
-					continue
-				}
 				kept = append(kept, it)
 			}
 			a.items = kept
@@ -242,7 +239,20 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 		if ev.IsError {
 			status = "failed"
 		}
+		label := ""
+		if ev.Subagent != nil {
+			switch ev.Subagent.Status {
+			case "cancelled", "partial", "budget_exceeded":
+				status = "stopped"
+				label = strings.ReplaceAll(ev.Subagent.Status, "_", " ")
+			case "failed":
+				status = "failed"
+			}
+		}
 		it := a.upsertToolCallLocked(subKey, "agent", "", status, boundedDetail(ev.Text), 0)
+		if label != "" {
+			it.Title = "[" + label + "] " + it.Title
+		}
 		it.DurationMs = time.Since(it.CreatedAt).Milliseconds()
 		if ev.IsError && !it.Manual {
 			it.Collapsed = false
@@ -291,16 +301,10 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 		}
 
 	case harness.EventTextDelta:
-		a.appendDeltaLocked(ItemAssistant, ev.Text)
-		if n := len(a.items); n > 0 && a.items[n-1].Kind == ItemAssistant && a.items[n-1].StepID == "" {
-			a.items[n-1].StepID = ev.MessageID
-		}
+		a.appendDeltaLocked(ItemAssistant, ev.Text, ev.MessageID)
 	case harness.EventThinkingDelta:
-		a.appendDeltaLocked(ItemThinking, ev.Text)
+		a.appendDeltaLocked(ItemThinking, ev.Text, ev.MessageID)
 		if n := len(a.items); n > 0 && a.items[n-1].Kind == ItemThinking {
-			if a.items[n-1].StepID == "" {
-				a.items[n-1].StepID = ev.MessageID
-			}
 			if !a.items[n-1].Manual {
 				a.items[n-1].Collapsed = ui.EffectiveThinkingDisplay() == config.ThinkingDisplayCollapsed
 			}
@@ -312,7 +316,7 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 		if title == "" {
 			title = ev.ToolName
 		}
-		a.upsertToolCallLocked(id, ev.ToolName, title, "running", "", 0)
+		a.upsertToolCallLocked(id, ev.ToolName, title, "running", "", 0).StepID = ev.MessageID
 	case harness.EventToolUpdate:
 		it := a.upsertToolCallLocked(id, ev.ToolName, ev.Title, "running", boundedDetail(ev.TermTail), ev.DurationMs)
 		if ui.EffectiveShowToolArgs() {

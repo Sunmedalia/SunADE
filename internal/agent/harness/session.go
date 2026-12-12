@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,6 +33,7 @@ const (
 // SessionNode is one immutable record in the workspace session tree (inspired by Pi).
 // Branching is represented via ParentID so /fork and /rewind never destroy prior work.
 type SessionNode struct {
+	Task          *TaskState      `json:"task,omitempty"`
 	ID            string          `json:"id"`
 	ParentID      string          `json:"parentId,omitempty"`
 	Kind          SessionNodeKind `json:"kind"`
@@ -78,6 +80,8 @@ type SessionPreviewEntry struct {
 
 // SessionStore persists append-only JSONL branching session trees per workspace.
 type SessionStore struct {
+	active    []llm.Message
+	projected bool
 	mu        sync.Mutex
 	dir       string
 	sessionID string
@@ -197,27 +201,12 @@ func (s *SessionStore) SetLeaf(nodeID string) error {
 			LeafID:    nodeID,
 			Timestamp: time.Now().UTC(),
 		}
-		raw, err := json.Marshal(meta)
-		if err != nil {
-			return fmt.Errorf("encode branch pointer: %w", err)
-		}
-		f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-		if err != nil {
-			return fmt.Errorf("open session file for branch pointer: %w", err)
-		}
-		_, werr := f.Write(append(raw, '\n'))
-		serr := f.Sync()
-		cerr := f.Close()
-		if werr != nil {
-			return fmt.Errorf("write branch pointer: %w", werr)
-		}
-		if serr != nil {
-			return fmt.Errorf("sync branch pointer: %w", serr)
-		}
-		if cerr != nil {
-			return fmt.Errorf("close session file: %w", cerr)
+		if err := appendSessionRecord(s.path, meta, true); err != nil {
+			return fmt.Errorf("persist branch pointer: %w", err)
 		}
 	}
+	s.projected = false
+	s.active = nil
 	s.leafID = nodeID
 	return nil
 }
@@ -234,26 +223,59 @@ func (s *SessionStore) Append(node SessionNode) (SessionNode, error) {
 	if node.Timestamp.IsZero() {
 		node.Timestamp = time.Now().UTC()
 	}
-	raw, err := json.Marshal(node)
-	if err != nil {
+	if err := appendSessionRecord(s.path, node, false); err != nil {
 		return node, err
-	}
-	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return node, err
-	}
-	_, werr := f.Write(append(raw, '\n'))
-	cerr := f.Close()
-	if werr != nil {
-		return node, werr
-	}
-	if cerr != nil {
-		return node, cerr
 	}
 	s.byID[node.ID] = len(s.nodes)
 	s.nodes = append(s.nodes, node)
+	if node.Kind == NodeMeta && strings.HasPrefix(node.MetaKind, "usage:") {
+		return node, nil
+	}
+	if node.ParentID != s.leafID || node.Kind == NodeCompaction {
+		s.projected = false
+		s.active = nil
+	} else if s.projected && node.Kind == NodeMessage && node.Message != nil {
+		s.active = append(s.active, cloneMessage(*node.Message))
+	}
 	s.leafID = node.ID
 	return node, nil
+}
+
+func appendSessionRecord(path string, node SessionNode, durable bool) (err error) {
+	raw, err := json.Marshal(node)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, f.Close())
+	}()
+
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if size := info.Size(); size > 0 {
+		var last [1]byte
+		if _, err := f.ReadAt(last[:], size-1); err != nil {
+			return err
+		}
+		// Isolate an interrupted record from the next append. A complete
+		// record without a newline also stays readable.
+		if last[0] != '\n' {
+			raw = append([]byte{'\n'}, raw...)
+		}
+	}
+	if _, err := f.Write(append(raw, '\n')); err != nil {
+		return err
+	}
+	if durable {
+		return f.Sync()
+	}
+	return nil
 }
 
 func (s *SessionStore) Nodes() []SessionNode {
@@ -268,6 +290,9 @@ func (s *SessionStore) Nodes() []SessionNode {
 func (s *SessionStore) ActiveLineageNodes() []SessionNode {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.lineageLocked()
+}
+func (s *SessionStore) lineageLocked() []SessionNode {
 	if s.leafID == "" {
 		return nil
 	}
@@ -311,7 +336,21 @@ func (s *SessionStore) ActiveLineageNodes() []SessionNode {
 // ActiveMessages reconstructs the active branch from the latest Compaction node
 // (or root) through leafID into normalized llm.Message slices ready for inference.
 func (s *SessionStore) ActiveMessages() []llm.Message {
-	chain := s.ActiveLineageNodes()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.projected {
+		s.active = s.projectLocked()
+		s.projected = true
+	}
+	out := make([]llm.Message, len(s.active))
+	for i, m := range s.active {
+		out[i] = cloneMessage(m)
+	}
+	return recoverToolResults(out)
+}
+
+func (s *SessionStore) projectLocked() []llm.Message {
+	chain := s.lineageLocked()
 	if len(chain) == 0 {
 		return nil
 	}
@@ -324,20 +363,88 @@ func (s *SessionStore) ActiveMessages() []llm.Message {
 					Role: llm.RoleUser,
 					Parts: []llm.ContentPart{{
 						Type: "text",
-						Text: "[Compacted Session Context Handoff]\n" + n.Summary,
+						Text: "[Compacted Session Context Handoff]\n" + n.Summary + n.Task.render(),
 					}},
 				})
 			}
-			for _, tm := range n.PreservedTail {
-				out = append(out, cloneMessage(tm))
-			}
+			out = append(out, n.PreservedTail...)
 		case NodeMessage:
 			if n.Message != nil {
-				out = append(out, cloneMessage(*n.Message))
+				out = append(out, *n.Message)
 			}
 		}
 	}
 	return out
+}
+
+// recoverToolResults repairs the model projection without changing the journal
+// or guessing whether an interrupted tool already changed the workspace.
+func recoverToolResults(messages []llm.Message) []llm.Message {
+	out := make([]llm.Message, 0, len(messages))
+	for i := 0; i < len(messages); i++ {
+		msg := messages[i]
+		if msg.Role == llm.RoleTool {
+			continue
+		}
+		out = append(out, msg)
+		if msg.Role != llm.RoleAssistant {
+			continue
+		}
+
+		// The common case is one result message, in the original call order.
+		if i+1 < len(messages) && messages[i+1].Role == llm.RoleTool &&
+			pairedToolResults(msg.Parts, messages[i+1].Parts) {
+			i++
+			out = append(out, messages[i])
+			continue
+		}
+
+		var results map[string]llm.ContentPart
+		for i+1 < len(messages) && messages[i+1].Role == llm.RoleTool {
+			i++
+			if results == nil {
+				results = make(map[string]llm.ContentPart)
+			}
+			for _, part := range messages[i].Parts {
+				if _, seen := results[part.ToolCallID]; part.Type == "tool_result" && !seen {
+					results[part.ToolCallID] = part
+				}
+			}
+		}
+		var paired []llm.ContentPart
+		for _, call := range msg.Parts {
+			if call.Type != "tool_use" {
+				continue
+			}
+			result, ok := results[call.ToolCallID]
+			if !ok {
+				result = llm.ContentPart{
+					Type: "tool_result", ToolCallID: call.ToolCallID, ToolName: call.ToolName,
+					Text:    "Execution outcome unknown after an interrupted step. Inspect the workspace before attempting this action again.",
+					IsError: true,
+				}
+			}
+			paired = append(paired, result)
+		}
+		if len(paired) > 0 {
+			out = append(out, llm.Message{Role: llm.RoleTool, Parts: paired})
+		}
+	}
+	return out
+}
+
+func pairedToolResults(assistant, results []llm.ContentPart) bool {
+	n := 0
+	for _, call := range assistant {
+		if call.Type != "tool_use" {
+			continue
+		}
+		if n >= len(results) || results[n].Type != "tool_result" || results[n].ToolCallID != call.ToolCallID {
+			return false
+		}
+		n++
+	}
+	return n > 0 && n == len(results)
 }
 
 // Fork creates a new session file seeded with the active lineage up to fromNodeID
@@ -471,7 +578,7 @@ func summarizeSessionNodes(sid, leafID string, nodes []SessionNode) SessionSumma
 					if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
 						line, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
 						if len(line) > 72 {
-							line = line[:72] + "…"
+							line = safeUTF8Prefix(line, 72) + "…"
 						}
 						if firstUserTitle == "" {
 							firstUserTitle = line
@@ -485,7 +592,7 @@ func summarizeSessionNodes(sid, leafID string, nodes []SessionNode) SessionSumma
 					if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
 						line, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
 						if len(line) > 96 {
-							line = line[:96] + "…"
+							line = safeUTF8Prefix(line, 96) + "…"
 						}
 						sum.PreviewSnippet = line
 						break
@@ -621,6 +728,38 @@ func truncatePreview(s string, maxChars int) string {
 	return strings.TrimSpace(s[:cut]) + "…"
 }
 
+// The directory index is disposable. A changed journal is always re-read.
+type indexedSummary struct {
+	info    os.FileInfo
+	summary SessionSummary
+}
+
+var historyIndex = struct {
+	sync.Mutex
+	entries map[string]indexedSummary
+}{entries: make(map[string]indexedSummary)}
+
+func cachedSummary(baseDir, key, sid, path string, info os.FileInfo) (SessionSummary, bool) {
+	historyIndex.Lock()
+	item, ok := historyIndex.entries[path]
+	historyIndex.Unlock()
+	if ok && item.info.Size() == info.Size() && item.info.ModTime() == info.ModTime() && os.SameFile(item.info, info) {
+		return item.summary, true
+	}
+	st, err := OpenSessionStore(baseDir, key, sid)
+	if err != nil || len(st.nodes) == 0 {
+		return SessionSummary{}, false
+	}
+	sum := summarizeSessionNodes(sid, st.leafID, st.nodes)
+	historyIndex.Lock()
+	if len(historyIndex.entries) >= 4096 {
+		clear(historyIndex.entries)
+	}
+	historyIndex.entries[path] = indexedSummary{info, sum}
+	historyIndex.Unlock()
+	return sum, true
+}
+
 // ListWorkspaceSessions scans saved JSONL sessions for workspaceKey sorted newest-first.
 func ListWorkspaceSessions(baseDir, workspaceKey string, limit int) ([]SessionSummary, error) {
 	baseDir = defaultSessionBaseDir(baseDir)
@@ -641,15 +780,13 @@ func ListWorkspaceSessions(baseDir, workspaceKey string, limit int) ([]SessionSu
 		if !ValidSessionID(sid) {
 			continue
 		}
-		st, err := OpenSessionStore(baseDir, workspaceKey, sid)
-		if err != nil {
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		nodes := st.Nodes()
-		if len(nodes) == 0 {
-			continue
+		if sum, ok := cachedSummary(baseDir, workspaceKey, sid, filepath.Join(dir, e.Name()), info); ok {
+			out = append(out, sum)
 		}
-		out = append(out, summarizeSessionNodes(sid, st.LeafID(), nodes))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].UpdatedAt.After(out[j].UpdatedAt)
@@ -669,30 +806,30 @@ func (s *SessionStore) load() error {
 		return err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
+	reader := bufio.NewReader(f)
+	for {
+		line, err := reader.ReadBytes('\n')
 		var n SessionNode
-		if json.Unmarshal([]byte(line), &n) != nil || n.ID == "" {
-			continue
-		}
-		if n.Kind == NodeMeta && n.MetaKind == "leaf" {
-			if n.LeafID == "" {
-				s.leafID = ""
-			} else if _, ok := s.byID[n.LeafID]; ok {
-				s.leafID = n.LeafID
+		if json.Unmarshal(line, &n) == nil && n.ID != "" {
+			if n.Kind == NodeMeta && n.MetaKind == "leaf" {
+				if _, ok := s.byID[n.LeafID]; ok || n.LeafID == "" {
+					s.leafID = n.LeafID
+				}
+			} else {
+				s.byID[n.ID] = len(s.nodes)
+				s.nodes = append(s.nodes, n)
+				if n.Kind != NodeMeta || !strings.HasPrefix(n.MetaKind, "usage:") {
+					s.leafID = n.ID
+				}
 			}
-			continue
 		}
-		s.byID[n.ID] = len(s.nodes)
-		s.nodes = append(s.nodes, n)
-		s.leafID = n.ID
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return sc.Err()
 }
 
 func cloneMessage(m llm.Message) llm.Message {

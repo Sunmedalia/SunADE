@@ -371,6 +371,7 @@ func (s *Server) createSession(ctx context.Context, conn *jsonrpc2.Conn, cwd, se
 	}
 
 	sess, err := harness.NewSession(harness.Options{
+		StreamOutput:     harness.StreamAppendTextAndThinking,
 		AgentName:        config.NativeAgentID,
 		WorkspaceKey:     cwd,
 		SessionID:        sessionID,
@@ -477,7 +478,7 @@ func (s *Server) forwardEvent(ctx context.Context, conn *jsonrpc2.Conn, sessionI
 			"sessionUpdate": acp.UpdatePlan,
 			"entries":       ev.Plan,
 		}
-	case harness.EventSystemNotice, harness.EventCompacted, harness.EventCheckpointCreated:
+	case harness.EventSystemNotice, harness.EventVerification, harness.EventCompacted, harness.EventCheckpointCreated:
 		if strings.TrimSpace(ev.Text) == "" {
 			return
 		}
