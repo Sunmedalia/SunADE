@@ -210,7 +210,7 @@ func ConnectMCPWithOptions(ctx context.Context, serverID string, cfg config.MCPS
 		"protocolVersion": mcpProtocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo": map[string]any{
-			"name":    "dodo-native-agent",
+			"name":    "dodo",
 			"version": "1.0.0",
 		},
 	})

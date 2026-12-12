@@ -155,7 +155,7 @@ func runNativeAgentCLI(cfg config.Config, opts agentCLIOptions) (int, error) {
 	}
 	workspaceMCPTrusted := resolveCLIWorkspaceMCPTrust(cfg, ws, opts.TrustWorkspaceMCP)
 	sess, err := harness.NewSession(harness.Options{
-		AgentName:           "Dodo Native",
+		AgentName:           config.NativeAgentID,
 		WorkspaceKey:        ws,
 		ConfigDir:           cfgDir,
 		Config:              na,

@@ -24,12 +24,12 @@ type slashCmd struct {
 
 var builtinSlashCmds = []slashCmd{
 	{"/mode", "Cycle or set mode: auto | plan | ask | review | bypass"},
-	{"/agent", "Switch agent (dodo-native / Claude Code / Codex / Gemini)"},
+	{"/agent", "Switch agent (dodo / Claude Code / Codex / Gemini)"},
 	{"/model", "Select LLM provider & model"},
 	{"/apikey", "Configure LLM provider API key (0600 secrets)"},
 	{"/worktree", "Create an isolated Git Worktree task"},
 	{"/theme", "Switch color theme (dodo / dodo-paper / community)"},
-	{"/rewind", "Roll back last Native Agent checkpoint"},
+	{"/rewind", "Roll back last dodo checkpoint"},
 	{"/compact", "Compact conversation context"},
 	{"/clear", "Clear conversation and start fresh session"},
 	{"/help", "Show unified keyboard shortcuts"},
