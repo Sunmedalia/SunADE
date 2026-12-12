@@ -358,8 +358,13 @@ func (a *App) drawBottomBar() {
 	switch a.focus {
 	case FocusAgentInput:
 		hints = "Enter Send · Alt+Enter Newline · Tab Mode · / Cmd · @ File · Alt+T Term · Alt+D Diff · Alt+F Files · ^K Palette"
+		if ws := a.mgr.ActiveWorkspace(); ws != nil {
+			if p := ws.ActivePane(); p != nil && p.Agent != nil && p.Agent.RunningNative() {
+				hints = "Enter Steer · Ctrl+G Queue · Ctrl+C Cancel · Esc Browse · Alt+D Diff"
+			}
+		}
 	case FocusAgentLog:
-		hints = "j/k Scroll · Space Collapse · Esc Input · Alt+T Term · Alt+D Diff · Alt+F Files · ^K Palette"
+		hints = "[ / ] Select · Space Toggle · j/k Scroll · G Latest · Esc Input"
 	case FocusTerminal:
 		hints = "PTY Live · Shift+PgUp Scroll · Alt+A Agent · Alt+D Diff · Alt+F Files · Alt+Z Zoom · ^Space Prefix"
 	case FocusDiff:

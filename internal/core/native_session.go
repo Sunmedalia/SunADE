@@ -2,10 +2,13 @@ package core
 
 import (
 	"context"
+	"dodo/internal/agent/llm"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"dodo/internal/acp"
 	"dodo/internal/agent"
@@ -63,7 +66,7 @@ func (a *AgentController) initNativeRunner() (agentRunner, error) {
 		return nil, fmt.Errorf("init %s provider: %w", provID, err)
 	}
 
-	localHost := agent.NewLocalHostEnv(root, !config.IsWritableMode(na.EffectiveMode()), na.EffectiveMode() == "bypass")
+	localHost := agent.NewLocalHostEnv(root, false, false)
 	localHost.SecretEnv = agent.ProviderSecretEnvNames(na)
 	bridge := &nativeHostBridge{LocalHostEnv: localHost, ctrl: a}
 
@@ -72,6 +75,7 @@ func (a *AgentController) initNativeRunner() (agentRunner, error) {
 		configDir = filepath.Dir(cfg.FilePath)
 	}
 	sess, err := harness.NewSession(harness.Options{
+		Interactive:         true,
 		AgentName:           "dodo-native",
 		WorkspaceKey:        root,
 		ConfigDir:           configDir,
@@ -88,9 +92,6 @@ func (a *AgentController) initNativeRunner() (agentRunner, error) {
 	if err != nil {
 		return nil, err
 	}
-	if mode != "" {
-		_ = sess.SetMode(mode)
-	}
 
 	a.mu.Lock()
 	a.providerID = provID
@@ -102,13 +103,104 @@ func (a *AgentController) initNativeRunner() (agentRunner, error) {
 	return &nativeRunner{sess: sess, ctrl: a}, nil
 }
 
+func boundedDetail(text string) string {
+	const limit = 16 * 1024
+	if len(text) <= limit {
+		return strings.ToValidUTF8(text, "�")
+	}
+	i, j := limit/2, len(text)-limit/2
+	for !utf8.RuneStart(text[i]) {
+		i--
+	}
+	for !utf8.RuneStart(text[j]) {
+		j++
+	}
+	return strings.ToValidUTF8(text[:i]+"\n… truncated …\n"+text[j:], "�")
+}
+
 func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 	a.mu.Lock()
+	ui := a.cfg.NativeAgent.UI
+	id := fmt.Sprintf("%d/%s/%s", a.sessionSeq, ev.TurnID, ev.ToolCallID)
 	switch ev.Kind {
+	case harness.EventUserMessageInjected:
+		if ev.SystemKind == "follow_up" && len(a.followUps) > 0 {
+			a.followUps = a.followUps[1:]
+		} else if ev.SystemKind == "steering" && len(a.steering) > 0 {
+			a.steering = a.steering[1:]
+		}
+		if ev.SystemKind == "follow_up" {
+			a.plan = nil
+			a.verification = ""
+			a.state = "thinking"
+		}
+		a.appendItemLocked(TranscriptItem{Kind: ItemUser, Text: ev.Text, CreatedAt: time.Now()})
+	case harness.EventVerification:
+		a.verification = ev.Status
+		if ev.Status == "running" {
+			a.state = "verifying"
+		} else {
+			kind := ItemSystem
+			if ev.Status == "failed" {
+				kind = ItemError
+			}
+			a.appendItemLocked(TranscriptItem{Kind: kind, Text: ev.Text, CreatedAt: time.Now()})
+		}
+	case harness.EventTurnDone:
+		switch ev.StopReason {
+		case acp.StopReasonCancelled:
+			a.state = "cancelled"
+		case acp.StopReasonEndTurn:
+			a.state = "completed"
+		case "error":
+			a.state = "error"
+		default:
+			a.state = "paused"
+			a.appendSystemLocked("Stopped · " + ev.StopReason)
+		}
+		for i := range a.items {
+			it := &a.items[i]
+			if it.ToolStatus == "running" {
+				it.ToolStatus = "stopped"
+			}
+		}
+	case harness.EventSubagentStart:
+		title := strings.SplitN(ev.Text, "\n", 2)[0]
+		a.upsertToolCallLocked(ev.SubagentID, "agent", "Agent · "+ev.SubagentRole+" · "+title, "running", boundedDetail(ev.Text), 0)
+	case harness.EventSubagentDone:
+		status := "done"
+		if ev.IsError {
+			status = "failed"
+		}
+		it := a.upsertToolCallLocked(ev.SubagentID, "agent", "", status, boundedDetail(ev.Text), 0)
+		it.DurationMs = time.Since(it.CreatedAt).Milliseconds()
+		if ev.IsError {
+			it.Collapsed = false
+		}
+	case harness.EventThinkingDone:
+		for i := len(a.items) - 1; i >= 0; i-- {
+			it := &a.items[i]
+			if it.Kind == ItemThinking && !it.Finished {
+				it.Finished = true
+				it.DurationMs = ev.DurationMs
+				if !it.Manual {
+					it.Collapsed = ui.EffectiveThinkingDisplay() != config.ThinkingDisplayExpanded
+				}
+				if ev.Redacted {
+					it.Text = "[redacted]"
+					it.Collapsed = true
+				}
+				break
+			}
+		}
+
 	case harness.EventTextDelta:
 		a.appendDeltaLocked(ItemAssistant, ev.Text)
 	case harness.EventThinkingDelta:
 		a.appendDeltaLocked(ItemThinking, ev.Text)
+		if n := len(a.items); n > 0 && a.items[n-1].Kind == ItemThinking && !a.items[n-1].Manual {
+			a.items[n-1].Collapsed = ui.EffectiveThinkingDisplay() == config.ThinkingDisplayCollapsed
+		}
 	case harness.EventPlanUpdate:
 		a.plan = append([]acp.PlanEntry(nil), ev.Plan...)
 	case harness.EventToolStart:
@@ -116,29 +208,53 @@ func (a *AgentController) handleHarnessEvent(ev harness.Event) {
 		if title == "" {
 			title = ev.ToolName
 		}
-		a.upsertToolCallLocked(ev.ToolCallID, ev.ToolName, title, "running", string(ev.RawInput), 0)
+		a.upsertToolCallLocked(id, ev.ToolName, title, "running", "", 0)
 	case harness.EventToolUpdate:
-		a.upsertToolCallLocked(ev.ToolCallID, ev.ToolName, ev.Title, "running", ev.TermTail, ev.DurationMs)
+		it := a.upsertToolCallLocked(id, ev.ToolName, ev.Title, "running", boundedDetail(ev.TermTail), ev.DurationMs)
+		if ui.EffectiveShowToolArgs() {
+			it.Args = boundedDetail(string(ev.RawInput))
+		}
+		if ev.TermTail != "" && !it.Manual {
+			it.Collapsed = false
+		}
 	case harness.EventToolDone:
 		st := "done"
 		if ev.IsError || ev.Status == "failed" {
 			st = "failed"
 		}
-		detail := ev.Text
-		if len(detail) > 600 {
-			detail = detail[:600] + "\n…"
+		title := ev.Title
+		if len(ev.Diffs) > 0 && !strings.Contains(title, "(+") {
+			d := ev.Diffs[0]
+			title += fmt.Sprintf("  +%d −%d", d.Added, d.Removed)
 		}
-		a.upsertToolCallLocked(ev.ToolCallID, ev.ToolName, ev.Title, st, detail, ev.DurationMs)
+		it := a.upsertToolCallLocked(id, ev.ToolName, title, st, boundedDetail(ev.Text), ev.DurationMs)
+		if ui.EffectiveShowToolArgs() {
+			it.Args = boundedDetail(string(ev.RawInput))
+		}
+		if !it.Manual {
+			it.Collapsed = st != "failed"
+		}
 	case harness.EventUsageUpdate:
 		if ev.TotalUsage != nil {
-			a.inputTokens = ev.TotalUsage.InputTokens
+			a.inputTokens = ev.TotalUsage.TotalPromptTokens()
+			a.costUSD = ev.TotalUsage.EstimatedCostUSD()
+			a.lastPrompt = ev.LastPromptTokens
+			providers := a.cfg.NativeAgent.Providers
+			if len(providers) == 0 {
+				providers = config.DefaultNativeAgentProviders()
+			}
+			if llm.KnownContextWindow(a.model, providers[a.providerID], a.cfg.NativeAgent.ContextWindow) > 0 {
+				a.contextWindow = ev.ContextWindow
+			} else {
+				a.contextWindow = 0
+			}
 			a.outputTokens = ev.TotalUsage.OutputTokens
 		}
 	case harness.EventModeChanged:
 		if ev.Mode != "" {
 			a.mode = ev.Mode
 		}
-	case harness.EventSystemNotice:
+	case harness.EventSystemNotice, harness.EventCompacted:
 		if strings.TrimSpace(ev.Text) != "" {
 			a.appendSystemLocked(ev.Text)
 		}

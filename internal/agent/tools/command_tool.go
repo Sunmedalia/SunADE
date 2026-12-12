@@ -159,6 +159,7 @@ func (BashTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessag
 		sb.WriteString("\n(no output)")
 	}
 	return ToolOutput{
+		Metadata:  map[string]any{"executedCommand": in.Command},
 		IsError:   res.ExitCode != 0 || res.TimedOut,
 		Title:     fmt.Sprintf("Run: %s (exit %d)", in.Command, res.ExitCode),
 		Text:      sb.String(),

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"dodo/internal/acp"
+	"dodo/internal/agent/harness"
 	"dodo/internal/agent/llm"
 	"dodo/internal/config"
 	"dodo/internal/workspace"
@@ -27,6 +28,9 @@ const (
 
 // TranscriptItem represents one rendered block in the Agent conversation log.
 type TranscriptItem struct {
+	Args       string
+	Manual     bool
+	Finished   bool
 	ID         string
 	Kind       ItemKind
 	Text       string
@@ -54,6 +58,15 @@ type PendingPermission struct {
 	once   sync.Once
 }
 
+func (p *PendingPermission) CanAlways() bool {
+	for _, o := range p.Options {
+		if o.Kind == acp.PermissionAllowAlways {
+			return true
+		}
+	}
+	return false
+}
+
 // Resolve delivers a user decision to the blocked agent tool call.
 func (p *PendingPermission) Resolve(res acp.RequestPermissionResult) {
 	if p == nil {
@@ -67,20 +80,26 @@ func (p *PendingPermission) Resolve(res acp.RequestPermissionResult) {
 
 // AgentSnapshot is a thread-safe, read-only copy of an AgentController's state for rendering or RPC.
 type AgentSnapshot struct {
-	AgentID      string
-	AgentName    string
-	IsNative     bool
-	ProviderID   string
-	Model        string
-	Mode         string
-	State        string // "ready" | "thinking" | "error" | "disconnected"
-	TurnActive   bool
-	Items        []TranscriptItem
-	Plan         []acp.PlanEntry
-	Permissions  []*PendingPermission
-	InputTokens  int
-	OutputTokens int
-	LastError    string
+	Queued                    []string
+	Pending                   int
+	Draft                     string
+	LastPrompt, ContextWindow int
+	CostUSD                   float64
+	Verification              string
+	AgentID                   string
+	AgentName                 string
+	IsNative                  bool
+	ProviderID                string
+	Model                     string
+	Mode                      string
+	State                     string
+	TurnActive                bool
+	Items                     []TranscriptItem
+	Plan                      []acp.PlanEntry
+	Permissions               []*PendingPermission
+	InputTokens               int
+	OutputTokens              int
+	LastError                 string
 }
 
 type agentRunner interface {
@@ -118,8 +137,15 @@ type AgentController struct {
 	lastError    string
 	seq          int
 
-	runner          agentRunner
-	providerFactory func(id string, cfg config.LLMProviderConfig, apiKey, proxyURL string) (llm.Provider, error)
+	steering, followUps       []string
+	sessionSeq                int
+	draft                     string
+	lastPrompt, contextWindow int
+	costUSD                   float64
+	verification              string
+	cancel                    context.CancelFunc
+	runner                    agentRunner
+	providerFactory           func(id string, cfg config.LLMProviderConfig, apiKey, proxyURL string) (llm.Provider, error)
 }
 
 func NewAgentController(root string, cfg config.Config, backend workspace.Backend, rev *ReviewController, notify func()) *AgentController {
@@ -182,6 +208,18 @@ func (a *AgentController) UpdateConfig(cfg config.Config) {
 	a.emitNotify()
 }
 
+func (a *AgentController) RunningNative() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.turnActive && a.isNative
+}
+
+func (a *AgentController) summary() AgentSnapshot {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return AgentSnapshot{TurnActive: a.turnActive, State: a.state, Permissions: append([]*PendingPermission(nil), a.permissions...)}
+}
+
 func (a *AgentController) Snapshot() AgentSnapshot {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -191,21 +229,29 @@ func (a *AgentController) Snapshot() AgentSnapshot {
 	copy(plan, a.plan)
 	perms := make([]*PendingPermission, len(a.permissions))
 	copy(perms, a.permissions)
+	queued := append(append([]string(nil), a.steering...), a.followUps...)
 	return AgentSnapshot{
-		AgentID:      a.agentID,
-		AgentName:    a.agentName,
-		IsNative:     a.isNative,
-		ProviderID:   a.providerID,
-		Model:        a.model,
-		Mode:         a.mode,
-		State:        a.state,
-		TurnActive:   a.turnActive,
-		Items:        items,
-		Plan:         plan,
-		Permissions:  perms,
-		InputTokens:  a.inputTokens,
-		OutputTokens: a.outputTokens,
-		LastError:    a.lastError,
+		Pending:       len(queued),
+		Queued:        queued,
+		Draft:         a.draft,
+		LastPrompt:    a.lastPrompt,
+		ContextWindow: a.contextWindow,
+		CostUSD:       a.costUSD,
+		Verification:  a.verification,
+		AgentID:       a.agentID,
+		AgentName:     a.agentName,
+		IsNative:      a.isNative,
+		ProviderID:    a.providerID,
+		Model:         a.model,
+		Mode:          a.mode,
+		State:         a.state,
+		TurnActive:    a.turnActive,
+		Items:         items,
+		Plan:          plan,
+		Permissions:   perms,
+		InputTokens:   a.inputTokens,
+		OutputTokens:  a.outputTokens,
+		LastError:     a.lastError,
 	}
 }
 
@@ -213,6 +259,17 @@ func (a *AgentController) Snapshot() AgentSnapshot {
 func (a *AgentController) SwitchAgent(agentID string) error {
 	agentID = strings.TrimSpace(agentID)
 	a.mu.Lock()
+	if a.turnActive {
+		a.mu.Unlock()
+		return fmt.Errorf("wait for the current turn before switching agents")
+	}
+	if agentID != "" && agentID != "native" && agentID != "dodo-native" {
+		if ag, ok := a.cfg.Agents[agentID]; !ok || ag.Disabled {
+			a.mu.Unlock()
+			return fmt.Errorf("unavailable agent %q", agentID)
+		}
+	}
+	a.resetUsageLocked()
 	old := a.runner
 	a.runner = nil
 	a.turnActive = false
@@ -220,6 +277,9 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 	a.cancelAllPermissionsLocked()
 
 	if agentID == "" || agentID == "dodo-native" || agentID == "native" {
+		if !a.isNative {
+			a.mode = a.cfg.NativeAgent.EffectiveMode()
+		}
 		a.agentID = "dodo-native"
 		a.agentName = "dodo-native"
 		a.isNative = true
@@ -239,15 +299,7 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 		return nil
 	}
 
-	ag, ok := a.cfg.Agents[agentID]
-	if !ok {
-		a.mu.Unlock()
-		return fmt.Errorf("unknown agent %q", agentID)
-	}
-	if ag.Disabled {
-		a.mu.Unlock()
-		return fmt.Errorf("agent %q is disabled in config", agentID)
-	}
+	ag := a.cfg.Agents[agentID]
 	a.agentID = agentID
 	a.agentName = ag.Name
 	if a.agentName == "" {
@@ -266,70 +318,105 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 	return nil
 }
 
-// SetNativeProviderModel updates the active Native Agent provider & model and resets the runner.
-func (a *AgentController) SetNativeProviderModel(providerID, model string) {
+func (a *AgentController) resetUsageLocked() {
+	a.inputTokens, a.outputTokens, a.lastPrompt, a.contextWindow, a.costUSD = 0, 0, 0, 0, 0
+	a.verification = ""
+	a.plan = nil
+}
+
+// Validate the provider before changing selection. Preserve native session history.
+func (a *AgentController) SetNativeProviderModel(providerID, model string) error {
+	providerID, model = strings.TrimSpace(providerID), strings.TrimSpace(model)
 	a.mu.Lock()
+	if a.turnActive {
+		a.mu.Unlock()
+		return fmt.Errorf("wait for the current turn before changing models")
+	}
+	providers := a.cfg.NativeAgent.Providers
+	if len(providers) == 0 {
+		providers = config.DefaultNativeAgentProviders()
+	}
+	pc, ok := providers[providerID]
+	if !ok || pc.Disabled || model == "" || a.providerFactory == nil {
+		a.mu.Unlock()
+		return fmt.Errorf("unavailable model or provider")
+	}
+	key, _ := config.ResolveProviderAPIKey(providerID, pc, a.cfg.AgentSecrets)
+	prov, err := a.providerFactory(providerID, pc, key, "")
+	if err != nil {
+		a.mu.Unlock()
+		return err
+	}
 	old := a.runner
-	a.runner = nil
+	native, _ := old.(*nativeRunner)
+	if native == nil {
+		if !a.isNative {
+			a.mode = a.cfg.NativeAgent.EffectiveMode()
+		}
+		a.runner = nil
+		a.resetUsageLocked()
+	}
 	a.isNative = true
-	a.agentID = "dodo-native"
-	a.agentName = "dodo-native"
-	a.providerID = strings.TrimSpace(providerID)
-	a.model = strings.TrimSpace(model)
-	a.cfg.NativeAgent.DefaultProvider = a.providerID
-	a.cfg.NativeAgent.DefaultModel = a.model
-	a.state = "ready"
-	a.lastError = ""
-	a.appendSystemLocked(fmt.Sprintf("Model set to %s / %s", a.providerID, a.model))
+	a.agentID, a.agentName = "dodo-native", "dodo-native"
+	a.providerID, a.model = providerID, model
+	a.cfg.NativeAgent.DefaultProvider, a.cfg.NativeAgent.DefaultModel = providerID, model
+	a.state, a.lastError = "ready", ""
+	a.appendSystemLocked("Model set to " + providerID + " / " + model)
 	a.mu.Unlock()
-	if old != nil {
+	if native != nil {
+		native.sess.SetProviderModel(providerID, pc, prov, model)
+	} else if old != nil {
 		old.Close()
 	}
 	a.emitNotify()
+	return nil
 }
 
-// CycleMode cycles Native Agent modes: auto -> plan -> ask -> review -> auto.
-func (a *AgentController) CycleMode() string {
-	modes := []string{"auto", "plan", "ask", "review"}
-	a.mu.Lock()
-	cur := strings.ToLower(strings.TrimSpace(a.mode))
-	next := modes[0]
-	for i, m := range modes {
-		if m == cur {
-			next = modes[(i+1)%len(modes)]
-			break
-		}
+func (a *AgentController) CycleMode() (string, error) {
+	a.mu.RLock()
+	cur := a.mode
+	a.mu.RUnlock()
+	next := map[string]string{"auto": "plan", "plan": "ask", "ask": "review"}[cur]
+	if next == "" {
+		next = "auto"
 	}
-	a.mode = next
-	r := a.runner
-	a.mu.Unlock()
-	if r != nil {
-		_ = r.SetMode(next)
-	}
-	a.emitNotify()
-	return next
+	return next, a.SetMode(next)
 }
 
 func (a *AgentController) SetMode(mode string) error {
-	mode = strings.ToLower(strings.TrimSpace(mode))
-	if mode == "" {
-		return nil
+	a.mu.RLock()
+	native, r, busy := a.isNative, a.runner, a.turnActive
+	a.mu.RUnlock()
+	if native {
+		if busy {
+			return fmt.Errorf("wait for the current turn before changing modes")
+		}
+		m, ok := config.NormalizeAgentMode(mode)
+		if !ok || m == "" {
+			return fmt.Errorf("unknown mode %q", mode)
+		}
+		mode = m
+	}
+	if r != nil {
+		if err := r.SetMode(mode); err != nil {
+			return err
+		}
 	}
 	a.mu.Lock()
 	a.mode = mode
-	r := a.runner
 	a.mu.Unlock()
-	var err error
-	if r != nil {
-		err = r.SetMode(mode)
-	}
 	a.emitNotify()
-	return err
+	return nil
 }
 
 // Clear resets the visual transcript and closes the underlying runner so the next prompt starts fresh.
-func (a *AgentController) Clear() {
+func (a *AgentController) Clear() error {
 	a.mu.Lock()
+	if a.turnActive {
+		a.mu.Unlock()
+		return fmt.Errorf("cancel the active turn before clearing")
+	}
+	a.resetUsageLocked()
 	old := a.runner
 	a.runner = nil
 	a.turnActive = false
@@ -343,6 +430,45 @@ func (a *AgentController) Clear() {
 		old.Close()
 	}
 	a.emitNotify()
+	return nil
+}
+
+// TakeDraft transfers undelivered text once, without overwriting current typing.
+func (a *AgentController) TakeDraft() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	d := a.draft
+	a.draft = ""
+	return d
+}
+
+func (a *AgentController) Queue(prompt string, refs []string, follow bool) error {
+	a.mu.Lock()
+	r, ok := a.runner.(*nativeRunner)
+	if !ok || !a.turnActive {
+		a.mu.Unlock()
+		return fmt.Errorf("agent not accepting messages yet")
+	}
+	in := harness.QueuedInput{Text: prompt, Labels: refs}
+	var accepted bool
+	if follow {
+		accepted = r.sess.FollowUpInput(in)
+	} else {
+		accepted = r.sess.SteerInput(in)
+	}
+	if accepted {
+		if follow {
+			a.followUps = append(a.followUps, "Next · "+prompt)
+		} else {
+			a.steering = append(a.steering, "Steer · "+prompt)
+		}
+	}
+	a.mu.Unlock()
+	if !accepted {
+		return fmt.Errorf("turn closing; press Enter again to send")
+	}
+	a.emitNotify()
+	return nil
 }
 
 // Send submits a user prompt asynchronously to the active runner.
@@ -361,6 +487,10 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 		Text:      prompt,
 		CreatedAt: time.Now(),
 	})
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cancel = cancel
+	a.plan = nil
+	a.verification = ""
 	a.turnActive = true
 	a.state = "thinking"
 	a.lastError = ""
@@ -370,6 +500,7 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 	a.emitNotify()
 
 	go func() {
+		defer cancel()
 		var err error
 		if runner == nil {
 			if isNative {
@@ -383,15 +514,30 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 			}
 			a.mu.Lock()
 			a.runner = runner
+			a.sessionSeq++
 			a.mu.Unlock()
 		}
-		if err = runner.Send(context.Background(), prompt, focusPaths); err != nil {
-			a.finishTurnError(err)
-			return
-		}
+		err = runner.Send(ctx, prompt, focusPaths)
 		a.mu.Lock()
+		if r, ok := runner.(*nativeRunner); ok {
+			steer, follow := r.sess.ClearQueues()
+			for _, m := range append(steer, follow...) {
+				if a.draft != "" {
+					a.draft += "\n"
+				}
+				a.draft += m.Text
+			}
+			a.steering, a.followUps = nil, nil
+		}
 		a.turnActive = false
-		if a.state == "thinking" {
+		a.cancel = nil
+		if ctx.Err() != nil {
+			a.state = "cancelled"
+		} else if err != nil {
+			a.state = "error"
+			a.lastError = err.Error()
+			a.appendItemLocked(TranscriptItem{Kind: ItemError, Text: a.lastError, CreatedAt: time.Now()})
+		} else if a.state == "thinking" || a.state == "verifying" {
 			a.state = "ready"
 		}
 		a.mu.Unlock()
@@ -406,6 +552,7 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 func (a *AgentController) finishTurnError(err error) {
 	a.mu.Lock()
 	a.turnActive = false
+	a.cancel = nil
 	a.state = "error"
 	a.lastError = err.Error()
 	a.appendItemLocked(TranscriptItem{
@@ -420,6 +567,9 @@ func (a *AgentController) finishTurnError(err error) {
 // Cancel interrupts an in-flight turn and cancels any waiting permission prompts.
 func (a *AgentController) Cancel() {
 	a.mu.Lock()
+	if a.cancel != nil {
+		a.cancel()
+	}
 	r := a.runner
 	a.cancelAllPermissionsLocked()
 	a.mu.Unlock()
@@ -432,6 +582,10 @@ func (a *AgentController) Cancel() {
 // Rewind rolls back the last native-agent checkpoint.
 func (a *AgentController) Rewind(ctx context.Context) (string, error) {
 	a.mu.RLock()
+	if a.turnActive {
+		a.mu.RUnlock()
+		return "", fmt.Errorf("wait for the active turn before rewinding")
+	}
 	r := a.runner
 	a.mu.RUnlock()
 	if r == nil {
@@ -451,6 +605,10 @@ func (a *AgentController) Rewind(ctx context.Context) (string, error) {
 // Compact summarizes conversation history to free context window.
 func (a *AgentController) Compact(ctx context.Context) (string, error) {
 	a.mu.RLock()
+	if a.turnActive {
+		a.mu.RUnlock()
+		return "", fmt.Errorf("wait for the active turn before compacting")
+	}
 	r := a.runner
 	a.mu.RUnlock()
 	if r == nil {
@@ -480,6 +638,10 @@ func (a *AgentController) ResolvePermission(id, decision string) bool {
 		return false
 	}
 	perm := a.permissions[idx]
+	if decision == "allow_always" && !perm.CanAlways() {
+		a.mu.Unlock()
+		return false
+	}
 	a.permissions = append(a.permissions[:idx], a.permissions[idx+1:]...)
 	a.mu.Unlock()
 
@@ -523,7 +685,7 @@ func (a *AgentController) requestPermission(ctx context.Context, req acp.Request
 	if len(req.ToolCall.RawInput) > 0 {
 		detail = string(req.ToolCall.RawInput)
 		if len(detail) > 240 {
-			detail = detail[:240] + "…"
+			detail = strings.ToValidUTF8(detail[:240], "") + "…"
 		}
 	}
 	a.mu.Lock()
@@ -567,10 +729,12 @@ func (a *AgentController) cancelAllPermissionsLocked() {
 }
 
 // ToggleLatestCollapse toggles collapsed state on the last thinking/tool item.
-func (a *AgentController) ToggleLatestCollapse() {
+func (a *AgentController) ToggleLatestCollapse() { a.ToggleItem("") }
+func (a *AgentController) ToggleItem(id string) {
 	a.mu.Lock()
 	for i := len(a.items) - 1; i >= 0; i-- {
-		if a.items[i].Kind == ItemThinking || a.items[i].Kind == ItemToolCall {
+		if (id == "" || a.items[i].ID == id) && (a.items[i].Kind == ItemThinking || a.items[i].Kind == ItemToolCall) {
+			a.items[i].Manual = true
 			a.items[i].Collapsed = !a.items[i].Collapsed
 			break
 		}
@@ -606,7 +770,7 @@ func (a *AgentController) appendDeltaLocked(kind ItemKind, text string) {
 	if text == "" {
 		return
 	}
-	if n := len(a.items); n > 0 && a.items[n-1].Kind == kind {
+	if n := len(a.items); n > 0 && a.items[n-1].Kind == kind && !a.items[n-1].Finished {
 		a.items[n-1].Text += text
 		return
 	}
@@ -618,7 +782,7 @@ func (a *AgentController) appendDeltaLocked(kind ItemKind, text string) {
 	})
 }
 
-func (a *AgentController) upsertToolCallLocked(id, name, title, status, detail string, durMs int64) {
+func (a *AgentController) upsertToolCallLocked(id, name, title, status, detail string, durMs int64) *TranscriptItem {
 	for i := len(a.items) - 1; i >= 0; i-- {
 		if a.items[i].Kind == ItemToolCall && a.items[i].ID == id && id != "" {
 			if title != "" {
@@ -636,7 +800,7 @@ func (a *AgentController) upsertToolCallLocked(id, name, title, status, detail s
 			if durMs > 0 {
 				a.items[i].DurationMs = durMs
 			}
-			return
+			return &a.items[i]
 		}
 	}
 	a.appendItemLocked(TranscriptItem{
@@ -650,6 +814,7 @@ func (a *AgentController) upsertToolCallLocked(id, name, title, status, detail s
 		Collapsed:  true,
 		CreatedAt:  time.Now(),
 	})
+	return &a.items[len(a.items)-1]
 }
 
 func (a *AgentController) modelLabelLocked() string {
@@ -700,6 +865,9 @@ func (a *AgentController) RenderPlainText() string {
 
 func (a *AgentController) Close() {
 	a.mu.Lock()
+	if a.cancel != nil {
+		a.cancel()
+	}
 	r := a.runner
 	a.runner = nil
 	a.cancelAllPermissionsLocked()

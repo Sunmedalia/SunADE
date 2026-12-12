@@ -103,7 +103,7 @@ func (a *App) drawPaneFrame(r core.Rect, title, badge string, badgeSt tcell.Styl
 	if avail := headerEnd - titleX - 2; avail > 0 && title != "" {
 		if badge != "" {
 			badgeW := displayWidth(badge) + 2
-			if displayWidth(title)+badgeW+1 <= avail {
+			if badgeW+5 <= avail {
 				a.put(headerEnd-badgeW, r.Y, badgeW, " "+badge+" ", badgeSt)
 				avail -= badgeW + 1
 			}

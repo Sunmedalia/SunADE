@@ -2,7 +2,9 @@ package tui
 
 import (
 	"context"
+	"dodo/internal/syntax"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"dodo/internal/core"
@@ -12,6 +14,7 @@ import (
 type renderedLine struct {
 	text  string
 	style tcell.Style
+	spans []syntax.Span
 }
 
 type slashCmd struct {
@@ -20,7 +23,7 @@ type slashCmd struct {
 }
 
 var builtinSlashCmds = []slashCmd{
-	{"/mode", "Cycle or set mode: auto | plan | ask | review"},
+	{"/mode", "Cycle or set mode: auto | plan | ask | review | bypass"},
 	{"/agent", "Switch agent (dodo-native / Claude Code / Codex / Gemini)"},
 	{"/model", "Select LLM provider & model"},
 	{"/apikey", "Configure LLM provider API key (0600 secrets)"},
@@ -33,11 +36,19 @@ var builtinSlashCmds = []slashCmd{
 }
 
 type agentPaneView struct {
-	input       []rune
-	cursor      int
-	history     []string
-	histIdx     int
-	scrollLines int // lines scrolled up from bottom (0 = pinned to bottom)
+	cache        map[string]cachedBlock
+	cacheWidth   int
+	cachePalette Palette
+	selected     string
+	blocks       []string
+	expanded     map[string]bool
+	lastTotal    int
+	jump         bool
+	input        []rune
+	cursor       int
+	history      []string
+	histIdx      int
+	scrollLines  int // lines scrolled up from bottom (0 = pinned to bottom)
 
 	// Autocomplete popup state (for '/' slash commands or '@' workspace files)
 	acMode  string // "" | "/" | "@"
@@ -73,16 +84,27 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 	}
 	v := a.agentView(p.ID)
 	snap := p.Agent.Snapshot()
+	if snap.Draft != "" {
+		if d := p.Agent.TakeDraft(); d != "" {
+			if len(v.input) > 0 {
+				d += "\n"
+			}
+			v.input = append([]rune(d), v.input...)
+			v.cursor += len([]rune(d))
+			v.acMode = ""
+			a.Toast("Unsent messages restored")
+		}
+	}
 
 	title := "◆ " + snap.AgentName
 	if a.ascii {
 		title = "* " + snap.AgentName
 	}
 	if snap.Model != "" {
-		title += " · " + snap.Model
+		title += "  /  " + snap.Model
 	}
 	if snap.Mode != "" {
-		title += " [" + snap.Mode + "]"
+		title += "   " + snap.Mode
 	}
 
 	badge, badgeSt := "", a.styles.Muted
@@ -91,8 +113,31 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 		badge = fmt.Sprintf("⚠ perm(%d)", len(snap.Permissions))
 		badgeSt = a.styles.WarningPill
 	case snap.TurnActive:
-		badge = spinnerGlyph(a.animFrame, a.ascii) + " thinking"
+		phase := snap.State
+		if phase == "thinking" {
+			for i := len(snap.Items) - 1; i >= 0; i-- {
+				it := snap.Items[i]
+				if it.Kind == core.ItemUser {
+					break
+				}
+				if it.ToolStatus == "running" {
+					phase = "running"
+					break
+				}
+			}
+		}
+		badge = spinnerGlyph(a.animFrame, a.ascii) + " " + phase
 		badgeSt = a.styles.Accent.Bold(true)
+	case snap.State == "paused" || snap.State == "cancelled":
+		badge = snap.State
+		badgeSt = a.styles.Warning
+	case snap.State == "completed":
+		badge = "done"
+		badgeSt = a.styles.Success
+		if snap.Verification == "failed" || snap.Verification == "unverified" {
+			badge = snap.Verification
+			badgeSt = a.styles.Warning
+		}
 	case snap.State == "error":
 		badge = "error"
 		badgeSt = a.styles.Danger.Bold(true)
@@ -104,34 +149,30 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 		return
 	}
 
-	// Reserve bottom area for Composer (3~6 rows) + optional Inline Permission Card (4 rows)
-	composerLines := wrapText(string(v.input), max(1, inner.W-4))
-	inputH := min(6, max(1, len(composerLines)))
-	composerH := inputH + 2 // top divider + input rows + meta footer
-
 	permH := 0
 	if len(snap.Permissions) > 0 {
-		permH = 4
+		permH = min(4, inner.H-3)
 	}
+	extra := 0
+	if (snap.Pending > 0 || len(mentions(string(v.input))) > 0) && inner.H-permH >= 7 {
+		extra = 1
+	}
+	inputH := min(6, max(1, len(wrapText(string(v.input), max(1, inner.W-4)))), max(1, inner.H-permH-extra-3))
+	composerH := inputH + 2 + extra
 	planH := 0
-	if len(snap.Plan) > 0 {
-		planH = min(4, len(snap.Plan)+1)
+	if len(snap.Plan) > 0 && inner.H-permH-composerH >= 6 {
+		planH = min(4, len(snap.Plan)+1, inner.H-permH-composerH-4)
 	}
-
-	transcriptH := max(1, inner.H-composerH-permH-planH)
+	transcriptH := max(0, inner.H-composerH-permH-planH)
 	y := inner.Y
-
-	// 1. Optional Plan progress strip at top of pane
+	if transcriptH > 0 {
+		a.drawAgentTranscript(core.Rect{X: inner.X, Y: y, W: inner.W, H: transcriptH}, snap, v, p.Agent)
+	}
+	y += transcriptH
 	if planH > 0 {
 		a.drawPlanStrip(core.Rect{X: inner.X, Y: y, W: inner.W, H: planH}, snap)
 		y += planH
 	}
-
-	// 2. Conversation transcript
-	transRect := core.Rect{X: inner.X, Y: y, W: inner.W, H: transcriptH}
-	a.drawAgentTranscript(transRect, snap, v)
-	y += transcriptH
-
 	// 3. Optional Inline Permission Approval Card
 	if permH > 0 {
 		a.drawInlinePermission(core.Rect{X: inner.X, Y: y, W: inner.W, H: permH}, p.Agent, snap.Permissions[0])
@@ -140,7 +181,7 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 
 	// 4. Multi-line Composer at bottom
 	compRect := core.Rect{X: inner.X, Y: y, W: inner.W, H: composerH}
-	a.drawAgentComposer(compRect, snap, v, focused && a.focus == FocusAgentInput)
+	a.drawAgentComposer(compRect, snap, v, focused && a.focus == FocusAgentInput, extra)
 
 	// 5. Optional Slash / @File Autocomplete Popup hovering just above Composer
 	if focused && a.focus == FocusAgentInput && v.acMode != "" && len(v.acItems) > 0 {
@@ -150,9 +191,21 @@ func (a *App) drawAgentPane(ws *core.Workspace, p *core.Pane, r core.Rect, focus
 
 func (a *App) drawPlanStrip(r core.Rect, snap core.AgentSnapshot) {
 	a.fill(r, a.styles.Surface)
-	a.put(r.X+1, r.Y, r.W-2, "PLAN", a.styles.Surface.Foreground(a.palette.Accent).Bold(true))
+	done, current := 0, 0
+	for i, pe := range snap.Plan {
+		if pe.Status == "completed" {
+			done++
+		}
+		if pe.Status == "in_progress" {
+			current = i
+		}
+	}
+	if done == len(snap.Plan) {
+		current = done - 1
+	}
+	a.put(r.X+1, r.Y, r.W-2, fmt.Sprintf("Progress   %d/%d", done, len(snap.Plan)), a.styles.Surface.Foreground(a.palette.Accent).Bold(true))
 	row := r.Y + 1
-	for _, pe := range snap.Plan {
+	for _, pe := range snap.Plan[max(0, current-r.H+2):] {
 		if row >= r.Y+r.H {
 			break
 		}
@@ -166,167 +219,45 @@ func (a *App) drawPlanStrip(r core.Rect, snap core.AgentSnapshot) {
 			mark = "▸"
 			st = a.styles.Surface.Foreground(a.palette.Accent).Bold(true)
 		}
+		if a.ascii {
+			mark = map[string]string{"✓": "x", "○": "-", "▸": ">"}[mark]
+		}
 		line := fmt.Sprintf(" %s %s", mark, pe.Content)
 		a.put(r.X, row, r.W-1, fitLabel(line, r.W-1), st)
 		row++
 	}
 }
 
-func (a *App) drawAgentTranscript(r core.Rect, snap core.AgentSnapshot, v *agentPaneView) {
-	if len(snap.Items) == 0 {
-		a.drawAgentWelcome(r, snap)
+func (a *App) drawAgentWelcome(r core.Rect, snap core.AgentSnapshot) {
+	if a.modal != nil {
 		return
 	}
-	contentW := max(4, r.W-3)
-	var lines []renderedLine
-
-	for _, it := range snap.Items {
-		switch it.Kind {
-		case core.ItemUser:
-			lines = append(lines, renderedLine{text: "", style: a.styles.Base})
-			for i, wl := range wrapText(it.Text, contentW-2) {
-				prefix := "› "
-				if i > 0 {
-					prefix = "  "
-				}
-				lines = append(lines, renderedLine{
-					text:  prefix + wl,
-					style: a.styles.Raised.Foreground(a.palette.FG).Bold(true),
-				})
-			}
-		case core.ItemThinking:
-			if it.Collapsed {
-				summary := fmt.Sprintf("▸ Thinking (%d chars · press Esc then Space to expand)", len(it.Text))
-				lines = append(lines, renderedLine{text: summary, style: a.styles.Muted.Italic(true)})
-			} else {
-				lines = append(lines, renderedLine{text: "▾ Thinking", style: a.styles.Muted.Bold(true)})
-				for _, wl := range wrapText(it.Text, contentW-2) {
-					lines = append(lines, renderedLine{text: "  " + wl, style: a.styles.Muted.Italic(true)})
-				}
-			}
-		case core.ItemToolCall:
-			icon := "✓"
-			st := a.styles.Success
-			if it.ToolStatus == "running" {
-				icon = spinnerGlyph(a.animFrame, a.ascii)
-				st = a.styles.Accent
-			} else if it.ToolStatus == "failed" {
-				icon = "✕"
-				st = a.styles.Danger
-			}
-			lbl := it.Title
-			if lbl == "" {
-				lbl = it.ToolName
-			}
-			dur := ""
-			if it.DurationMs > 0 {
-				dur = fmt.Sprintf(" (%dms)", it.DurationMs)
-			}
-			lines = append(lines, renderedLine{
-				text:  fmt.Sprintf("  %s %s%s", icon, lbl, dur),
-				style: st,
-			})
-			if !it.Collapsed && strings.TrimSpace(it.Detail) != "" {
-				for _, wl := range wrapText(it.Detail, contentW-4) {
-					lines = append(lines, renderedLine{text: "    " + wl, style: a.styles.Muted})
-				}
-			}
-		case core.ItemAssistant:
-			lines = append(lines, renderedLine{text: "", style: a.styles.Base})
-			lines = append(lines, a.renderSimpleMarkdown(it.Text, contentW)...)
-		case core.ItemSystem:
-			for _, wl := range wrapText("· "+it.Text, contentW) {
-				lines = append(lines, renderedLine{text: wl, style: a.styles.Info})
-			}
-		case core.ItemError:
-			for _, wl := range wrapText("✕ "+it.Text, contentW) {
-				lines = append(lines, renderedLine{text: wl, style: a.styles.Danger.Bold(true)})
-			}
-		}
+	x := r.X + max(1, (r.W-56)/2)
+	y := r.Y + max(0, (r.H-8)/2)
+	mark := "◆"
+	if a.ascii {
+		mark = "*"
 	}
-
-	total := len(lines)
-	maxScroll := max(0, total-r.H)
-	if v.scrollLines > maxScroll {
-		v.scrollLines = maxScroll
+	a.put(x, y, r.X+r.W-x, mark+"  dodo", a.styles.Accent.Bold(true))
+	if y+1 < r.Y+r.H {
+		a.put(x, y+1, r.X+r.W-x, "Start a conversation in this workspace", a.styles.Base.Bold(true))
 	}
-	start := max(0, total-r.H-v.scrollLines)
-	end := min(total, start+r.H)
-
-	for row := 0; row < end-start; row++ {
-		rl := lines[start+row]
-		if rl.style.GetBackground() == a.palette.Raised {
-			a.fill(core.Rect{X: r.X, Y: r.Y + row, W: r.W - 1, H: 1}, rl.style)
-		}
-		a.put(r.X+1, r.Y+row, contentW, rl.text, rl.style)
-	}
-	a.drawScrollbar(r.X+r.W-1, r.Y, r.H, total, start, r.H)
-}
-
-func (a *App) renderSimpleMarkdown(md string, width int) []renderedLine {
-	var out []renderedLine
-	inCode := false
-	for _, raw := range strings.Split(strings.ReplaceAll(md, "\r\n", "\n"), "\n") {
-		trim := strings.TrimSpace(raw)
-		if strings.HasPrefix(trim, "```") {
-			inCode = !inCode
-			lang := strings.TrimPrefix(trim, "```")
-			if inCode && lang != "" {
-				out = append(out, renderedLine{text: "  ── " + lang + " ──", style: a.styles.Muted})
-			}
-			continue
-		}
-		if inCode {
-			for _, wl := range wrapText(raw, max(4, width-2)) {
-				out = append(out, renderedLine{text: "  " + wl, style: a.styles.Surface.Foreground(a.palette.Info)})
-			}
-			continue
-		}
-		st := a.styles.Base
-		line := raw
-		switch {
-		case strings.HasPrefix(trim, "### "):
-			st = a.styles.Accent.Bold(true)
-			line = strings.TrimPrefix(trim, "### ")
-		case strings.HasPrefix(trim, "## "):
-			st = a.styles.Accent.Bold(true)
-			line = strings.TrimPrefix(trim, "## ")
-		case strings.HasPrefix(trim, "# "):
-			st = a.styles.Accent.Bold(true)
-			line = strings.TrimPrefix(trim, "# ")
-		case strings.HasPrefix(trim, "> "):
-			st = a.styles.Muted.Italic(true)
-		}
-		for _, wl := range wrapText(line, width) {
-			out = append(out, renderedLine{text: wl, style: st})
-		}
-	}
-	return out
-}
-
-func (a *App) drawAgentWelcome(r core.Rect, snap core.AgentSnapshot) {
-	cy := r.Y + max(1, (r.H-7)/2)
-	lines := []struct {
-		text string
-		st   tcell.Style
-	}{
-		{"◆ dodo AI Workbench", a.styles.Accent.Bold(true)},
-		{fmt.Sprintf("Agent: %s  ·  Mode: %s", snap.AgentName, snap.Mode), a.styles.Base},
-		{"", a.styles.Base},
-		{"Alt+T  Terminal    Alt+D  Diff Review    Alt+F  Files (Read-Only)", a.styles.Muted},
-		{"Alt+N  New Task / Worktree    Alt+1..9  Switch Task    Ctrl+K  Commands", a.styles.Muted},
-		{"Type below to start, or use /model, /agent, /apikey, @file", a.styles.Info},
-	}
-	for i, l := range lines {
-		if cy+i >= r.Y+r.H {
+	for i, row := range [][2]string{{"@file", "Attach a file or line range"}, {"/model", "Choose a provider and model"}, {"Tab", "Change mode · " + snap.Mode}, {"Ctrl+K", "Browse commands"}} {
+		yy := y + 3 + i
+		if yy >= r.Y+r.H {
 			break
 		}
-		a.put(r.X+2, cy+i, max(0, r.W-4), fitLabel(l.text, max(0, r.W-4)), l.st)
+		a.put(x, yy, min(10, r.X+r.W-x), row[0], a.styles.Info)
+		a.put(x+11, yy, r.X+r.W-x-12, row[1], a.styles.Muted)
 	}
 }
 
 func (a *App) drawInlinePermission(r core.Rect, ag *core.AgentController, perm *core.PendingPermission) {
 	a.fill(r, a.styles.Raised)
+	if r.H < 4 {
+		a.put(r.X, r.Y, r.W, fitLabel(perm.Title, r.W), a.styles.Warning)
+		return
+	}
 	g := a.glyphs()
 	a.put(r.X, r.Y, r.W, strings.Repeat(g.h, r.W), a.styles.Warning)
 	hdr := " ⚠ Permission Required: " + perm.Title
@@ -347,6 +278,9 @@ func (a *App) drawInlinePermission(r core.Rect, ag *core.AgentController, perm *
 		{" [A] Always ", "allow_always", a.styles.Raised.Foreground(a.palette.Success).Bold(true)},
 		{" [r] Reject ", "reject", a.styles.Raised.Foreground(a.palette.Danger).Bold(true)},
 	} {
+		if btn.decision == "allow_always" && !perm.CanAlways() {
+			continue
+		}
 		w := displayWidth(btn.label)
 		if bx+w < r.X+r.W {
 			a.drawPill(bx, by, btn.label, btn.st)
@@ -360,7 +294,7 @@ func (a *App) drawInlinePermission(r core.Rect, ag *core.AgentController, perm *
 	}
 }
 
-func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPaneView, focused bool) {
+func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPaneView, focused bool, extra int) {
 	g := a.glyphs()
 	divSt := a.styles.Border
 	if focused {
@@ -368,8 +302,33 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 	}
 	a.put(r.X, r.Y, r.W, strings.Repeat(g.h, r.W), divSt)
 
+	if extra > 0 {
+		x := r.X + 1
+		if snap.Pending > 0 {
+			x += a.drawPill(x, r.Y+1, fitLabel(fmt.Sprintf(" %d queued ", snap.Pending), r.W-2), a.styles.AccentPill) + 1
+		}
+		if len(snap.Queued) > 0 && x < r.X+r.W-8 {
+			width := max(1, r.X+r.W-x-2)
+			if len(mentions(string(v.input))) > 0 {
+				width /= 2
+			}
+			x += a.put(x, r.Y+1, width, fitLabel(strings.Join(snap.Queued, "   /   "), width), a.styles.Muted) + 1
+		}
+		for _, m := range mentions(string(v.input)) {
+			if r.X+r.W-x < 6 {
+				break
+			}
+			label := fitLabel(" @"+m+" × ", r.X+r.W-x-1)
+			w := a.drawPill(x, r.Y+1, label, a.styles.Selection)
+			a.registerClick(core.Rect{X: x, Y: r.Y + 1, W: w, H: 1}, func() { v.removeMention(m) })
+			x += w + 1
+		}
+		r.Y++
+		r.H--
+	}
 	inputAreaH := max(1, r.H-2)
-	inputW := max(4, r.W-3)
+	a.fill(core.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: inputAreaH}, a.styles.Surface)
+	inputW := max(1, r.W-4)
 	promptGlyph := "› "
 	if a.ascii {
 		promptGlyph = "> "
@@ -378,9 +337,12 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 
 	raw := string(v.input)
 	if raw == "" {
-		ph := "Ask dodo anything… (@file, /cmd, Tab mode)"
+		ph := "Ask dodo anything…   @ file   / commands"
+		if snap.IsNative && snap.TurnActive {
+			ph = "Enter to steer   Ctrl+G to queue   Ctrl+C to stop"
+		}
 		if len(snap.Permissions) > 0 {
-			ph = "Press a (Allow), A (Always), r (Reject) — or type a message"
+			ph = "a  Allow once    r  Reject    Esc  Cancel"
 		}
 		a.put(r.X+3, r.Y+1, inputW, fitLabel(ph, inputW), a.styles.Muted)
 		if focused && a.screen != nil && a.modal == nil {
@@ -390,7 +352,7 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 		wrapped := wrapText(raw, inputW)
 		startRow := max(0, len(wrapped)-inputAreaH)
 		for i := 0; i < min(inputAreaH, len(wrapped)-startRow); i++ {
-			a.put(r.X+3, r.Y+1+i, inputW, wrapped[startRow+i], a.styles.Base)
+			a.put(r.X+3, r.Y+1+i, inputW, wrapped[startRow+i], a.styles.Surface)
 		}
 		if focused && a.screen != nil && a.modal == nil {
 			before := wrapText(string(v.input[:v.cursor]), inputW)
@@ -408,16 +370,29 @@ func (a *App) drawAgentComposer(r core.Rect, snap core.AgentSnapshot, v *agentPa
 
 	// Compact meta footer line
 	footY := r.Y + r.H - 1
-	meta := fmt.Sprintf("Tab:%s", snap.Mode)
-	if snap.InputTokens+snap.OutputTokens > 0 {
-		meta += fmt.Sprintf("  ·  %dk tok", (snap.InputTokens+snap.OutputTokens+500)/1000)
+	meta := snap.Mode
+	if snap.LastPrompt > 0 && snap.ContextWindow > 0 {
+		meta += fmt.Sprintf("  ·  %d%% context", 100*snap.LastPrompt/snap.ContextWindow)
+	}
+	if n := snap.InputTokens + snap.OutputTokens; n > 0 {
+		meta += fmt.Sprintf("  ·  %.1fk tok", float64(n)/1000)
+	}
+	if snap.CostUSD > 0 {
+		if snap.CostUSD < 0.0001 {
+			meta += "  ·  <$0.0001"
+		} else {
+			meta += fmt.Sprintf("  ·  ~$%.4f", snap.CostUSD)
+		}
+	}
+	if snap.Model != "" {
+		meta += "  ·  " + snap.Model
 	}
 	a.put(r.X+2, footY, max(0, r.W-4), fitLabel(meta, max(0, r.W-4)), a.styles.Muted)
 }
 
 func (a *App) drawAgentAutocomplete(compRect core.Rect, v *agentPaneView) {
-	count := min(6, len(v.acItems))
-	if count == 0 {
+	count := min(6, len(v.acItems), compRect.Y-3)
+	if count <= 0 {
 		return
 	}
 	popW := min(compRect.W-2, 54)
@@ -426,13 +401,14 @@ func (a *App) drawAgentAutocomplete(compRect core.Rect, v *agentPaneView) {
 	popR := core.Rect{X: compRect.X + 1, Y: popY, W: popW, H: popH}
 	a.fill(popR, a.styles.Raised)
 	inner := a.drawPaneFrame(popR, "Complete ("+v.acMode+")", "", a.styles.Muted, true, 0)
+	start := max(0, v.acIdx-count+1)
 	for i := 0; i < count; i++ {
 		st := a.styles.Raised
-		if i == v.acIdx {
+		if i+start == v.acIdx {
 			st = a.styles.Selection.Bold(true)
 			a.fill(core.Rect{X: inner.X, Y: inner.Y + i, W: inner.W, H: 1}, st)
 		}
-		a.put(inner.X+1, inner.Y+i, max(0, inner.W-2), fitLabel(v.acItems[i], max(0, inner.W-2)), st)
+		a.put(inner.X+1, inner.Y+i, max(0, inner.W-2), fitLabel(v.acItems[start+i], max(0, inner.W-2)), st)
 	}
 }
 
@@ -462,11 +438,23 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 		case "pageup", "ctrl+u":
 			v.scrollBy(10)
 		case "g":
+			if e.Str() == "G" {
+				v.scrollLines = 0
+				v.selected = ""
+				return
+			}
 			v.scrollLines = 999999
 		case "G":
 			v.scrollLines = 0
 		case "space":
-			p.Agent.ToggleLatestCollapse()
+			if v.selected == "" && len(v.blocks) > 0 {
+				v.selected = v.blocks[len(v.blocks)-1]
+			}
+			v.toggle(p.Agent, v.selected)
+		case "[", "]":
+			v.selectBlock(name)
+		case "ctrl+c":
+			p.Agent.Cancel()
 		}
 		return
 	}
@@ -502,7 +490,10 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 			a.Toast("Allowed once")
 			return
 		case "A":
-			p.Agent.ResolvePermission(snap.Permissions[0].ID, "allow_always")
+			if !p.Agent.ResolvePermission(snap.Permissions[0].ID, "allow_always") {
+				a.Toast("Only one-time approval is available")
+				return
+			}
 			a.Toast("Allowed always")
 			return
 		case "r":
@@ -518,12 +509,7 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 
 	switch name {
 	case "escape":
-		if len(v.input) > 0 {
-			v.input = nil
-			v.cursor = 0
-		} else {
-			a.focus = FocusAgentLog
-		}
+		a.focus = FocusAgentLog
 	case "ctrl+c":
 		if snap.TurnActive {
 			p.Agent.Cancel()
@@ -533,8 +519,7 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 			v.cursor = 0
 		}
 	case "tab":
-		mode := p.Agent.CycleMode()
-		a.Toast("Mode: " + mode)
+		a.changeMode(p.Agent, "")
 	case "pageup":
 		v.scrollBy(8)
 	case "pagedown":
@@ -542,8 +527,12 @@ func (a *App) handleAgentKey(e *tcell.EventKey, name string) {
 	case "alt+enter", "shift+enter", "ctrl+j":
 		v.insertText("\n")
 		v.acMode = ""
+	case "ctrl+g":
+		if snap.TurnActive && snap.IsNative {
+			a.submitAgentInput(ws, p, v, true)
+		}
 	case "enter":
-		a.submitAgentInput(ws, p, v)
+		a.submitAgentInput(ws, p, v, false)
 	case "backspace":
 		if v.cursor > 0 {
 			v.input = append(v.input[:v.cursor-1], v.input[v.cursor:]...)
@@ -609,6 +598,9 @@ func (a *App) refreshAgentAutocomplete(ws *core.Workspace, v *agentPaneView) {
 	if strings.HasPrefix(before, "/") && !strings.ContainsAny(before, " \t\n") {
 		q := strings.ToLower(before)
 		for _, c := range builtinSlashCmds {
+			if c.name == q {
+				return
+			}
 			if strings.HasPrefix(c.name, q) {
 				v.acItems = append(v.acItems, fmt.Sprintf("%-11s %s", c.name, c.desc))
 			}
@@ -620,11 +612,15 @@ func (a *App) refreshAgentAutocomplete(ws *core.Workspace, v *agentPaneView) {
 		return
 	}
 	// @file completion anywhere in input
-	if idx := strings.LastIndex(before, "@"); idx >= 0 {
+	if idx := strings.LastIndex(before, "@"); idx == 0 || (idx > 0 && strings.ContainsAny(before[idx-1:idx], " \t\n")) {
 		token := before[idx+1:]
 		if !strings.ContainsAny(token, " \t\n") {
 			q := strings.ToLower(token)
 			for _, f := range ws.Files.AllFiles() {
+				if token == f {
+					v.acItems = nil
+					return
+				}
 				if q == "" || strings.Contains(strings.ToLower(f), q) {
 					v.acItems = append(v.acItems, f)
 					if len(v.acItems) >= 20 {
@@ -653,7 +649,7 @@ func (a *App) acceptAgentAutocomplete(v *agentPaneView) {
 			replacement = fields[0] + " "
 		}
 	} else {
-		replacement = "@" + chosen + " "
+		replacement = mentionPath(chosen) + " "
 	}
 	repRunes := []rune(replacement)
 	out := make([]rune, 0, len(v.input)+len(repRunes))
@@ -666,18 +662,29 @@ func (a *App) acceptAgentAutocomplete(v *agentPaneView) {
 	v.acItems = nil
 }
 
-func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneView) {
+func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneView, follow bool) {
 	raw := strings.TrimSpace(string(v.input))
 	if raw == "" {
 		return
 	}
-	v.history = append(v.history, raw)
-	v.histIdx = -1
-	v.input = nil
-	v.cursor = 0
-	v.acMode = ""
-	v.scrollLines = 0
-
+	accepted := true
+	defer func() {
+		if !accepted {
+			return
+		}
+		v.history = append(v.history, raw)
+		v.histIdx = -1
+		v.input = nil
+		v.cursor = 0
+		v.acMode = ""
+		v.scrollLines = 0
+	}()
+	snap := p.Agent.Snapshot()
+	if snap.TurnActive && strings.HasPrefix(raw, "/") {
+		a.Toast("Wait for this turn before running a command")
+		accepted = false
+		return
+	}
 	// Handle built-in slash commands locally
 	if strings.HasPrefix(raw, "/") {
 		fields := strings.Fields(raw)
@@ -685,20 +692,20 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 		arg := strings.TrimSpace(strings.TrimPrefix(raw, fields[0]))
 		switch cmd {
 		case "/clear":
-			p.Agent.Clear()
+			if err := p.Agent.Clear(); err != nil {
+				accepted = false
+				a.Toast(err.Error())
+				return
+			}
 			a.Toast("Conversation cleared")
 			return
 		case "/mode":
-			if arg != "" {
-				_ = p.Agent.SetMode(arg)
-				a.Toast("Mode: " + arg)
-			} else {
-				a.Toast("Mode: " + p.Agent.CycleMode())
-			}
+			accepted = a.changeMode(p.Agent, arg)
 			return
 		case "/agent":
 			if arg != "" {
 				if err := p.Agent.SwitchAgent(arg); err != nil {
+					accepted = false
 					a.Toast(err.Error())
 				}
 			} else {
@@ -747,18 +754,59 @@ func (a *App) submitAgentInput(ws *core.Workspace, p *core.Pane, v *agentPaneVie
 		}
 	}
 
-	// Extract @file mentions as focusPaths
-	var focusPaths []string
-	for _, tok := range strings.Fields(raw) {
-		if strings.HasPrefix(tok, "@") && len(tok) > 1 {
-			pathPart := strings.TrimPrefix(tok, "@")
-			if colon := strings.IndexByte(pathPart, ':'); colon > 0 {
-				pathPart = pathPart[:colon]
-			}
-			focusPaths = append(focusPaths, pathPart)
-		}
+	refs := mentions(raw)
+	var err error
+	if snap.TurnActive && snap.IsNative {
+		err = p.Agent.Queue(raw, refs, follow)
+	} else {
+		err = p.Agent.Send(raw, refs)
 	}
-	if err := p.Agent.Send(raw, focusPaths); err != nil {
+	if err != nil {
+		accepted = false
 		a.Toast(err.Error())
+	}
+}
+
+func (a *App) changeMode(ag *core.AgentController, mode string) bool {
+	var err error
+	if mode == "" {
+		mode, err = ag.CycleMode()
+	} else {
+		err = ag.SetMode(mode)
+	}
+	if err != nil {
+		a.Toast(err.Error())
+		return false
+	}
+	a.Toast("Mode: " + mode)
+	return true
+}
+
+var refToken = regexp.MustCompile(`(?:^|\s)@(?:"([^"]+)"([^\s]*)|([^\s"]+))`)
+
+func mentionPath(path string) string {
+	if strings.ContainsAny(path, " \t") {
+		return "@\"" + path + "\""
+	}
+	return "@" + path
+}
+
+func mentions(text string) []string {
+	var out []string
+	for _, m := range refToken.FindAllStringSubmatch(text, -1) {
+		out = append(out, m[1]+m[2]+m[3])
+	}
+	return out
+}
+func (v *agentPaneView) removeMention(ref string) {
+	text := string(v.input)
+	for _, m := range refToken.FindAllStringIndex(text, -1) {
+		token := text[m[0]:m[1]]
+		if mentions(token)[0] == ref {
+			v.input = []rune(text[:m[0]] + text[m[1]:])
+			v.cursor = len(v.input)
+			v.acMode = ""
+			return
+		}
 	}
 }
