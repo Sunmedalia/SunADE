@@ -603,8 +603,9 @@ func gitSubcommand(args []string) (string, []string) {
 // unixHighRiskReason flags POSIX/macOS commands whose blast radius extends
 // beyond the workspace or that publish/destroy remote state: power control,
 // mass process kills, service mutation, permission changes outside the
-// workspace, deletes/moves of system or home paths, git history rewrite and
-// push, package publishing, container/cluster/infrastructure teardown, and
+// workspace, deletes/moves of system or home paths, git history rewrite (plain
+// git push is allowed; force push is handled by hasForcePush),
+// package publishing, container/cluster/infrastructure teardown, and
 // destructive SQL. collapsed must already be lowercased.
 func unixHighRiskReason(collapsed string) string {
 	segs := splitShellSegments(collapsed)
@@ -694,8 +695,6 @@ func unixHighRiskReason(collapsed string) string {
 		case "git":
 			gsub, gargs := gitSubcommand(args)
 			switch gsub {
-			case "push":
-				return "git push publishes to remote"
 			case "rebase":
 				return "git history rewrite"
 			case "commit":

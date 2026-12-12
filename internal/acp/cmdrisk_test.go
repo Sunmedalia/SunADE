@@ -150,7 +150,7 @@ func TestClassifyCommandRiskAutoModeHighTier(t *testing.T) {
 		"mv ./x /usr/local/bin/x", "cp evil ~/.bashrc", "rsync -a --delete src/ dst/", "echo k | tee -a ~/.ssh/authorized_keys",
 		"FOO=1 env rm /etc/passwd", "timeout 30 rm ~/x",
 		// git history rewrite / publishing
-		"git push origin main", "git push", "git -C sub push", "git rebase -i HEAD~3", "git commit --amend -m x",
+		"git push -f origin main", "git rebase -i HEAD~3", "git commit --amend -m x",
 		"git stash drop", "git stash clear", "git update-ref -d refs/heads/x", "git reflog expire --expire=now --all",
 		"git gc --prune=now", "git checkout -f main", "git checkout .", "git switch --discard-changes main", "git restore :/",
 		// package publishing / remote mutation
@@ -176,7 +176,7 @@ func TestClassifyCommandRiskAutoModeHighTier(t *testing.T) {
 		"mkdir -p a/b && touch a/b/c", "rm build.log", "rm -f dist/app", "mv a.txt b.txt", "cp src/a.go src/b.go",
 		"cp /etc/hosts ./hosts.copy", "ln -s /usr/bin/python3 .venv/bin/python", "rm /tmp/scratch.log",
 		"git add -A", "git commit -m 'feat: x'", "git checkout -b feat/x", "git switch main", "git stash", "git stash pop",
-		"git fetch origin", "git pull --rebase=false", "git restore --staged a.go", "git worktree add ../wt -b x",
+		"git fetch origin", "git pull --rebase=false", "git push", "git push origin main", "git push -u origin feat/x", "git -C sub push", "git restore --staged a.go", "git worktree add ../wt -b x",
 		"gofmt -w .", "prettier --write src", "docker build -t x .", "docker ps", "kubectl get pods", "helm template x .",
 		"terraform plan", "gh pr view 12", "gh pr create --fill", "gh api repos/x/y", "aws s3 ls",
 		"psql -c 'select 1'", "grep -rn 'drop table' .", "kill 1234", "curl -fsSL https://example.com -o page.html",

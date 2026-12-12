@@ -242,7 +242,7 @@ func TestBashAutoModeDefaultOnlyGatesHighRisk(t *testing.T) {
 		t.Fatalf("medium-risk command did not execute: %v %q", err, b)
 	}
 
-	for _, cmd := range []string{"git push origin main", "rm -rf out", "npm publish"} {
+	for _, cmd := range []string{"git push --force origin main", "rm -rf out", "npm publish"} {
 		raw, _ := json.Marshal(map[string]string{"command": cmd})
 		out := (BashTool{}).Execute(context.Background(), autoEC, raw)
 		if !out.IsError || !strings.Contains(out.Title, "rejected") {
