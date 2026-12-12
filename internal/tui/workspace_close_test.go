@@ -63,10 +63,12 @@ func TestSidebarRenameWorkspace(t *testing.T) {
 	}
 }
 
-func TestCloseDirtyWorktreeOffersForceRemove(t *testing.T) {
+// openDirtyWorktreeClose creates a worktree workspace with one uncommitted file
+// and presses x on it in the sidebar.
+func openDirtyWorktreeClose(t *testing.T) (*App, *core.Workspace) {
+	t.Helper()
 	app, _, _, _ := newTestApp(t, 140, 40)
-	root := app.mgr.Root()
-	initGit(t, root)
+	initGit(t, app.mgr.Root())
 	ws, _, err := app.mgr.CreateWorktreeWorkspace(context.Background(), "wip", "", core.PaneTerminal)
 	if err != nil {
 		t.Fatal(err)
@@ -78,24 +80,69 @@ func TestCloseDirtyWorktreeOffersForceRemove(t *testing.T) {
 	app.focus = FocusSidebar
 	app.sidebarIdx = 1
 	key(app, "x")
-	runPosted(t, app) // worktree status check finished -> confirm modal
-	if app.modal == nil || !app.modal.Confirm || len(app.modal.Items) != 3 {
-		t.Fatalf("expected confirm modal with a removal option, got %+v", app.modal)
+	return app, ws
+}
+
+func TestCloseDirtyWorktreeOffersForceRemove(t *testing.T) {
+	app, ws := openDirtyWorktreeClose(t)
+	if app.modal == nil || !app.modal.Confirm || app.modal.Items[1].Label != "Checking worktree…" {
+		t.Fatalf("expected the confirm dialog to open at once with a placeholder, got %+v", app.modal)
 	}
+	runPosted(t, app) // status check finished -> placeholder replaced
 	force := app.modal.Items[1]
-	if force.Label != "Close & force-remove worktree" || !strings.Contains(force.Detail, "1 uncommitted change") {
+	if force.Label != "Close & force-remove worktree" || !strings.Contains(force.Detail, "1 uncommitted change") || !strings.Contains(force.Detail, "wip.txt") {
 		t.Fatalf("dirty worktree should offer force removal, got %q / %q", force.Label, force.Detail)
 	}
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
 	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
-	runPosted(t, app) // background close + removal finished
 	if len(app.mgr.Workspaces()) != 1 {
-		t.Fatal("expected the worktree workspace to be closed")
+		t.Fatal("the workspace must be detached synchronously on the UI loop")
 	}
+	runPosted(t, app) // background removal finished
 	if _, statErr := os.Stat(ws.Root); !os.IsNotExist(statErr) {
 		t.Fatalf("expected worktree directory removed, stat err = %v", statErr)
 	}
-	if !strings.Contains(app.toast, "removed its worktree") {
+	if !strings.Contains(app.toast, "Removed worktree") {
 		t.Fatalf("unexpected toast %q", app.toast)
+	}
+}
+
+func TestForceRemoveAsksAgainWhenWorktreeChangedAfterConfirm(t *testing.T) {
+	app, ws := openDirtyWorktreeClose(t)
+	runPosted(t, app)
+	// Swap the listed file for another one: same count, different change.
+	if err := os.Remove(filepath.Join(ws.Root, "wip.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws.Root, "other.txt"), []byte("y\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	runPosted(t, app) // re-check found a different change set
+	if _, statErr := os.Stat(filepath.Join(ws.Root, "other.txt")); statErr != nil {
+		t.Fatalf("an unconfirmed change was discarded: %v", statErr)
+	}
+	if app.modal == nil || !strings.Contains(app.modal.Title, "Worktree changed") || !strings.Contains(app.modal.Items[0].Detail, "other.txt") {
+		t.Fatalf("expected a refreshed confirmation listing other.txt, got %+v", app.modal)
+	}
+	key(app, "y")
+	runPosted(t, app)
+	if _, statErr := os.Stat(ws.Root); !os.IsNotExist(statErr) {
+		t.Fatalf("expected worktree removed after re-confirming, stat err = %v", statErr)
+	}
+}
+
+func TestLateWorktreeCheckDoesNotReplaceAnotherDialog(t *testing.T) {
+	app, _ := openDirtyWorktreeClose(t)
+	// The user moves on before the status check returns.
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
+	key(app, "r")
+	for _, r := range "keep" {
+		key(app, string(r))
+	}
+	runPosted(t, app)
+	if app.modal == nil || app.modal.Title != "Rename Workspace" || app.modal.Input != "keep" {
+		t.Fatalf("the rename dialog and its input must survive the late check, got %+v", app.modal)
 	}
 }

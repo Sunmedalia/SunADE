@@ -4,8 +4,9 @@
 
 - **术语统一：Task → Workspace**：TUI 侧栏、命令面板、确认框、快捷键提示与文档中的 “Task” 统一改称 “Workspace”（侧栏标题 `WORKSPACES`、`+ New Workspace`、`Close Workspace`、`New Git Worktree Workspace` 等），与代码中的 `Workspace` 类型及 `dodo mux new-workspace` / `kill-workspace` 命令保持一致；未命名共享 Workspace 的默认标题由 `task-N` 改为 `workspace-N`。
 - **Workspace 关闭与重命名（`internal/core` / `internal/tui`）**：
-  - **修复** “Close & remove worktree” 在工作树有未提交改动时静默失败（Workspace 已关但目录残留且提示成功）：现在确认框会先在后台检查工作树状态，有改动时改为 “Close & force-remove worktree” 并注明丢弃的改动数；删除失败会明确提示 “worktree kept” 及原因（`core.ErrWorktreeKept`）。
-  - **不卡 UI**：删除 worktree 的 git 操作移出 UI 线程；新建 Shared Workspace 时读取 git 状态不再持有管理器锁。
+  - **修复** “Close & remove worktree” 在工作树有未提交改动时静默失败（Workspace 已关但目录残留且提示成功）：确认框立即打开并在后台检查工作树，有改动时改为 “Close & force-remove worktree”，列出改动数和文件；删除失败时明确提示 “worktree kept” 及原因（`core.ErrWorktreeKept`）。
+  - **强制删除只丢弃已确认的改动**：确认时记录改动快照（路径、状态、内容摘要，`git.SnapshotWorktreeChanges`），关闭 Workspace 并停止终端和 Agent 后重新核对；不一致时保留工作树（`core.WorktreeChangedError`），弹出列出当前改动的确认框要求重新确认。
+  - **不卡 UI、无数据竞争**：Workspace 的摘除和焦点切换在 UI 事件循环中完成，只有 git 删除和 prune 在后台执行；`CloseWorkspace` 不再修改已摘除的 `*Workspace`（此前置空 `Panes` 会与渲染和 `mux kill-workspace` 发生竞争）；后台检查结果只更新它所属、且仍处于打开状态的确认框，不会覆盖用户之后打开的弹窗；新建 Shared Workspace 时读取 git 状态不再持有管理器锁。
   - **新增 Rename Workspace**：命令面板 “Rename Workspace” 与侧栏 `r` 键，留空恢复为分支名 / 目录名。
 - **工作台布局与交互逻辑优化（`internal/core` / `internal/tui`）**：
   - **隐藏保活**：`Alt+T/D/F` 与顶栏 Files/Diff/Term 按钮的“收起”改为隐藏面板而非销毁，终端 PTY、Agent 会话与视图状态保留，再次打开时恢复到原来的位置与比例；顶栏按钮三态显示（可见 / `•` 已隐藏 / 未打开），命令面板新增 “Hide Pane” 与 “Restore Hidden Pane…”。`Alt+W` / 面板 `×` 仍为真正关闭；`dodo mux list-panes` 用 `H` 标记隐藏面板。

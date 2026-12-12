@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	gitservice "dodo/internal/git"
 )
 
 // gitRepo creates a repository with one commit on main.
@@ -54,31 +56,70 @@ func newDirtyWorktreeWorkspace(t *testing.T, mgr *WorkspaceManager, name string)
 	return ws
 }
 
-func TestCloseWorkspaceReportsKeptDirtyWorktree(t *testing.T) {
+func snapshot(t *testing.T, root string) gitservice.WorktreeSnapshot {
+	t.Helper()
+	snap, err := gitservice.SnapshotWorktreeChanges(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
+}
+
+func TestSafeWorktreeRemovalKeepsDirtyWorktree(t *testing.T) {
 	root := gitRepo(t)
 	mgr := NewWorkspaceManager(ManagerOptions{Root: root, SkipTermPTY: true})
 	t.Cleanup(mgr.Close)
 
 	ws := newDirtyWorktreeWorkspace(t, mgr, "dirty")
-	err := mgr.CloseWorkspace(ws.ID, true, false)
-	if !errors.Is(err, ErrWorktreeKept) {
-		t.Fatalf("expected ErrWorktreeKept for a dirty worktree, got %v", err)
+	if err := mgr.CloseWorkspace(ws.ID); err != nil {
+		t.Fatal(err)
 	}
 	if len(mgr.Workspaces()) != 1 {
-		t.Fatal("the workspace must still be closed when the worktree is kept")
+		t.Fatal("expected the workspace to be closed")
+	}
+	if err := mgr.RemoveWorktree(context.Background(), ws.Root, nil); !errors.Is(err, ErrWorktreeKept) {
+		t.Fatalf("expected ErrWorktreeKept for a dirty worktree, got %v", err)
 	}
 	if _, statErr := os.Stat(ws.Root); statErr != nil {
-		t.Fatalf("non-force removal must keep the dirty worktree: %v", statErr)
+		t.Fatalf("safe removal must keep the dirty worktree: %v", statErr)
 	}
 }
 
-func TestCloseWorkspaceForceRemovesDirtyWorktreeAndKeepsBranch(t *testing.T) {
+func TestForcedWorktreeRemovalDiscardsOnlyConfirmedChanges(t *testing.T) {
 	root := gitRepo(t)
 	mgr := NewWorkspaceManager(ManagerOptions{Root: root, SkipTermPTY: true})
 	t.Cleanup(mgr.Close)
 
 	ws := newDirtyWorktreeWorkspace(t, mgr, "scrap")
-	if err := mgr.CloseWorkspace(ws.ID, true, true); err != nil {
+	confirmed := snapshot(t, ws.Root)
+	if confirmed.Len() != 1 {
+		t.Fatalf("expected one change, got %+v", confirmed)
+	}
+	if err := mgr.RemoveWorktree(context.Background(), ws.Root, &confirmed); !errors.Is(err, ErrWorktreeKept) {
+		t.Fatalf("an open workspace's worktree must not be removed, got %v", err)
+	}
+	if err := mgr.CloseWorkspace(ws.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Same number of changes, different file: the user never saw other.txt.
+	if err := os.Remove(filepath.Join(ws.Root, "wip.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws.Root, "other.txt"), []byte("new work\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := mgr.RemoveWorktree(context.Background(), ws.Root, &confirmed)
+	var changed *WorktreeChangedError
+	if !errors.Is(err, ErrWorktreeKept) || !errors.As(err, &changed) {
+		t.Fatalf("expected WorktreeChangedError, got %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(ws.Root, "other.txt")); statErr != nil {
+		t.Fatalf("unconfirmed change must survive: %v", statErr)
+	}
+
+	// Re-confirming the current changes removes the worktree and keeps the branch.
+	if err := mgr.RemoveWorktree(context.Background(), ws.Root, &changed.Current); err != nil {
 		t.Fatalf("force removal failed: %v", err)
 	}
 	if _, statErr := os.Stat(ws.Root); !os.IsNotExist(statErr) {
@@ -86,6 +127,55 @@ func TestCloseWorkspaceForceRemovesDirtyWorktreeAndKeepsBranch(t *testing.T) {
 	}
 	if !branchExists(t, root, ws.Branch) {
 		t.Fatalf("branch %q must be kept after removing the worktree", ws.Branch)
+	}
+}
+
+func TestWorktreeSnapshotSeesContentChanges(t *testing.T) {
+	root := gitRepo(t)
+	mgr := NewWorkspaceManager(ManagerOptions{Root: root, SkipTermPTY: true})
+	t.Cleanup(mgr.Close)
+
+	ws := newDirtyWorktreeWorkspace(t, mgr, "edit")
+	before := snapshot(t, ws.Root)
+	if err := os.WriteFile(filepath.Join(ws.Root, "wip.txt"), []byte("rewritten\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if before.Equal(snapshot(t, ws.Root)) {
+		t.Fatal("rewriting a listed file must change the snapshot")
+	}
+	if !snapshot(t, ws.Root).Equal(snapshot(t, ws.Root)) {
+		t.Fatal("snapshots of an unchanged worktree must be equal")
+	}
+}
+
+// Closing must not mutate the *Workspace that renderers may still be reading
+// (mux kill-workspace closes from an RPC goroutine). Run with -race.
+func TestCloseWorkspaceDoesNotMutateDetachedWorkspace(t *testing.T) {
+	mgr := NewWorkspaceManager(ManagerOptions{Root: t.TempDir(), SkipTermPTY: true})
+	t.Cleanup(mgr.Close)
+	ws, _ := mgr.CreateSharedWorkspace("scratch", PaneTerminal)
+
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = ws.ActivePane()
+				_ = len(ws.Panes)
+			}
+		}
+	}()
+	if err := mgr.CloseWorkspace(ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	close(stop)
+	<-done
+	if ws.ActivePane() == nil {
+		t.Fatal("the detached workspace should keep its panes for stale readers")
 	}
 }
 

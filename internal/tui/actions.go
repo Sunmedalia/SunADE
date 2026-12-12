@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"dodo/internal/core"
@@ -97,83 +98,121 @@ func (a *App) closeWorkspace(wsID int) {
 	title := target.DisplayTitle()
 	root := target.Root
 	if len(workspaces) <= 1 {
-		a.closeWorkspaceNow(wsID, title, false, false)
+		a.closeWorkspaceNow(wsID, title)
 		return
 	}
 	detail := "All tabs, shells and agents of this workspace will be stopped"
 	if !a.mgr.WorkspaceActivity(wsID) {
 		detail = "All tabs of this workspace will be closed"
 	}
-	confirm := func(extra ...ModalItem) {
-		a.openConfirmModal(fmt.Sprintf("Close Workspace %q?", title), detail, "Close workspace",
-			func() { a.closeWorkspaceNow(wsID, title, false, false) }, extra...)
+	var extra []ModalItem
+	if target.IsWorktree {
+		// Placeholder until the background status check fills in the real option.
+		extra = append(extra, ModalItem{Label: "Checking worktree…", Detail: root})
 	}
+	a.openConfirmModal(fmt.Sprintf("Close Workspace %q?", title), detail, "Close workspace",
+		func() { a.closeWorkspaceNow(wsID, title) }, extra...)
 	if !target.IsWorktree {
-		confirm()
 		return
 	}
-	// Check for uncommitted changes off the UI loop, then offer the matching removal option.
+	modal := a.modal
 	go func() {
-		dirty, changed, dirtyErr := gitservice.WorktreeDirty(context.Background(), root)
+		snap, err := gitservice.SnapshotWorktreeChanges(context.Background(), root)
 		a.Post(func() {
-			if !a.hasWorkspace(wsID) {
+			// Only update the confirm dialog this check belongs to; if the user
+			// has dismissed it or opened something else, drop the result.
+			if a.modal != modal {
 				return
 			}
-			item := ModalItem{
-				Label:  "Close & remove worktree",
-				Detail: "Also delete " + root + " (branch is kept)",
-				Action: func() { a.closeWorkspaceNow(wsID, title, true, false) },
-			}
-			if dirty {
-				item = ModalItem{
-					Label:  "Close & force-remove worktree",
-					Detail: fmt.Sprintf("Discards %d uncommitted change(s) in %s (branch is kept)", changed, root),
-					Action: func() { a.closeWorkspaceNow(wsID, title, true, true) },
-				}
-			} else if dirtyErr != nil {
-				// Status unknown: still offer a safe (non-force) removal; failures are reported.
-				item.Detail += " · status check failed: " + dirtyErr.Error()
-			}
-			confirm(item)
+			modal.Items[1] = a.worktreeRemovalItem(wsID, title, root, snap, err)
+			modal.refilter()
 		})
 	}()
 }
 
-// closeWorkspaceNow closes a workspace without asking. Removing a worktree runs
-// git, so that path happens off the UI loop and reports back via a toast.
-func (a *App) closeWorkspaceNow(wsID int, title string, removeWorktree, force bool) {
-	if !removeWorktree {
-		if err := a.mgr.CloseWorkspace(wsID, false, false); err != nil {
-			a.Toast(err.Error())
-			return
+// worktreeRemovalItem builds the "close and delete the worktree" option for a
+// status check result. A dirty worktree gets a forced removal bound to exactly
+// the changes listed in the dialog.
+func (a *App) worktreeRemovalItem(wsID int, title, root string, snap gitservice.WorktreeSnapshot, checkErr error) ModalItem {
+	if checkErr != nil {
+		// Status unknown: offer only the safe removal, which git refuses when dirty.
+		return ModalItem{
+			Label:  "Close & remove worktree",
+			Detail: "Also delete " + root + " (branch is kept) · status check failed: " + checkErr.Error(),
+			Action: func() { a.closeWorkspaceAndRemoveWorktree(wsID, title, root, nil) },
 		}
-		a.SyncFocusWithActivePane()
-		a.Toast("Closed workspace " + title)
+	}
+	if snap.Len() == 0 {
+		return ModalItem{
+			Label:  "Close & remove worktree",
+			Detail: "Also delete " + root + " (branch is kept)",
+			Action: func() { a.closeWorkspaceAndRemoveWorktree(wsID, title, root, nil) },
+		}
+	}
+	return ModalItem{
+		Label:  "Close & force-remove worktree",
+		Detail: discardDetail(root, snap),
+		Action: func() { a.closeWorkspaceAndRemoveWorktree(wsID, title, root, &snap) },
+	}
+}
+
+func discardDetail(root string, snap gitservice.WorktreeSnapshot) string {
+	return fmt.Sprintf("Discards %d uncommitted change(s) in %s: %s (branch is kept)", snap.Len(), root, snap.Summary(3))
+}
+
+// closeWorkspaceNow closes a workspace without asking.
+func (a *App) closeWorkspaceNow(wsID int, title string) bool {
+	if err := a.mgr.CloseWorkspace(wsID); err != nil {
+		a.Toast(err.Error())
+		return false
+	}
+	a.SyncFocusWithActivePane()
+	a.Toast("Closed workspace " + title)
+	return true
+}
+
+// closeWorkspaceAndRemoveWorktree detaches the workspace on the UI loop (so no
+// renderer sees it half-removed), then deletes the worktree in the background.
+// confirmed is the set of changes the user agreed to discard (nil = safe removal).
+func (a *App) closeWorkspaceAndRemoveWorktree(wsID int, title, root string, confirmed *gitservice.WorktreeSnapshot) {
+	if !a.closeWorkspaceNow(wsID, title) {
 		return
 	}
-	a.Toast("Closing workspace " + title + " and removing worktree…")
+	a.Toast("Closed workspace " + title + ", removing worktree…")
+	a.removeWorktreeAsync(root, confirmed)
+}
+
+// removeWorktreeAsync runs git off the UI loop. Shells and agents are already
+// stopped, so the forced path re-checks the changes one last time and, if they
+// differ from what was confirmed, asks again with the current list.
+func (a *App) removeWorktreeAsync(root string, confirmed *gitservice.WorktreeSnapshot) {
 	go func() {
-		err := a.mgr.CloseWorkspace(wsID, true, force)
+		err := a.mgr.RemoveWorktree(context.Background(), root, confirmed)
 		a.Post(func() {
-			a.SyncFocusWithActivePane()
-			if err != nil {
-				// Either the close itself failed, or (core.ErrWorktreeKept) the
-				// workspace closed but the worktree directory survived.
+			if err == nil {
+				a.Toast("Removed worktree " + root)
+				return
+			}
+			var changed *core.WorktreeChangedError
+			if !errors.As(err, &changed) {
 				a.Toast(err.Error())
 				return
 			}
-			a.Toast("Closed workspace " + title + " and removed its worktree")
+			if a.modal != nil {
+				// Never replace a dialog the user is working in; the worktree stays.
+				a.Toast(err.Error() + " · worktree kept at " + root)
+				return
+			}
+			current := changed.Current
+			if current.Len() == 0 {
+				a.openConfirmModal("Worktree changed — remove it?", "No uncommitted changes left in "+root,
+					"Remove worktree", func() { a.removeWorktreeAsync(root, nil) })
+				return
+			}
+			a.openConfirmModal("Worktree changed — force-remove it?", discardDetail(root, current),
+				"Force-remove worktree", func() { a.removeWorktreeAsync(root, &current) })
 		})
 	}()
-}
-
-func (a *App) hasWorkspace(wsID int) bool {
-	for _, ws := range a.mgr.Workspaces() {
-		if ws.ID == wsID {
-			return true
-		}
-	}
-	return false
 }
 
 func (a *App) cycleWorkspaceTab(delta int) {

@@ -553,12 +553,13 @@ func (m *WorkspaceManager) CreateWorktreeWorkspace(ctx context.Context, name, ba
 	return ws, p, nil
 }
 
-// CloseWorkspace closes a workspace (refuses closing the last remaining workspace).
-// When removeWorktree is set for a worktree workspace, the worktree directory is
-// removed afterwards (force discards uncommitted changes; the branch is always
-// kept). If that removal fails the workspace stays closed and the returned error
-// wraps ErrWorktreeKept.
-func (m *WorkspaceManager) CloseWorkspace(wsID int, removeWorktree, force bool) error {
+// CloseWorkspace closes a workspace and stops its shells and agents (refuses
+// closing the last remaining workspace). It never touches the disk; use
+// RemoveWorktree afterwards to delete a worktree workspace's directory.
+//
+// The closed *Workspace is left untouched: renderers may still hold it while it
+// is being detached, so it must not be mutated here.
+func (m *WorkspaceManager) CloseWorkspace(wsID int) error {
 	m.mu.Lock()
 	if len(m.workspaces) <= 1 {
 		m.mu.Unlock()
@@ -576,8 +577,10 @@ func (m *WorkspaceManager) CloseWorkspace(wsID int, removeWorktree, force bool) 
 		return fmt.Errorf("workspace %d not found", wsID)
 	}
 	ws := m.workspaces[idx]
-	panes := ws.Panes
-	ws.Panes = nil
+	panes := make([]*Pane, 0, len(ws.Panes))
+	for _, p := range ws.Panes {
+		panes = append(panes, p)
+	}
 	m.workspaces = append(m.workspaces[:idx], m.workspaces[idx+1:]...)
 	if m.activeWSID == ws.ID {
 		nextIdx := idx
@@ -592,16 +595,56 @@ func (m *WorkspaceManager) CloseWorkspace(wsID int, removeWorktree, force bool) 
 		closePaneResources(p)
 	}
 	m.emitChange()
-	if removeWorktree && ws.IsWorktree {
-		if err := gitservice.RemoveWorktree(context.Background(), m.root, ws.Root, force, false); err != nil {
-			return fmt.Errorf("%w: %w", ErrWorktreeKept, err)
-		}
-	}
 	return nil
 }
 
 // ErrWorktreeKept reports that a workspace was closed but its worktree could not be removed.
 var ErrWorktreeKept = errors.New("workspace closed, but worktree kept")
+
+// WorktreeChangedError reports that a worktree's uncommitted changes differ from
+// the ones the user confirmed discarding, so the forced removal was not run.
+type WorktreeChangedError struct {
+	Current gitservice.WorktreeSnapshot
+}
+
+func (e *WorktreeChangedError) Error() string {
+	return fmt.Sprintf("uncommitted changes differ from the confirmed ones (now %d change(s))", e.Current.Len())
+}
+
+// RemoveWorktree deletes the directory of an already closed worktree workspace;
+// its branch is always kept. With confirmed == nil the removal is safe and git
+// refuses a dirty worktree. Otherwise the removal is forced, but only if the
+// worktree's changes still equal confirmed, i.e. exactly what the user agreed to
+// discard; if not, the returned error wraps a *WorktreeChangedError carrying the
+// current changes. Every failure wraps ErrWorktreeKept.
+func (m *WorkspaceManager) RemoveWorktree(ctx context.Context, root string, confirmed *gitservice.WorktreeSnapshot) error {
+	kept := func(err error) error { return fmt.Errorf("%w: %w", ErrWorktreeKept, err) }
+	m.mu.RLock()
+	for _, ws := range m.workspaces {
+		if filepath.Clean(ws.Root) == filepath.Clean(root) {
+			m.mu.RUnlock()
+			return kept(fmt.Errorf("workspace %q still uses %s", ws.DisplayTitle(), root))
+		}
+	}
+	m.mu.RUnlock()
+
+	force := confirmed != nil
+	if force {
+		// Re-read right before removing: shells, agents or the user may have
+		// written files since the confirmation was shown.
+		current, err := gitservice.SnapshotWorktreeChanges(ctx, root)
+		if err != nil {
+			return kept(err)
+		}
+		if !current.Equal(*confirmed) {
+			return kept(&WorktreeChangedError{Current: current})
+		}
+	}
+	if err := gitservice.RemoveWorktree(ctx, m.root, root, force, false); err != nil {
+		return kept(err)
+	}
+	return nil
+}
 
 func closePaneResources(p *Pane) {
 	if p == nil {
