@@ -1,0 +1,906 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"dodo/internal/config"
+	gitservice "dodo/internal/git"
+	"dodo/internal/terminal"
+	"dodo/internal/workspace"
+)
+
+// TerminalTab represents one live PTY session inside a Terminal pane.
+type TerminalTab struct {
+	ID       int
+	Title    string
+	Dir      string
+	VTMu     sync.Mutex
+	Session  *terminal.Session
+	Exited   bool
+	ExitCode int
+	ExitErr  error
+	Scroll   int // lines scrolled up into scrollback (0 = live bottom)
+}
+
+// Pane is one leaf view inside a Workspace's BSP layout.
+type Pane struct {
+	ID    int
+	Kind  PaneKind
+	Agent *AgentController
+
+	// Terminal pane state (1..N tabs).
+	Terms     []*TerminalTab
+	ActiveTab int
+	NextTabID int
+
+	// Cached last layout rect for mouse hits and mux capture/resize.
+	Rect Rect
+}
+
+func (p *Pane) ActiveTerminal() *TerminalTab {
+	if p == nil || len(p.Terms) == 0 {
+		return nil
+	}
+	if p.ActiveTab < 0 || p.ActiveTab >= len(p.Terms) {
+		p.ActiveTab = 0
+	}
+	return p.Terms[p.ActiveTab]
+}
+
+// Workspace represents one isolated development task (either sharing the main
+// repository root or running in its own Git Worktree & branch).
+type Workspace struct {
+	ID            int
+	Title         string
+	Root          string
+	IsWorktree    bool
+	Branch        string
+	BaseRef       string
+	Layout        *LayoutNode
+	Panes         map[int]*Pane
+	ActivePaneID  int
+	ZoomedPaneID  int
+	CompanionKind PaneKind // last active companion view (terminal|diff|files)
+
+	Review *ReviewController
+	Files  *FilesController
+}
+
+func (ws *Workspace) DisplayTitle() string {
+	if ws == nil {
+		return "main"
+	}
+	if t := strings.TrimSpace(ws.Title); t != "" {
+		return t
+	}
+	if ws.IsWorktree && strings.TrimSpace(ws.Branch) != "" {
+		return strings.TrimPrefix(ws.Branch, "dodo/")
+	}
+	base := filepath.Base(strings.TrimSpace(ws.Root))
+	if base != "" && base != "." && base != "/" {
+		return base
+	}
+	return fmt.Sprintf("ws-%d", ws.ID)
+}
+
+func (ws *Workspace) ActivePane() *Pane {
+	if ws == nil {
+		return nil
+	}
+	if p := ws.Panes[ws.ActivePaneID]; p != nil {
+		return p
+	}
+	for _, id := range ws.Layout.LeafIDs() {
+		if p := ws.Panes[id]; p != nil {
+			ws.ActivePaneID = id
+			return p
+		}
+	}
+	return nil
+}
+
+func (ws *Workspace) FindPaneByKind(kind PaneKind) *Pane {
+	if ws == nil {
+		return nil
+	}
+	for _, id := range ws.Layout.LeafIDs() {
+		if p := ws.Panes[id]; p != nil && p.Kind == kind {
+			return p
+		}
+	}
+	return nil
+}
+
+func (ws *Workspace) PrimaryAgent() *AgentController {
+	if p := ws.FindPaneByKind(PaneAgent); p != nil {
+		return p.Agent
+	}
+	for _, p := range ws.Panes {
+		if p.Agent != nil {
+			return p.Agent
+		}
+	}
+	return nil
+}
+
+// WorkspaceStatus summarizes live activity for the left Workspace Rail.
+type WorkspaceStatus struct {
+	WorkspaceID  int
+	Title        string
+	Branch       string
+	IsWorktree   bool
+	Active       bool
+	RunningCount int
+	PermCount    int
+	ReviewFiles  int
+	PaneCount    int
+	HasError     bool
+}
+
+// GlobalStats aggregates live telemetry for the TopBar and daemon StateSnapshot.
+type GlobalStats struct {
+	Workspaces         int
+	TotalPanes         int
+	RunningAgents      int
+	ActiveAgents       int
+	Terminals          int
+	PendingPermissions int
+	PendingReviews     int
+}
+
+// ManagerOptions configures a WorkspaceManager.
+type ManagerOptions struct {
+	Root        string
+	Config      config.Config
+	Backend     workspace.Backend
+	DaemonID    string
+	DaemonSock  string
+	OnChange    func()
+	SkipTermPTY bool // for lightweight unit tests that don't spawn a shell
+}
+
+// WorkspaceManager is the single source of truth for all workspaces, panes,
+// agents, terminals, diff reviews, and file previews.
+type WorkspaceManager struct {
+	mu          sync.RWMutex
+	root        string
+	cfg         config.Config
+	backend     workspace.Backend
+	daemonID    string
+	daemonSock  string
+	onChange    func()
+	skipTermPTY bool
+
+	workspaces []*Workspace
+	activeWSID int
+	nextWSID   int
+	nextPaneID int
+}
+
+func NewWorkspaceManager(opts ManagerOptions) *WorkspaceManager {
+	root := opts.Root
+	if root == "" {
+		root, _ = os.Getwd()
+	}
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	root = filepath.Clean(root)
+	backend := opts.Backend
+	if backend == nil {
+		backend = workspace.NewLocalBackend()
+	}
+	cfg := opts.Config
+	if cfg.Shell == "" {
+		cfg = config.Default()
+	}
+	m := &WorkspaceManager{
+		root:        root,
+		cfg:         cfg,
+		backend:     backend,
+		daemonID:    opts.DaemonID,
+		daemonSock:  opts.DaemonSock,
+		onChange:    opts.OnChange,
+		skipTermPTY: opts.SkipTermPTY,
+		nextWSID:    1,
+		nextPaneID:  1,
+	}
+	// Initialize workspace #1 on main repo root with a primary Agent pane.
+	branch := ""
+	if st, err := backend.GitReadStatus(context.Background(), root); err == nil {
+		branch = st.Branch
+	}
+	ws := m.newWorkspaceLocked("main", root, false, branch, "")
+	agentPane := m.newPaneLocked(ws, PaneAgent)
+	ws.Layout = &LayoutNode{PaneID: agentPane.ID}
+	ws.ActivePaneID = agentPane.ID
+	ws.CompanionKind = PaneTerminal
+	m.workspaces = append(m.workspaces, ws)
+	m.activeWSID = ws.ID
+	return m
+}
+
+func (m *WorkspaceManager) emitChange() {
+	if m.onChange != nil {
+		m.onChange()
+	}
+}
+
+func (m *WorkspaceManager) Root() string               { return m.root }
+func (m *WorkspaceManager) Backend() workspace.Backend { return m.backend }
+
+func (m *WorkspaceManager) Config() config.Config {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.cfg
+}
+
+func (m *WorkspaceManager) UpdateConfig(cfg config.Config) {
+	m.mu.Lock()
+	m.cfg = cfg
+	for _, ws := range m.workspaces {
+		for _, p := range ws.Panes {
+			if p.Agent != nil {
+				p.Agent.UpdateConfig(cfg)
+			}
+		}
+	}
+	m.mu.Unlock()
+	m.emitChange()
+}
+
+func (m *WorkspaceManager) newWorkspaceLocked(title, root string, isWT bool, branch, baseRef string) *Workspace {
+	id := m.nextWSID
+	m.nextWSID++
+	ws := &Workspace{
+		ID:            id,
+		Title:         title,
+		Root:          filepath.Clean(root),
+		IsWorktree:    isWT,
+		Branch:        branch,
+		BaseRef:       baseRef,
+		Panes:         map[int]*Pane{},
+		CompanionKind: PaneTerminal,
+		Review:        NewReviewController(root, m.backend, m.emitChange),
+		Files:         NewFilesController(root, m.backend),
+	}
+	return ws
+}
+
+func (m *WorkspaceManager) newPaneLocked(ws *Workspace, kind PaneKind) *Pane {
+	id := m.nextPaneID
+	m.nextPaneID++
+	p := &Pane{
+		ID:        id,
+		Kind:      kind,
+		NextTabID: 1,
+	}
+	switch kind {
+	case PaneAgent:
+		p.Agent = NewAgentController(ws.Root, m.cfg, m.backend, ws.Review, m.emitChange)
+	case PaneTerminal:
+		m.spawnTerminalTabLocked(ws, p, "")
+	case PaneDiff:
+		go func() {
+			_ = ws.Review.RefreshFromGit(context.Background())
+			m.emitChange()
+		}()
+	case PaneFiles:
+		go func() {
+			_ = ws.Files.RefreshTree(context.Background())
+			m.emitChange()
+		}()
+	}
+	ws.Panes[id] = p
+	return p
+}
+
+func (m *WorkspaceManager) spawnTerminalTabLocked(ws *Workspace, p *Pane, cmdOverride string) *TerminalTab {
+	tabID := p.NextTabID
+	p.NextTabID++
+	shell := m.cfg.Shell
+	if shell == "" {
+		shell = terminal.DefaultShell()
+	}
+	title := filepath.Base(shell)
+	if title == "" {
+		title = "shell"
+	}
+	tab := &TerminalTab{
+		ID:    tabID,
+		Title: title,
+		Dir:   ws.Root,
+	}
+	if !m.skipTermPTY {
+		env := []string{
+			fmt.Sprintf("DODO_WORKSPACE_ID=%d", ws.ID),
+			fmt.Sprintf("DODO_PANE_ID=%%%d", p.ID),
+		}
+		if m.daemonID != "" {
+			env = append(env, "DODO_DAEMON_ID="+m.daemonID)
+		}
+		if m.daemonSock != "" {
+			env = append(env, "DODO_DAEMON_SOCK="+m.daemonSock)
+		}
+		opts := terminal.StartOptions{
+			Shell:           shell,
+			Args:            m.cfg.ShellArgs,
+			Dir:             ws.Root,
+			Width:           100,
+			Height:          30,
+			ScrollbackLines: m.cfg.TerminalScrollback,
+			Env:             env,
+			OnOutput: func(chunk []byte) {
+				tab.VTMu.Lock()
+				if tab.Session != nil {
+					tab.Session.Feed(chunk)
+				}
+				tab.VTMu.Unlock()
+				m.emitChange()
+			},
+			OnExited: func(info terminal.ExitInfo) {
+				m.mu.Lock()
+				tab.Exited = true
+				tab.ExitCode = info.Code
+				tab.ExitErr = info.Err
+				m.mu.Unlock()
+				m.emitChange()
+			},
+		}
+		if sess, err := m.backend.StartTerminalWithOptions(context.Background(), opts); err == nil {
+			tab.VTMu.Lock()
+			tab.Session = sess
+			tab.VTMu.Unlock()
+			if strings.TrimSpace(cmdOverride) != "" {
+				_ = sess.SendInput(cmdOverride, terminal.InputOptions{Submit: true})
+			}
+		} else {
+			tab.Exited = true
+			tab.ExitErr = err
+		}
+	}
+	p.Terms = append(p.Terms, tab)
+	p.ActiveTab = len(p.Terms) - 1
+	return tab
+}
+
+func (m *WorkspaceManager) ActiveWorkspace() *Workspace {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.activeWorkspaceLocked()
+}
+
+func (m *WorkspaceManager) activeWorkspaceLocked() *Workspace {
+	for _, ws := range m.workspaces {
+		if ws.ID == m.activeWSID {
+			return ws
+		}
+	}
+	if len(m.workspaces) > 0 {
+		m.activeWSID = m.workspaces[0].ID
+		return m.workspaces[0]
+	}
+	return nil
+}
+
+func (m *WorkspaceManager) Workspaces() []*Workspace {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]*Workspace, len(m.workspaces))
+	copy(out, m.workspaces)
+	return out
+}
+
+func (m *WorkspaceManager) WorkspaceStatuses() []WorkspaceStatus {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]WorkspaceStatus, 0, len(m.workspaces))
+	for _, ws := range m.workspaces {
+		st := WorkspaceStatus{
+			WorkspaceID: ws.ID,
+			Title:       ws.DisplayTitle(),
+			Branch:      ws.Branch,
+			IsWorktree:  ws.IsWorktree,
+			Active:      ws.ID == m.activeWSID,
+			PaneCount:   len(ws.Layout.LeafIDs()),
+		}
+		if ws.Review != nil {
+			st.ReviewFiles = ws.Review.Summary().PendingFiles
+		}
+		for _, p := range ws.Panes {
+			if p.Agent != nil {
+				as := p.Agent.Snapshot()
+				if as.TurnActive {
+					st.RunningCount++
+				}
+				st.PermCount += len(as.Permissions)
+				if as.State == "error" {
+					st.HasError = true
+				}
+			}
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+func (m *WorkspaceManager) GlobalStats() GlobalStats {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var g GlobalStats
+	g.Workspaces = len(m.workspaces)
+	for _, ws := range m.workspaces {
+		g.TotalPanes += len(ws.Layout.LeafIDs())
+		if ws.Review != nil {
+			g.PendingReviews += ws.Review.Summary().PendingFiles
+		}
+		for _, p := range ws.Panes {
+			if p.Agent != nil {
+				g.ActiveAgents++
+				as := p.Agent.Snapshot()
+				if as.TurnActive {
+					g.RunningAgents++
+				}
+				g.PendingPermissions += len(as.Permissions)
+			}
+			if p.Kind == PaneTerminal {
+				g.Terminals += len(p.Terms)
+			}
+		}
+	}
+	return g
+}
+
+// SwitchWorkspaceByIndex activates 1-based workspace slot.
+func (m *WorkspaceManager) SwitchWorkspaceByIndex(slot int) bool {
+	m.mu.Lock()
+	if slot < 1 || slot > len(m.workspaces) {
+		m.mu.Unlock()
+		return false
+	}
+	m.activeWSID = m.workspaces[slot-1].ID
+	m.mu.Unlock()
+	m.emitChange()
+	return true
+}
+
+func (m *WorkspaceManager) SwitchWorkspaceByID(id int) bool {
+	m.mu.Lock()
+	for _, ws := range m.workspaces {
+		if ws.ID == id {
+			m.activeWSID = ws.ID
+			m.mu.Unlock()
+			m.emitChange()
+			return true
+		}
+	}
+	m.mu.Unlock()
+	return false
+}
+
+// CreateSharedWorkspace creates a new workspace sharing the main repository root.
+func (m *WorkspaceManager) CreateSharedWorkspace(title string, initialKind PaneKind) (*Workspace, *Pane) {
+	if initialKind == "" {
+		initialKind = PaneAgent
+	}
+	m.mu.Lock()
+	branch := ""
+	if st, err := m.backend.GitReadStatus(context.Background(), m.root); err == nil {
+		branch = st.Branch
+	}
+	if strings.TrimSpace(title) == "" {
+		title = fmt.Sprintf("task-%d", m.nextWSID)
+	}
+	ws := m.newWorkspaceLocked(title, m.root, false, branch, "")
+	p := m.newPaneLocked(ws, initialKind)
+	ws.Layout = &LayoutNode{PaneID: p.ID}
+	ws.ActivePaneID = p.ID
+	m.workspaces = append(m.workspaces, ws)
+	m.activeWSID = ws.ID
+	m.mu.Unlock()
+	m.emitChange()
+	return ws, p
+}
+
+// CreateWorktreeWorkspace creates a Git worktree on a new branch and opens an isolated workspace for it.
+func (m *WorkspaceManager) CreateWorktreeWorkspace(ctx context.Context, name, baseRef string, initialKind PaneKind) (*Workspace, *Pane, error) {
+	if initialKind == "" {
+		initialKind = PaneAgent
+	}
+	slug := gitservice.SanitizeWorktreeSlug(name)
+	branch := name
+	if !strings.Contains(branch, "/") {
+		branch = "dodo/" + slug
+	}
+	wtDir := filepath.Join(m.root, ".worktrees", slug)
+	info, err := gitservice.AddWorktree(ctx, m.root, wtDir, branch, baseRef)
+	if err != nil {
+		return nil, nil, err
+	}
+	m.mu.Lock()
+	ws := m.newWorkspaceLocked(slug, info.Path, true, info.Branch, baseRef)
+	p := m.newPaneLocked(ws, initialKind)
+	ws.Layout = &LayoutNode{PaneID: p.ID}
+	ws.ActivePaneID = p.ID
+	m.workspaces = append(m.workspaces, ws)
+	m.activeWSID = ws.ID
+	m.mu.Unlock()
+	m.emitChange()
+	return ws, p, nil
+}
+
+// CloseWorkspace closes a workspace (refuses closing the last remaining workspace).
+func (m *WorkspaceManager) CloseWorkspace(wsID int, removeWorktree bool) error {
+	m.mu.Lock()
+	if len(m.workspaces) <= 1 {
+		m.mu.Unlock()
+		return fmt.Errorf("cannot close the last workspace")
+	}
+	idx := -1
+	for i, ws := range m.workspaces {
+		if ws.ID == wsID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		m.mu.Unlock()
+		return fmt.Errorf("workspace %d not found", wsID)
+	}
+	ws := m.workspaces[idx]
+	m.workspaces = append(m.workspaces[:idx], m.workspaces[idx+1:]...)
+	if m.activeWSID == ws.ID {
+		nextIdx := idx
+		if nextIdx >= len(m.workspaces) {
+			nextIdx = len(m.workspaces) - 1
+		}
+		m.activeWSID = m.workspaces[nextIdx].ID
+	}
+	m.mu.Unlock()
+
+	for _, p := range ws.Panes {
+		closePaneResources(p)
+	}
+	if removeWorktree && ws.IsWorktree {
+		_ = gitservice.RemoveWorktree(context.Background(), m.root, ws.Root, false, false)
+	}
+	m.emitChange()
+	return nil
+}
+
+func closePaneResources(p *Pane) {
+	if p == nil {
+		return
+	}
+	if p.Agent != nil {
+		p.Agent.Close()
+	}
+	for _, t := range p.Terms {
+		if t.Session != nil {
+			t.Session.Close()
+		}
+	}
+}
+
+// ToggleCompanion implements the effortless Primary + Companion workflow:
+// - If kind is already visible and focused -> closes the companion pane (returning to full-width Agent).
+// - If kind is already visible in another pane -> focuses it.
+// - If another companion pane (Terminal/Diff/Files) exists -> switches that companion pane to kind (or focuses it).
+// - If only Agent is open -> opens kind side-by-side (54% Agent | 46% Companion).
+func (m *WorkspaceManager) ToggleCompanion(kind PaneKind) *Pane {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	ws.ZoomedPaneID = 0
+	if kind == PaneAgent {
+		if ap := ws.FindPaneByKind(PaneAgent); ap != nil {
+			ws.ActivePaneID = ap.ID
+			m.mu.Unlock()
+			m.emitChange()
+			return ap
+		}
+		// Ensure an agent pane exists.
+		ap := m.newPaneLocked(ws, PaneAgent)
+		ws.Layout.SplitLeaf(ws.ActivePaneID, SplitHorizontal, ap.ID, 0.50)
+		ws.ActivePaneID = ap.ID
+		m.mu.Unlock()
+		m.emitChange()
+		return ap
+	}
+
+	ws.CompanionKind = kind
+	existing := ws.FindPaneByKind(kind)
+	if existing != nil {
+		if ws.ActivePaneID == existing.ID && len(ws.Layout.LeafIDs()) > 1 {
+			// Already focused on this companion pane -> hide it cleanly to return to focused Agent.
+			m.closePaneLocked(ws, existing.ID)
+			m.mu.Unlock()
+			m.emitChange()
+			return ws.ActivePane()
+		}
+		ws.ActivePaneID = existing.ID
+		if kind == PaneDiff {
+			go func() {
+				_ = ws.Review.RefreshFromGit(context.Background())
+				m.emitChange()
+			}()
+		}
+		m.mu.Unlock()
+		m.emitChange()
+		return existing
+	}
+
+	// If there is already a single companion pane of another non-agent kind in a 2-pane layout,
+	// replace or reuse cleanly? Better: keep Terminal alive in background if switching to Diff/Files!
+	// For simplicity and zero process loss: if 2 panes exist and the second is Diff or Files (stateless),
+	// swap it in place; if Terminal is running, open or keep Terminal tab alive on ws!
+	leaves := ws.Layout.LeafIDs()
+	if len(leaves) == 2 {
+		otherID := leaves[1]
+		if otherID == ws.ActivePaneID && ws.Panes[leaves[0]].Kind != PaneAgent {
+			otherID = leaves[0]
+		}
+		other := ws.Panes[otherID]
+		if other != nil && other.Kind != PaneAgent && other.Kind != PaneTerminal {
+			// Replace lightweight Diff/Files companion cleanly.
+			newP := m.newPaneLocked(ws, kind)
+			leaf := ws.Layout.FindLeaf(otherID)
+			if leaf != nil {
+				leaf.PaneID = newP.ID
+				delete(ws.Panes, otherID)
+				ws.ActivePaneID = newP.ID
+				m.mu.Unlock()
+				m.emitChange()
+				return newP
+			}
+		}
+	}
+
+	// Open side-by-side next to the primary pane.
+	targetID := ws.ActivePaneID
+	if ap := ws.FindPaneByKind(PaneAgent); ap != nil {
+		targetID = ap.ID
+	}
+	newP := m.newPaneLocked(ws, kind)
+	ws.Layout.SplitLeaf(targetID, SplitHorizontal, newP.ID, 0.54)
+	ws.ActivePaneID = newP.ID
+	m.mu.Unlock()
+	m.emitChange()
+	return newP
+}
+
+// FocusKind ensures a pane of kind is open and focused without toggling it closed.
+func (m *WorkspaceManager) FocusKind(kind PaneKind) *Pane {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	if p := ws.FindPaneByKind(kind); p != nil {
+		ws.ZoomedPaneID = 0
+		ws.ActivePaneID = p.ID
+		m.mu.Unlock()
+		m.emitChange()
+		return p
+	}
+	m.mu.Unlock()
+	return m.ToggleCompanion(kind)
+}
+
+// SplitActive splits the active pane along axis and creates a new pane of kind.
+func (m *WorkspaceManager) SplitActive(axis SplitAxis, kind PaneKind) (*Pane, error) {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("no active workspace")
+	}
+	p := m.splitPaneLocked(ws, ws.ActivePaneID, axis, kind, 0.50)
+	m.mu.Unlock()
+	m.emitChange()
+	return p, nil
+}
+
+func (m *WorkspaceManager) splitPaneLocked(ws *Workspace, targetPaneID int, axis SplitAxis, kind PaneKind, ratio float64) *Pane {
+	if kind == "" {
+		kind = PaneTerminal
+	}
+	if ratio <= 0 {
+		ratio = 0.50
+	}
+	ws.ZoomedPaneID = 0
+	p := m.newPaneLocked(ws, kind)
+	if !ws.Layout.SplitLeaf(targetPaneID, axis, p.ID, ratio) {
+		ws.Layout = &LayoutNode{PaneID: p.ID}
+	}
+	ws.ActivePaneID = p.ID
+	return p
+}
+
+// CloseActivePane closes the active pane (returns error if it's the last pane in the last workspace).
+func (m *WorkspaceManager) CloseActivePane() error {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil {
+		m.mu.Unlock()
+		return fmt.Errorf("no active workspace")
+	}
+	err := m.closePaneLocked(ws, ws.ActivePaneID)
+	m.mu.Unlock()
+	if err == nil {
+		m.emitChange()
+	}
+	return err
+}
+
+func (m *WorkspaceManager) closePaneLocked(ws *Workspace, paneID int) error {
+	leaves := ws.Layout.LeafIDs()
+	if len(leaves) <= 1 {
+		return fmt.Errorf("cannot close the only pane in workspace")
+	}
+	newRoot, ok := RemoveLeaf(ws.Layout, paneID)
+	if !ok || newRoot == nil {
+		return fmt.Errorf("pane %%%d not found", paneID)
+	}
+	p := ws.Panes[paneID]
+	delete(ws.Panes, paneID)
+	ws.Layout = newRoot
+	if ws.ZoomedPaneID == paneID {
+		ws.ZoomedPaneID = 0
+	}
+	if ws.ActivePaneID == paneID {
+		rem := ws.Layout.LeafIDs()
+		if len(rem) > 0 {
+			ws.ActivePaneID = rem[0]
+		}
+	}
+	go closePaneResources(p)
+	return nil
+}
+
+func (m *WorkspaceManager) ToggleZoom() bool {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil {
+		m.mu.Unlock()
+		return false
+	}
+	if ws.ZoomedPaneID == ws.ActivePaneID {
+		ws.ZoomedPaneID = 0
+	} else {
+		ws.ZoomedPaneID = ws.ActivePaneID
+	}
+	zoomed := ws.ZoomedPaneID != 0
+	m.mu.Unlock()
+	m.emitChange()
+	return zoomed
+}
+
+func (m *WorkspaceManager) Navigate(dir NavDir) bool {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil || ws.ZoomedPaneID != 0 {
+		m.mu.Unlock()
+		return false
+	}
+	rects := make(map[int]Rect, len(ws.Panes))
+	for id, p := range ws.Panes {
+		if p.Rect.W > 0 && p.Rect.H > 0 {
+			rects[id] = p.Rect
+		}
+	}
+	nextID, ok := NavigateRects(rects, ws.ActivePaneID, dir)
+	if ok {
+		ws.ActivePaneID = nextID
+	}
+	m.mu.Unlock()
+	if ok {
+		m.emitChange()
+	}
+	return ok
+}
+
+func (m *WorkspaceManager) ResizeActive(dir NavDir, delta float64) bool {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil {
+		m.mu.Unlock()
+		return false
+	}
+	ok := ResizePane(ws.Layout, ws.ActivePaneID, dir, delta)
+	m.mu.Unlock()
+	if ok {
+		m.emitChange()
+	}
+	return ok
+}
+
+func (m *WorkspaceManager) FocusPane(paneID int) bool {
+	m.mu.Lock()
+	for _, ws := range m.workspaces {
+		if _, ok := ws.Panes[paneID]; ok {
+			m.activeWSID = ws.ID
+			ws.ActivePaneID = paneID
+			m.mu.Unlock()
+			m.emitChange()
+			return true
+		}
+	}
+	m.mu.Unlock()
+	return false
+}
+
+// AddTerminalTab adds a new shell tab to the active (or first) terminal pane.
+func (m *WorkspaceManager) AddTerminalTab() *TerminalTab {
+	m.mu.Lock()
+	ws := m.activeWorkspaceLocked()
+	if ws == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	p := ws.ActivePane()
+	if p == nil || p.Kind != PaneTerminal {
+		p = ws.FindPaneByKind(PaneTerminal)
+	}
+	if p == nil {
+		m.mu.Unlock()
+		p = m.FocusKind(PaneTerminal)
+		if p == nil {
+			return nil
+		}
+		return p.ActiveTerminal()
+	}
+	tab := m.spawnTerminalTabLocked(ws, p, "")
+	ws.ActivePaneID = p.ID
+	m.mu.Unlock()
+	m.emitChange()
+	return tab
+}
+
+// JumpToPendingPermission focuses the first workspace & agent pane that has a pending permission request.
+func (m *WorkspaceManager) JumpToPendingPermission() (*Workspace, *Pane, *PendingPermission) {
+	m.mu.Lock()
+	for _, ws := range m.workspaces {
+		for _, id := range ws.Layout.LeafIDs() {
+			p := ws.Panes[id]
+			if p != nil && p.Agent != nil {
+				snap := p.Agent.Snapshot()
+				if len(snap.Permissions) > 0 {
+					m.activeWSID = ws.ID
+					ws.ActivePaneID = p.ID
+					ws.ZoomedPaneID = 0
+					m.mu.Unlock()
+					m.emitChange()
+					return ws, p, snap.Permissions[0]
+				}
+			}
+		}
+	}
+	m.mu.Unlock()
+	return nil, nil, nil
+}
+
+// Close tears down every agent session, terminal PTY, and backend cleanly.
+func (m *WorkspaceManager) Close() {
+	m.mu.Lock()
+	wss := m.workspaces
+	m.workspaces = nil
+	m.mu.Unlock()
+	for _, ws := range wss {
+		for _, p := range ws.Panes {
+			closePaneResources(p)
+		}
+	}
+	if m.backend != nil {
+		_ = m.backend.Close()
+	}
+}

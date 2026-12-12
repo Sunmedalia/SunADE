@@ -1,0 +1,214 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"dodo/internal/agent/llm"
+	"dodo/internal/config"
+	"dodo/internal/daemon"
+)
+
+type stubLLMProvider struct {
+	reply string
+}
+
+func (s *stubLLMProvider) ID() string   { return "stub" }
+func (s *stubLLMProvider) Kind() string { return "openai" }
+func (s *stubLLMProvider) Capabilities() llm.ProviderCapabilities {
+	return llm.ProviderCapabilities{}
+}
+func (s *stubLLMProvider) Stream(_ context.Context, _ llm.StreamRequest, emit func(llm.StreamEvent)) (llm.Usage, string, error) {
+	emit(llm.StreamEvent{Kind: llm.EventTextDelta, Text: s.reply})
+	return llm.Usage{InputTokens: 12, OutputTokens: 8}, "end_turn", nil
+}
+
+func TestLayoutBSPSplitResizeNavigateRemove(t *testing.T) {
+	root := &LayoutNode{PaneID: 1}
+	if !root.SplitLeaf(1, SplitHorizontal, 2, 0.5) {
+		t.Fatal("expected split leaf 1")
+	}
+	if !root.SplitLeaf(2, SplitVertical, 3, 0.5) {
+		t.Fatal("expected split leaf 2")
+	}
+	ids := root.LeafIDs()
+	if len(ids) != 3 || ids[0] != 1 || ids[1] != 2 || ids[2] != 3 {
+		t.Fatalf("unexpected leaves: %v", ids)
+	}
+	rects, divs := root.Layout(Rect{0, 0, 100, 40}, 0)
+	if len(rects) != 3 || len(divs) != 2 {
+		t.Fatalf("unexpected layout: rects=%d divs=%d", len(rects), len(divs))
+	}
+	// Navigate right from pane 1 should hit pane 2 or 3.
+	next, ok := NavigateRects(rects, 1, DirRight)
+	if !ok || (next != 2 && next != 3) {
+		t.Fatalf("Navigate right from 1 = (%d, %v)", next, ok)
+	}
+	// Navigate down from pane 2 should hit pane 3.
+	next, ok = NavigateRects(rects, 2, DirDown)
+	if !ok || next != 3 {
+		t.Fatalf("Navigate down from 2 = (%d, %v)", next, ok)
+	}
+	if !ResizePane(root, 1, DirRight, 0.1) {
+		t.Fatal("expected ResizePane to succeed")
+	}
+	newRoot, ok := RemoveLeaf(root, 2)
+	if !ok || len(newRoot.LeafIDs()) != 2 {
+		t.Fatalf("RemoveLeaf failed: ok=%v leaves=%v", ok, newRoot.LeafIDs())
+	}
+}
+
+func TestWorkspaceManagerCompanionAndMuxRPC(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "hello.go"), []byte("package main\nfunc main() {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewWorkspaceManager(ManagerOptions{
+		Root:        dir,
+		Config:      config.Default(),
+		SkipTermPTY: true,
+	})
+	defer mgr.Close()
+
+	// Initial state: 1 workspace, 1 agent pane.
+	ws := mgr.ActiveWorkspace()
+	if ws == nil || ws.ActivePane().Kind != PaneAgent {
+		t.Fatalf("expected initial agent pane")
+	}
+
+	// Toggle Files companion open -> 2 panes.
+	fp := mgr.ToggleCompanion(PaneFiles)
+	if fp == nil || fp.Kind != PaneFiles || len(ws.Layout.LeafIDs()) != 2 {
+		t.Fatalf("expected files companion open, leaves=%v", ws.Layout.LeafIDs())
+	}
+
+	// Open file and check syntax preview snapshot.
+	if err := ws.Files.OpenFile(context.Background(), "hello.go"); err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	snap := ws.Files.Snapshot()
+	if snap.RelPath != "hello.go" || len(snap.Lines) < 2 {
+		t.Fatalf("unexpected file preview snapshot: %+v", snap)
+	}
+
+	// Toggle Files again while focused -> collapses companion back to single Agent pane.
+	mgr.ToggleCompanion(PaneFiles)
+	if len(ws.Layout.LeafIDs()) != 1 || ws.ActivePane().Kind != PaneAgent {
+		t.Fatalf("expected toggle to close companion and return to agent")
+	}
+
+	// Mux RPC: split + list + resize + zoom + layout + exec.
+	splitPayload, _ := json.Marshal(daemon.MuxSplitRequest{Axis: "horizontal", Kind: "terminal"})
+	raw, err := mgr.HandleControlRPC(context.Background(), daemon.ActionMuxSplit, splitPayload)
+	if err != nil {
+		t.Fatalf("mux.split: %v", err)
+	}
+	var splitRes daemon.MuxSplitResponse
+	if err := json.Unmarshal(raw, &splitRes); err != nil || splitRes.Pane.Kind != "terminal" {
+		t.Fatalf("unexpected split response: %s (%v)", string(raw), err)
+	}
+
+	raw, err = mgr.HandleControlRPC(context.Background(), daemon.ActionMuxList, nil)
+	if err != nil {
+		t.Fatalf("mux.list: %v", err)
+	}
+	var listRes daemon.MuxListResponse
+	if err := json.Unmarshal(raw, &listRes); err != nil || listRes.TotalPanes != 2 {
+		t.Fatalf("unexpected list response: %+v (%v)", listRes, err)
+	}
+
+	resizePayload, _ := json.Marshal(daemon.MuxResizeRequest{Dir: "left", Step: 0.1})
+	if _, err := mgr.HandleControlRPC(context.Background(), daemon.ActionMuxResize, resizePayload); err != nil {
+		t.Fatalf("mux.resize: %v", err)
+	}
+
+	execPayload, _ := json.Marshal(daemon.MuxExecRequest{Command: "echo hello-dodo"})
+	raw, err = mgr.HandleControlRPC(context.Background(), daemon.ActionMuxExec, execPayload)
+	if err != nil {
+		t.Fatalf("mux.exec: %v", err)
+	}
+	var execRes daemon.MuxExecResponse
+	if err := json.Unmarshal(raw, &execRes); err != nil || execRes.ExitCode != 0 || !strings.Contains(execRes.Output, "hello-dodo") {
+		t.Fatalf("unexpected mux.exec response: %+v (%v)", execRes, err)
+	}
+}
+
+func TestReviewControllerAcceptAndRejectHunk(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sample.txt")
+	if err := os.WriteFile(path, []byte("line1\nline2-new\nline3\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewWorkspaceManager(ManagerOptions{
+		Root:        dir,
+		Config:      config.Default(),
+		SkipTermPTY: true,
+	})
+	defer mgr.Close()
+
+	rev := mgr.ActiveWorkspace().Review
+	rev.RecordAgentWrite(path, "line1\nline2\nline3\n", true, "line1\nline2-new\nline3\n", "dodo-native")
+	if sum := rev.Summary(); sum.PendingFiles != 1 || sum.Added != 1 || sum.Removed != 1 {
+		t.Fatalf("unexpected review summary: %+v", sum)
+	}
+	if err := rev.RejectHunk(0, 0); err != nil {
+		t.Fatalf("RejectHunk: %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "line1\nline2\nline3\n" {
+		t.Fatalf("expected reverted disk content, got %q", string(got))
+	}
+	if sum := rev.Summary(); sum.PendingFiles != 0 {
+		t.Fatalf("expected 0 pending files after reject, got %+v", sum)
+	}
+}
+
+func TestNativeAgentControllerRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.NativeAgent.DefaultProvider = "openai"
+	cfg.NativeAgent.DefaultModel = "gpt-5"
+	cfg.AgentSecrets = map[string]string{"openai": "sk-test"}
+
+	mgr := NewWorkspaceManager(ManagerOptions{
+		Root:        dir,
+		Config:      cfg,
+		SkipTermPTY: true,
+	})
+	defer mgr.Close()
+
+	ag := mgr.ActiveWorkspace().PrimaryAgent()
+	ag.SetProviderFactory(func(_ string, _ config.LLMProviderConfig, _, _ string) (llm.Provider, error) {
+		return &stubLLMProvider{reply: "Hello from dodo-native!"}, nil
+	})
+
+	if err := ag.Send("say hi", nil); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		snap := ag.Snapshot()
+		if !snap.TurnActive && len(snap.Items) >= 2 {
+			found := false
+			for _, it := range snap.Items {
+				if it.Kind == ItemAssistant && strings.Contains(it.Text, "Hello from dodo-native!") {
+					found = true
+				}
+			}
+			if found {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for assistant reply; snapshot=%+v", ag.Snapshot())
+}

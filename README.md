@@ -3,7 +3,7 @@
 ![Go](https://img.shields.io/badge/Go-1.26.2%2B-E87A48?logo=go&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
 
-**dodo** 是一个终端原生的 AI 开发工作台：在同一个 TUI 里自由分屏运行 Coding Agent、终端、代码与 Diff 审阅。纯 Go 编写、零 CGO、单二进制，支持 macOS / Linux / Windows。
+**dodo** 是一个终端原生的 AI Agent 工作台：聚焦 **多 Agent 并行（Native + ACP）**、**真实 PTY 终端**、**多文件 Diff 审阅**、**Git Worktree 隔离** 与 **只读代码预览**。纯 Go 编写、零 CGO、单二进制，支持 macOS / Linux / Windows。
 
 ## 快速开始
 
@@ -21,56 +21,49 @@ make build
 
 | 能力 | 说明 |
 |---|---|
-| **自由分屏多路复用** | Agent / Terminal / Code / Review 四类 Pane 任意嵌套分屏（`Alt+d` / `Alt+s` 分屏，`Alt+hjkl` 切换，`Alt+z` 放大，`Alt+Shift+S` 布局预设） |
-| **多 Workspace 与 Worktree 隔离** | 共享主工作区或独立 Git Worktree Tab（`Alt+T` / `Alt+Shift+W`），分支、终端目录与 Review 基线互相隔离 |
-| **内置 Native Agent** | 纯 Go Agent Harness，支持 Anthropic / OpenAI / Gemini / DeepSeek / Ollama，详见下文 |
-| **外部 Agent 编排** | 通过 ACP v1 接入 Claude Code、Codex、Gemini CLI 等外部 Agent |
-| **多文件 Diff 审阅** | 逐块 / 逐文件接受或拒绝 Agent 改动，Unified 与 Side-by-Side 视图 |
-| **类 tmux CLI** | `dodo mux` 通过后台 Daemon 控制分屏、发送按键、捕获终端输出、等待条件 |
-| **开发底座** | 轻量代码编辑器（Tree-sitter 高亮）、跨平台真实 PTY / ConPTY、Git 分支与 Worktree 管理、Remote-SSH |
+| **聚焦工作台布局** | 左侧 Workspace/Worktree 任务栏（`Ctrl+B` 折叠）+ 主区 Agent 对话流 + 右侧一键切换副面板（`Alt+T` 终端 / `Alt+D` Diff 审阅 / `Alt+F` 只读代码），底层保留完整 BSP 分屏 |
+| **统一三层快捷键** | Modal → 全局 `Alt+...`（附 `Ctrl+Space` 等价 tmux 前缀，macOS Option 兜底）→ 面板局部键，所有面板零冲突 |
+| **内置 Native Agent** | 纯 Go Agent Harness，支持 Anthropic / OpenAI / Gemini / DeepSeek / Ollama，内联权限审批、`@file` 与 `/cmd` 补全、检查点回滚 |
+| **外部 ACP Agent 编排** | 通过 ACP v1 统一接入 Claude Code、Codex、Gemini CLI，与 Native Agent 共享同一套对话与审阅体验 |
+| **多文件 Diff 审阅** | 逐 Hunk (`a`/`r`) 或逐文件 (`A`/`R`) 接受/拒绝 Agent 与 Git 改动，支持 Unified 与 Side-by-Side (`v`) |
+| **只读代码预览联动** | Tree-sitter / Chroma 语法高亮只读查看，支持 `v` 选行 + `Enter` / `@` 直接插入 `@path:L1-L2` 到 Agent 输入框 |
+| **Git Worktree 隔离** | `Alt+N` 一键创建共享目录或独立 Git Worktree Workspace，分支、终端目录与 Diff 基线完全隔离 |
+| **后台 Daemon 与 `dodo mux`** | macOS/Linux 默认守护进程保活；`dodo mux` 提供类 tmux CLI 控制分屏、发送按键、捕获输出、等待条件与执行命令 |
 
-界面默认使用 `dodo`（暗色）与 `dodo-paper`（浅色）两套主题，另含 18+ 社区配色。
+界面内置 `dodo`（暗色）与 `dodo-paper`（浅色）以及 18+ 社区主题（`Ctrl+K` → Switch Theme）。
 
-## Native Agent（`dodo-native`）
+## 快捷键速查
 
-**模式**：`auto`（可读写、可执行命令）· `plan` / `ask` / `review`（严格只读）。
+所有全局快捷键在任意面板（含终端 PTY 与 Agent 输入框）下均一致生效；如果终端未把 Option 映射为 Alt，可用 `Ctrl+Space` 前缀等价触发。
 
-**工具集**（精简、与 IDE 解耦，直接读写磁盘，Remote-SSH 下同样可用）：
-
-| 工具 | 作用 |
-|---|---|
-| `ListDir` | 列出一层目录（含隐藏项），用 `offset` / `limit` 分页，每页最多 200 项 |
-| `Outline` | 查看语法解析器识别的符号及起止行号，再用 `Read` 定位代码 |
-| `Read` | 读取文本文件，输出 `行号<Tab>内容`，用 `offset` / `limit` 分页 |
-| `Edit` | 精确字符串替换（`old_string` → `new_string`，需唯一匹配或 `replace_all`） |
-| `MultiEdit` | 对同一文件按顺序执行最多 32 个替换，全部匹配后一次保存 |
-| `Write` | 新建文件或整体覆盖 |
-| `Glob` | 按 glob 查找文件（支持 `**`，遵守忽略规则） |
-| `Grep` | 正则搜索内容（ripgrep / RE2），输出文件列表、匹配行或计数 |
-| `Bash` | 在工作区执行命令，按风险分级审批，长输出自动截断并落盘 |
-
-此外还有 `update_plan`（任务计划）、`spawn_subagent`（只读子代理）、`load_skill`（按需加载 Skill）。
-
-**写入安全**：`Edit`、`MultiEdit` 和覆盖型 `Write` 要求本会话先 `Read` 过该文件，且之后磁盘内容未变；文件被外部修改时会拒绝写入并提示重新读取。写入保留原文件的 CRLF / BOM，每轮改动自动建立检查点，可用 `/rewind` 回滚。
-
-**Skills & MCP**：自动发现 `.dodo/skills`、`.dodo/rules`、`.dodo/mcp.json`（兼容 `.agents/skills`、`.claude/skills`、`.mcp.json`）。API 密钥保存在权限为 `0600` 的 `.agent-secrets.json`。
-
-**无头运行**：
-
-```sh
-dodo --agent-run "explain main.go"     # 无头运行 Native Agent
-dodo --acp-serve                       # 作为标准 ACP v1 stdio 服务端
-```
+| 快捷键 | `Ctrl+Space` 前缀 | 功能 |
+|---|---|---|
+| `Alt+1..9` | `Ctrl+Space 1..9` | 切换 Workspace 1..9 |
+| `Alt+N` | `Ctrl+Space c` | 新建 Workspace（共享目录或 Git Worktree） |
+| `Alt+A` | `Ctrl+Space a` | 聚焦 Agent 主面板 |
+| `Alt+T` | `Ctrl+Space t` | 打开 / 聚焦 / 收起 Terminal 副面板 |
+| `Alt+D` | `Ctrl+Space d` | 打开 / 聚焦 / 收起 Diff Review 副面板 |
+| `Alt+F` | `Ctrl+Space f` | 打开 / 聚焦 / 收起 Files 只读预览副面板 |
+| `Alt+h/j/k/l` | `Ctrl+Space h/j/k/l` | 在可见面板与侧栏之间切换焦点 |
+| `Alt+Z` | `Ctrl+Space z` | 放大 / 还原当前面板 |
+| `Alt+V` / `Alt+S` | `Ctrl+Space v` / `s` | 向右 / 向下自由分屏 |
+| `Alt+W` | `Ctrl+Space x` | 关闭当前分屏 |
+| `Alt+P` | `Ctrl+Space p` | 跳转到待审批的 Permission 请求 |
+| `Ctrl+K` / `F1` | `Ctrl+Space :` | 打开统一 Command Palette |
+| `Ctrl+P` | `Ctrl+Space o` | Quick Open 文件（只读预览） |
+| `Ctrl+B` | `Ctrl+Space b` | 折叠 / 展开左侧 Workspace 列表 |
+| `Ctrl+Q` | `Ctrl+Space q` | Detach 守护进程（前台模式下退出） |
 
 ## 常用命令
 
 ```sh
 dodo .                                 # 启动工作台（macOS/Linux 默认由后台守护进程保活）
 dodo --no-daemon .                     # 前台运行，不启用守护进程
-dodo --remote ssh://devbox/srv/app     # Remote-SSH 远程开发
 dodo --list-daemons                    # 查看运行中的守护进程
 dodo --kill-daemon .                   # 停止当前目录的守护进程
-dodo --doctor                          # 检查工具链、LSP、ACP Agent 与终端能力
+dodo --doctor                          # 检查工具链、Native Agent 与 ACP Agent
+dodo --agent-run "explain main.go"     # 无头运行 Native Agent
+dodo --acp-serve                       # 作为标准 ACP v1 stdio 服务端
 ```
 
 ### `dodo mux`（别名 `dodo mx`）
@@ -79,6 +72,7 @@ dodo --doctor                          # 检查工具链、LSP、ACP Agent 与�
 dodo mux start .                       # 无界面启动（或复用）项目守护进程
 dodo mux ls --json                     # 列出所有 Workspace 与 Pane
 dodo mux split -v -k terminal          # 纵向分屏打开终端
+dodo mux resize -L                     # 调整当前 Pane 比例
 dodo mux send -t term "go test ./..." Enter --wait-idle --capture
 dodo mux exec "git status -s"          # 执行命令，返回干净输出与真实退出码
 dodo mux capture -t term -S 200 --json # 捕获终端屏幕与结构化元数据
@@ -86,16 +80,15 @@ dodo mux new-workspace --worktree fix-auth --kind terminal
 dodo mux attach                        # 附着回交互式 TUI
 ```
 
-`wait` 子命令可等待正则匹配、空闲、输出稳定或进程退出，超时返回退出码 `124`。在 dodo 内部终端中会自动注入 `DODO_DAEMON_ID`、`DODO_DAEMON_SOCK`、`DODO_WORKSPACE_ID`、`DODO_PANE_ID`。
+## 架构概览
+
+- `internal/core`：无头工作台编排内核（`WorkspaceManager`、`Workspace`、统一 Native/ACP `AgentController`、BSP 布局、`ReviewController`、`FilesController`、`dodo mux` RPC 处理器），完全不依赖终端 UI，可独立竞态单测。
+- `internal/tui`：精简表现层与三层输入路由器（`tcell/v3`），包含 Chrome（TopBar / Sidebar / BottomBar）、四大聚焦面板（Agent / Terminal / Diff / Files）与统一 Modal 弹窗。
+- 底层引擎：`internal/agent`、`internal/acp`、`internal/terminal`、`internal/review`、`internal/git`、`internal/daemon`、`internal/workspace`、`internal/syntax`、`internal/search`。
 
 ## 配置
 
-配置文件位于 `<UserConfigDir>/dodo/config.json`（macOS：`~/Library/Application Support/dodo/`，Linux：`~/.config/dodo/`，Windows：`%AppData%\dodo\`）。完整示例见 [`config.example.json`](config.example.json)，也可在应用内 **Settings** 中修改。
-
-## 文档
-
-- [使用指南（英文）](docs/usage.md)：编辑器、快捷键、ADE 模式、Review、Remote-SSH、自动更新
-- [性能说明](docs/performance.md)
+配置文件位于 `<UserConfigDir>/dodo/config.json`（macOS：`~/Library/Application Support/dodo/`，Linux：`~/.config/dodo/`，Windows：`%AppData%\dodo\`）。完整示例见 [`config.example.json`](config.example.json)，API 密钥保存在权限为 `0600` 的 `.agent-secrets.json`（也可在应用内用 `/apikey` 配置）。旧版本 `config.json` 中的多余字段会在加载时静默兼容。
 
 ## 开发
 
@@ -103,5 +96,3 @@ dodo mux attach                        # 附着回交互式 TUI
 make build      # 构建
 make check      # go test -race ./... && go vet ./...
 ```
-
-贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。

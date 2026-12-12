@@ -1,0 +1,185 @@
+package tui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"dodo/internal/config"
+	"dodo/internal/core"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
+)
+
+func newTestApp(t *testing.T, w, h int) (*App, tcell.Screen, vt.MockTerm, string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {\n\tprintln(\"hi\")\n}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mt := vt.NewMockTerm(vt.MockOptSize{X: vt.Col(w), Y: vt.Row(h)})
+	scr, err := tcell.NewTerminfoScreenFromTty(mt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { scr.Fini() })
+
+	cfg := config.Default()
+	mgr := core.NewWorkspaceManager(core.ManagerOptions{
+		Root:        dir,
+		Config:      cfg,
+		SkipTermPTY: true,
+	})
+	t.Cleanup(func() { mgr.Close() })
+
+	app := New(AppOptions{
+		Manager: mgr,
+		Config:  cfg,
+		Screen:  scr,
+		Version: "0.2.0-test",
+	})
+	app.Draw()
+	return app, scr, mt, dir
+}
+
+func screenText(scr tcell.Screen) string {
+	w, h := scr.Size()
+	var b strings.Builder
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			str, _, _ := scr.Get(x, y)
+			if str == "" {
+				b.WriteByte(' ')
+			} else {
+				b.WriteString(str)
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func TestInitialRenderWideAndNarrow(t *testing.T) {
+	app, scr, mt, _ := newTestApp(t, 140, 40)
+	txt := screenText(scr)
+	if !strings.Contains(txt, "dodo") || !strings.Contains(txt, "WORKSPACES") {
+		t.Fatalf("expected brand and WORKSPACES rail on wide screen:\n%s", txt)
+	}
+	// Narrow screen auto-hides sidebar without panicking
+	mt.SetSize(vt.Coord{X: 72, Y: 20})
+	scr.Sync()
+	app.Draw()
+	narrow := screenText(scr)
+	if strings.Contains(narrow, "WORKSPACES") {
+		t.Fatalf("expected WORKSPACES rail auto-hidden on narrow screen")
+	}
+}
+
+func TestThreeTierInputRoutingAndPrefixParity(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 140, 40)
+	if app.focus != FocusAgentInput {
+		t.Fatalf("expected initial focus FocusAgentInput, got %v", app.focus)
+	}
+
+	// Tier 2: Alt+F opens Files companion
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "f", tcell.ModAlt))
+	app.Draw()
+	if app.focus != FocusFiles {
+		t.Fatalf("expected FocusFiles after Alt+F, got %v", app.focus)
+	}
+
+	// Tier 2: Ctrl+Space prefix + 'd' switches to Diff even while focused in Files
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyNUL, "", tcell.ModCtrl))
+	if app.prefix != "ctrl+space" {
+		t.Fatalf("expected ctrl+space prefix armed, got %q", app.prefix)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "d", tcell.ModNone))
+	app.Draw()
+	if app.focus != FocusDiff {
+		t.Fatalf("expected FocusDiff after Ctrl+Space d, got %v", app.focus)
+	}
+
+	// Tier 1: Ctrl+K opens Command Palette and intercepts keys without changing underlying focus
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl))
+	app.Draw()
+	if app.modal == nil || app.modal.Title != "Command Palette" {
+		t.Fatalf("expected Command Palette modal open")
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "t", tcell.ModNone))
+	if app.modal.Input != "t" {
+		t.Fatalf("expected modal to capture 't', got %q", app.modal.Input)
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone))
+	if app.modal != nil {
+		t.Fatalf("expected Esc to close modal")
+	}
+}
+
+func TestFilesVisualSelectSendsReferenceToAgent(t *testing.T) {
+	app, _, _, _ := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+	if err := ws.Files.OpenFile(context.Background(), "main.go"); err != nil {
+		t.Fatal(err)
+	}
+	app.mgr.FocusKind(core.PaneFiles)
+	fv := app.filesView(ws.ID)
+	fv.focusTree = false
+	fv.codeLine = 0
+	fv.selAnchor = -1
+	app.focus = FocusFiles
+	app.Draw()
+
+	// Visual select lines 1..3 (0-based 0..2) and press Enter to send @main.go:L1-L3 to Agent
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "v", tcell.ModNone))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "j", tcell.ModNone))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "j", tcell.ModNone))
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	app.Draw()
+
+	if app.focus != FocusAgentInput {
+		t.Fatalf("expected focus returned to FocusAgentInput, got %v", app.focus)
+	}
+	ap := ws.FindPaneByKind(core.PaneAgent)
+	av := app.agentView(ap.ID)
+	if !strings.Contains(string(av.input), "@main.go:L1-L3") {
+		t.Fatalf("expected @main.go:L1-L3 in agent composer, got %q", string(av.input))
+	}
+}
+
+func TestAgentSlashAutocompleteAndDiffReviewFlow(t *testing.T) {
+	app, _, _, dir := newTestApp(t, 140, 40)
+	ws := app.mgr.ActiveWorkspace()
+	ap := ws.FindPaneByKind(core.PaneAgent)
+	av := app.agentView(ap.ID)
+
+	// Type "/mo" -> triggers slash completion popup -> Tab accepts "/mode "
+	for _, ch := range "/mo" {
+		app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, string(ch), tcell.ModNone))
+	}
+	if av.acMode != "/" || len(av.acItems) == 0 {
+		t.Fatalf("expected slash autocomplete items for /mo")
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+	if !strings.HasPrefix(string(av.input), "/mode") {
+		t.Fatalf("expected /mode completion, got %q", string(av.input))
+	}
+
+	// Simulate an agent file edit and accept its hunk in Diff Review pane
+	path := filepath.Join(dir, "main.go")
+	ws.Review.RecordAgentWrite(path, "package main\n", true, "package main\n// edited\n", "dodo-native")
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "d", tcell.ModAlt))
+	app.Draw()
+	if ws.Review.Summary().PendingFiles != 1 {
+		t.Fatalf("expected 1 pending diff file")
+	}
+	app.HandleEvent(tcell.NewEventKey(tcell.KeyRune, "a", tcell.ModNone))
+	app.Draw()
+	if ws.Review.Summary().PendingFiles != 0 {
+		t.Fatalf("expected 0 pending diff files after accepting hunk")
+	}
+}

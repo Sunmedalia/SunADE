@@ -1,0 +1,574 @@
+package tui
+
+import (
+	"context"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"dodo/internal/clipboard"
+	"dodo/internal/config"
+	"dodo/internal/core"
+	"dodo/internal/daemon"
+	"dodo/internal/terminal"
+	"github.com/gdamore/tcell/v3"
+)
+
+// FocusTarget is a strongly-typed focus enum replacing the old 20+ string focus model.
+type FocusTarget uint8
+
+const (
+	FocusAgentInput FocusTarget = iota
+	FocusAgentLog
+	FocusTerminal
+	FocusDiff
+	FocusFiles
+	FocusSidebar
+)
+
+func (f FocusTarget) Label() string {
+	switch f {
+	case FocusAgentInput:
+		return "Agent"
+	case FocusAgentLog:
+		return "Agent (Scroll)"
+	case FocusTerminal:
+		return "Terminal"
+	case FocusDiff:
+		return "Diff Review"
+	case FocusFiles:
+		return "Files (RO)"
+	case FocusSidebar:
+		return "Workspaces"
+	default:
+		return "Agent"
+	}
+}
+
+type clickTarget struct {
+	rect core.Rect
+	fn   func()
+}
+
+// AppOptions configures a new TUI workbench instance.
+type AppOptions struct {
+	Manager  *core.WorkspaceManager
+	Config   config.Config
+	Screen   tcell.Screen
+	Daemon   *daemon.Server
+	Headless bool
+	Version  string
+	OnQuit   func()
+}
+
+// App is the clean presentation & input-routing shell for dodo.
+type App struct {
+	mgr      *core.WorkspaceManager
+	cfg      config.Config
+	screen   tcell.Screen
+	daemon   *daemon.Server
+	headless bool
+	version  string
+
+	palette Palette
+	styles  Styles
+	ascii   bool
+	clip    clipboard.Clipboard
+
+	// Layout & focus state
+	focus       FocusTarget
+	sidebarOpen bool
+	sidebarIdx  int
+	prefix      string // "ctrl+space" when tmux-style fallback prefix is armed
+
+	// Per-pane / per-workspace lightweight view state
+	agentViews map[int]*agentPaneView
+	diffViews  map[int]*diffPaneView
+	filesViews map[int]*filesPaneView
+
+	// Modal overlay (Tier 1 input)
+	modal *Modal
+
+	// Per-frame geometry & mouse hitboxes
+	topBarRect    core.Rect
+	sidebarRect   core.Rect
+	canvasRect    core.Rect
+	bottomBarRect core.Rect
+	dividers      []core.Divider
+	dragDivider   *core.LayoutNode
+	dragAxis      core.SplitAxis
+	dragBounds    core.Rect
+	clicks        []clickTarget
+
+	// Transient toast notification & animation
+	toast      string
+	toastUntil time.Time
+	animFrame  int
+
+	// Event loop channels
+	notifyCh  chan struct{}
+	postCh    chan func()
+	quitCh    chan struct{}
+	quitOnce  sync.Once
+	quitFlag  bool
+	detachReq bool
+
+	// Active daemon attachment state
+	remoteTTY *daemon.RemoteTty
+	screenMu  sync.Mutex
+}
+
+// New creates a TUI App bound to opts.Manager.
+func New(opts AppOptions) *App {
+	cfg := opts.Config
+	if cfg.Shell == "" {
+		cfg = config.Default()
+	}
+	pal, st := buildTheme(cfg.Theme)
+	caps := terminal.DetectCurrentIconCapabilities()
+	ascii := config.ResolveActivityIcons(cfg.ActivityIcons, caps) == "ascii"
+
+	a := &App{
+		mgr:         opts.Manager,
+		cfg:         cfg,
+		screen:      opts.Screen,
+		daemon:      opts.Daemon,
+		headless:    opts.Headless,
+		version:     opts.Version,
+		palette:     pal,
+		styles:      st,
+		ascii:       ascii,
+		clip:        clipboard.Clipboard{},
+		focus:       FocusAgentInput,
+		sidebarOpen: true,
+		agentViews:  map[int]*agentPaneView{},
+		diffViews:   map[int]*diffPaneView{},
+		filesViews:  map[int]*filesPaneView{},
+		notifyCh:    make(chan struct{}, 1),
+		postCh:      make(chan func(), 64),
+		quitCh:      make(chan struct{}),
+	}
+	return a
+}
+
+// Notify signals the event loop to repaint on the next tick/iteration.
+func (a *App) Notify() {
+	select {
+	case a.notifyCh <- struct{}{}:
+	default:
+	}
+}
+
+// Post schedules fn to run safely on the single UI event loop.
+func (a *App) Post(fn func()) {
+	if fn == nil {
+		return
+	}
+	select {
+	case a.postCh <- fn:
+	case <-a.quitCh:
+	}
+}
+
+// Toast displays a brief transient message in the bottom bar.
+func (a *App) Toast(msg string) {
+	a.toast = msg
+	a.toastUntil = time.Now().Add(3 * time.Second)
+}
+
+// RequestQuit stops the main event loop.
+func (a *App) RequestQuit() {
+	a.quitFlag = true
+	a.quitOnce.Do(func() { close(a.quitCh) })
+}
+
+// SetTheme applies a theme preset live and optionally persists it to config.json.
+func (a *App) SetTheme(name string, persist bool) {
+	preset, ok := config.FindTheme(name)
+	if !ok {
+		return
+	}
+	a.cfg.Theme = preset.Theme
+	a.palette, a.styles = buildTheme(a.cfg.Theme)
+	if persist && a.cfg.FilePath != "" {
+		_ = config.SaveTheme(a.cfg.FilePath, name)
+	}
+	a.Toast("Theme: " + preset.Label)
+}
+
+// SyncFocusWithActivePane aligns a.focus with the active pane's kind whenever
+// navigation/switching changes the active pane.
+func (a *App) SyncFocusWithActivePane() {
+	ws := a.mgr.ActiveWorkspace()
+	if ws == nil {
+		return
+	}
+	p := ws.ActivePane()
+	if p == nil {
+		return
+	}
+	switch p.Kind {
+	case core.PaneAgent:
+		a.focus = FocusAgentInput
+	case core.PaneTerminal:
+		a.focus = FocusTerminal
+	case core.PaneDiff:
+		a.focus = FocusDiff
+	case core.PaneFiles:
+		a.focus = FocusFiles
+	}
+}
+
+func (a *App) agentView(paneID int) *agentPaneView {
+	v, ok := a.agentViews[paneID]
+	if !ok {
+		v = newAgentPaneView()
+		a.agentViews[paneID] = v
+	}
+	return v
+}
+
+func (a *App) diffView(wsID int) *diffPaneView {
+	v, ok := a.diffViews[wsID]
+	if !ok {
+		v = &diffPaneView{}
+		a.diffViews[wsID] = v
+	}
+	return v
+}
+
+func (a *App) filesView(wsID int) *filesPaneView {
+	v, ok := a.filesViews[wsID]
+	if !ok {
+		v = &filesPaneView{focusTree: true}
+		a.filesViews[wsID] = v
+	}
+	return v
+}
+
+// Run runs the foreground interactive TUI loop until the user quits.
+func (a *App) Run(ctx context.Context) error {
+	if a.screen == nil {
+		scr, err := tcell.NewScreen()
+		if err != nil {
+			return err
+		}
+		if err := scr.Init(); err != nil {
+			return err
+		}
+		if a.cfg.MouseCapture {
+			scr.EnableMouse()
+		}
+		scr.EnablePaste()
+		a.screen = scr
+		defer scr.Fini()
+	}
+
+	evCh := make(chan tcell.Event, 64)
+	stopPoll := make(chan struct{})
+	go pollScreenEvents(a.screen, evCh, stopPoll)
+	defer close(stopPoll)
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+
+	ticker := time.NewTicker(80 * time.Millisecond)
+	defer ticker.Stop()
+
+	a.Draw()
+	for !a.quitFlag {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-sigCh:
+			return nil
+		case <-a.quitCh:
+			return nil
+		case fn := <-a.postCh:
+			fn()
+			a.Draw()
+		case ev, ok := <-evCh:
+			if !ok {
+				return nil
+			}
+			a.HandleEvent(ev)
+			a.Draw()
+		case <-a.notifyCh:
+			a.Draw()
+		case <-ticker.C:
+			stats := a.mgr.GlobalStats()
+			needDraw := false
+			if stats.RunningAgents > 0 {
+				a.animFrame++
+				needDraw = true
+			}
+			if a.toast != "" && time.Now().After(a.toastUntil) {
+				a.toast = ""
+				needDraw = true
+			}
+			if needDraw {
+				a.Draw()
+			}
+		}
+	}
+	return nil
+}
+
+// RunDaemon runs the workbench attached to a background daemon.Server, supporting
+// headless startup, seamless client attach/detach, and live `dodo mux` control RPCs.
+func (a *App) RunDaemon(ctx context.Context) error {
+	if a.daemon == nil {
+		return a.Run(ctx)
+	}
+	a.daemon.SetControlHandler(a.mgr.HandleControlRPC)
+	a.daemon.SetShutdownHandlerWithOptions(func(force, idleOnly bool, _ time.Duration) error {
+		stats := a.mgr.GlobalStats()
+		if idleOnly && !force {
+			a.screenMu.Lock()
+			attached := a.screen != nil
+			a.screenMu.Unlock()
+			if attached || stats.RunningAgents > 0 || stats.Terminals > 0 {
+				return &daemon.ShutdownRefusedError{Message: "daemon has active session, agents, or terminals"}
+			}
+		}
+		a.RequestQuit()
+		return nil
+	})
+	a.updateDaemonState(false)
+
+	var evCh chan tcell.Event
+	var stopPoll chan struct{}
+
+	detachScreen := func(reason string) {
+		if stopPoll != nil {
+			close(stopPoll)
+			stopPoll = nil
+			evCh = nil
+		}
+		a.screenMu.Lock()
+		scr := a.screen
+		rtty := a.remoteTTY
+		a.screen = nil
+		a.remoteTTY = nil
+		a.screenMu.Unlock()
+		if scr != nil {
+			scr.Fini()
+		}
+		if rtty != nil {
+			rtty.SetDetachNotice(reason, "", 0)
+			_ = rtty.Close()
+		}
+		a.updateDaemonState(false)
+	}
+
+	attachScreen := func(conn daemon.AttachConnection) {
+		detachScreen(daemon.DetachTakeover)
+		if conn.Screen == nil {
+			return
+		}
+		if a.cfg.MouseCapture {
+			conn.Screen.EnableMouse()
+		}
+		conn.Screen.EnablePaste()
+		a.screenMu.Lock()
+		a.screen = conn.Screen
+		a.remoteTTY = conn.RemoteTTY
+		a.screenMu.Unlock()
+
+		evCh = make(chan tcell.Event, 64)
+		stopPoll = make(chan struct{})
+		go pollScreenEvents(conn.Screen, evCh, stopPoll)
+		a.updateDaemonState(true)
+		a.Draw()
+	}
+
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	defer detachScreen(daemon.DetachShutdown)
+
+	for !a.quitFlag {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-a.daemon.ShutdownCh():
+			return nil
+		case <-a.quitCh:
+			return nil
+		case conn := <-a.daemon.AttachCh():
+			attachScreen(conn)
+		case <-a.daemon.ReloadCh():
+			if a.cfg.FilePath != "" {
+				if fresh, err := config.Load(a.cfg.FilePath); err == nil {
+					a.cfg = fresh
+					a.palette, a.styles = buildTheme(fresh.Theme)
+					a.mgr.UpdateConfig(fresh)
+					a.Draw()
+				}
+			}
+		case fn := <-a.postCh:
+			fn()
+			a.Draw()
+		case ev, ok := <-evCh:
+			if !ok {
+				detachScreen(daemon.DetachDisconnect)
+				continue
+			}
+			a.HandleEvent(ev)
+			if a.detachReq {
+				a.detachReq = false
+				detachScreen(daemon.DetachBackground)
+				continue
+			}
+			a.Draw()
+		case <-a.notifyCh:
+			a.updateDaemonState(a.screen != nil)
+			a.Draw()
+		case <-ticker.C:
+			stats := a.mgr.GlobalStats()
+			if stats.RunningAgents > 0 {
+				a.animFrame++
+				a.Draw()
+			} else if a.toast != "" && time.Now().After(a.toastUntil) {
+				a.toast = ""
+				a.Draw()
+			}
+		}
+	}
+	return nil
+}
+
+func (a *App) updateDaemonState(attached bool) {
+	if a.daemon == nil {
+		return
+	}
+	g := a.mgr.GlobalStats()
+	a.daemon.UpdateState(daemon.StateSnapshot{
+		Root:               a.mgr.Root(),
+		Attached:           attached,
+		Terminals:          g.Terminals,
+		ActiveAgents:       g.ActiveAgents,
+		PendingPermissions: g.PendingPermissions,
+		PendingReviews:     g.PendingReviews,
+		WorkspaceMode:      "ade",
+		ActiveLanes:        g.Workspaces,
+		RunningLanes:       g.RunningAgents,
+	})
+}
+
+func pollScreenEvents(scr tcell.Screen, out chan<- tcell.Event, stop <-chan struct{}) {
+	defer close(out)
+	for {
+		ev := <-scr.EventQ()
+		if ev == nil {
+			return
+		}
+		select {
+		case out <- ev:
+		case <-stop:
+			return
+		}
+	}
+}
+
+// Draw renders the entire frame cleanly from top to bottom.
+func (a *App) Draw() {
+	if a.screen == nil {
+		return
+	}
+	w, h := a.screen.Size()
+	a.clicks = a.clicks[:0]
+	a.screen.Fill(' ', a.styles.Base)
+	a.screen.HideCursor()
+
+	if w < 28 || h < 8 {
+		a.put(1, 0, max(0, w-2), "◆ dodo — enlarge terminal", a.styles.Accent.Bold(true))
+		a.screen.Show()
+		return
+	}
+
+	// Layout regions: 1-row TopBar, 1-row BottomBar, optional Left Sidebar, Main Canvas.
+	a.topBarRect = core.Rect{X: 0, Y: 0, W: w, H: 1}
+	a.bottomBarRect = core.Rect{X: 0, Y: h - 1, W: w, H: 1}
+	bodyH := h - 2
+
+	sideW := 0
+	if a.sidebarOpen && w >= 88 {
+		sideW = min(24, w/4)
+	}
+	if sideW > 0 {
+		a.sidebarRect = core.Rect{X: 0, Y: 1, W: sideW, H: bodyH}
+		a.canvasRect = core.Rect{X: sideW + 1, Y: 1, W: w - sideW - 1, H: bodyH}
+	} else {
+		a.sidebarRect = core.Rect{}
+		a.canvasRect = core.Rect{X: 0, Y: 1, W: w, H: bodyH}
+	}
+
+	a.drawTopBar()
+	if sideW > 0 {
+		a.drawSidebar()
+		// Crisp vertical divider between sidebar and canvas
+		g := a.glyphs()
+		for y := 1; y < h-1; y++ {
+			a.put(sideW, y, 1, g.v, a.styles.Border)
+		}
+	}
+	a.drawCanvas()
+	a.drawBottomBar()
+
+	if a.modal != nil {
+		a.drawModal(w, h)
+	}
+
+	a.screen.Show()
+}
+
+func (a *App) registerClick(r core.Rect, fn func()) {
+	if r.W > 0 && r.H > 0 && fn != nil {
+		a.clicks = append(a.clicks, clickTarget{rect: r, fn: fn})
+	}
+}
+
+func (a *App) drawCanvas() {
+	ws := a.mgr.ActiveWorkspace()
+	if ws == nil || ws.Layout == nil {
+		return
+	}
+	rects, divs := ws.Layout.Layout(a.canvasRect, ws.ZoomedPaneID)
+	a.dividers = divs
+
+	// Draw split dividers
+	g := a.glyphs()
+	for _, d := range divs {
+		if d.Axis == core.SplitHorizontal {
+			for y := d.Rect.Y; y < d.Rect.Y+d.Rect.H; y++ {
+				a.put(d.Rect.X, y, 1, g.v, a.styles.Border)
+			}
+		} else {
+			a.put(d.Rect.X, d.Rect.Y, d.Rect.W, strings.Repeat(g.h, d.Rect.W), a.styles.Border)
+		}
+	}
+
+	// Draw each visible pane
+	for id, r := range rects {
+		p := ws.Panes[id]
+		if p == nil {
+			continue
+		}
+		p.Rect = r
+		focused := ws.ActivePaneID == id && a.focus != FocusSidebar && a.modal == nil
+		switch p.Kind {
+		case core.PaneAgent:
+			a.drawAgentPane(ws, p, r, focused)
+		case core.PaneTerminal:
+			a.drawTerminalPane(ws, p, r, focused)
+		case core.PaneDiff:
+			a.drawDiffPane(ws, p, r, focused)
+		case core.PaneFiles:
+			a.drawFilesPane(ws, p, r, focused)
+		}
+	}
+}
