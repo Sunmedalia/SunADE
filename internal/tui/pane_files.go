@@ -28,14 +28,52 @@ type filesPaneView struct {
 	// Per-frame hit rects so mouse wheel scrolls whichever sub-panel is under the cursor.
 	treeRect core.Rect
 	codeRect core.Rect
+
+	// Markdown formatted preview state (active by default for .md / .markdown files).
+	lastOpenPath string
+	mdRawMode    bool
+	mdScroll     int
+	mdMatchLine  int
+	mdCachePath  string
+	mdCacheLines []string
+	mdCacheWidth int
+	mdCachePal   Palette
+	mdCacheASCII bool
+	mdCacheRows  []renderedLine
+}
+
+func sameStringSliceHeader(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	return &a[0] == &b[0]
+}
+
+func (v *filesPaneView) syncOpenedFile(relPath string) {
+	if v.lastOpenPath == relPath {
+		return
+	}
+	v.lastOpenPath = relPath
+	v.mdRawMode = false
+	v.mdScroll = 0
+	v.mdMatchLine = -1
+}
+
+func isMarkdownFile(relPath string) bool {
+	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(relPath)))
+	return ext == ".md" || ext == ".markdown" || ext == ".mdx"
 }
 
 func newFilesPaneView() *filesPaneView {
 	return &filesPaneView{
-		focusTree:  true,
-		followTree: true,
-		followCode: true,
-		selAnchor:  -1,
+		focusTree:   true,
+		followTree:  true,
+		followCode:  true,
+		selAnchor:   -1,
+		mdMatchLine: -1,
 	}
 }
 
@@ -191,6 +229,9 @@ func (a *App) drawFilesTree(r core.Rect, fc *core.FilesController, v *filesPaneV
 				_ = fc.OpenFile(context.Background(), captured.Path)
 				v.codeLine = 0
 				v.codeScroll = 0
+				v.mdScroll = 0
+				v.mdRawMode = false
+				v.mdMatchLine = -1
 				v.selAnchor = -1
 				v.focusTree = false
 			}
@@ -200,6 +241,7 @@ func (a *App) drawFilesTree(r core.Rect, fc *core.FilesController, v *filesPaneV
 
 func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, p *core.Pane, _ *core.FilesController, snap core.FilePreviewSnapshot, v *filesPaneView, focused bool, narrow bool) {
 	v.codeRect = r
+	v.syncOpenedFile(snap.RelPath)
 	if r.W < 6 || r.H < 2 {
 		return
 	}
@@ -223,6 +265,36 @@ func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, p *core.Pane, _ *co
 			v.selAnchor = -1
 		})
 		bx += bw + 1
+
+		// Markdown Preview / Raw mode toggle pill for .md / .markdown files
+		if isMarkdownFile(snap.RelPath) {
+			modeLbl := " Preview ⇄ "
+			modeSt := a.styles.Surface.Foreground(a.palette.Success).Bold(true)
+			if a.ascii {
+				modeLbl = " MD:Preview "
+			}
+			if v.mdRawMode {
+				modeLbl = " Raw ⇄ "
+				modeSt = a.styles.Surface.Foreground(a.palette.Muted).Bold(true)
+				if a.ascii {
+					modeLbl = " MD:Raw "
+				}
+			}
+			if bx+displayWidth(modeLbl) < r.X+r.W-10 {
+				mw := a.drawPill(bx, y, modeLbl, modeSt)
+				a.registerClick(core.Rect{X: bx, Y: y, W: mw, H: 1}, func() {
+					v.mdRawMode = !v.mdRawMode
+					v.selAnchor = -1
+					v.mdMatchLine = -1
+					if v.mdRawMode {
+						a.Toast("Markdown: Raw source")
+					} else {
+						a.Toast("Markdown: Formatted preview")
+					}
+				})
+				bx += mw + 1
+			}
+		}
 
 		// Right-aligned [@Agent] pill
 		refLbl := " @Agent "
@@ -278,6 +350,11 @@ func (a *App) drawFilesCode(r core.Rect, ws *core.Workspace, p *core.Pane, _ *co
 		h--
 	}
 	if h <= 0 {
+		return
+	}
+
+	if isMarkdownFile(snap.RelPath) && !v.mdRawMode {
+		a.drawFilesMarkdownPreview(core.Rect{X: r.X, Y: y, W: r.W, H: h}, snap, v, p.ID)
 		return
 	}
 
@@ -436,7 +513,13 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 			v.searchQuery = ""
 		case "enter":
 			v.searchMode = false
-			a.findNextInFile(fc.Snapshot(), v, true)
+			snap := fc.Snapshot()
+			v.syncOpenedFile(snap.RelPath)
+			if isMarkdownFile(snap.RelPath) && !v.mdRawMode {
+				a.findNextInMarkdownPreview(snap, v)
+			} else {
+				a.findNextInFile(snap, v, true)
+			}
 		case "backspace":
 			if len(v.searchQuery) > 0 {
 				r := []rune(v.searchQuery)
@@ -508,6 +591,9 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 					_ = fc.OpenFile(context.Background(), ent.Path)
 					v.codeLine = 0
 					v.codeScroll = 0
+					v.mdScroll = 0
+					v.mdRawMode = false
+					v.mdMatchLine = -1
 					v.selAnchor = -1
 					v.focusTree = false
 				}
@@ -516,9 +602,26 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 		return
 	}
 
-	// Code viewer navigation & back-to-tree controls
+	// Code viewer / Markdown preview navigation & back-to-tree controls
 	snap := fc.Snapshot()
+	v.syncOpenedFile(snap.RelPath)
+	inMDPreview := isMarkdownFile(snap.RelPath) && !v.mdRawMode
 	switch name {
+	case "m":
+		if isMarkdownFile(snap.RelPath) {
+			v.mdRawMode = !v.mdRawMode
+			v.selAnchor = -1
+			v.mdMatchLine = -1
+			if v.mdRawMode {
+				a.Toast("Markdown: Raw source")
+			} else {
+				a.Toast("Markdown: Formatted preview")
+			}
+		}
+	case "y":
+		if len(snap.Lines) > 0 {
+			a.copyToClipboard(strings.Join(snap.Lines, "\n"), filepath.Base(snap.RelPath))
+		}
 	case "escape":
 		if v.selAnchor >= 0 {
 			v.selAnchor = -1
@@ -526,6 +629,7 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 		}
 		if v.searchQuery != "" {
 			v.searchQuery = ""
+			v.mdMatchLine = -1
 			return
 		}
 		// Always step back to the file tree first (critical on narrow panes!).
@@ -536,32 +640,68 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 	case "/":
 		v.searchMode = true
 		v.searchQuery = ""
+		v.mdMatchLine = -1
 	case "j", "down":
-		if v.codeLine+1 < len(snap.Lines) {
+		if inMDPreview {
+			v.mdScroll++
+		} else if v.codeLine+1 < len(snap.Lines) {
 			v.codeLine++
 			v.followCode = true
 		}
 	case "k", "up":
-		if v.codeLine > 0 {
+		if inMDPreview {
+			v.mdScroll = max(0, v.mdScroll-1)
+		} else if v.codeLine > 0 {
 			v.codeLine--
 			v.followCode = true
 		}
 	case "pagedown", "ctrl+d":
-		v.codeLine = min(max(0, len(snap.Lines)-1), v.codeLine+15)
-		v.followCode = true
-	case "pageup", "ctrl+u":
-		v.codeLine = max(0, v.codeLine-15)
-		v.followCode = true
-	case "g":
-		if e.Str() == "G" {
-			v.codeLine = max(0, len(snap.Lines)-1)
+		if inMDPreview {
+			v.mdScroll += 15
 		} else {
-			v.codeLine = 0
+			v.codeLine = min(max(0, len(snap.Lines)-1), v.codeLine+15)
+			v.followCode = true
 		}
-		v.followCode = true
+	case "pageup", "ctrl+u":
+		if inMDPreview {
+			v.mdScroll = max(0, v.mdScroll-15)
+		} else {
+			v.codeLine = max(0, v.codeLine-15)
+			v.followCode = true
+		}
+	case "g":
+		if inMDPreview {
+			if e.Str() == "G" {
+				v.mdScroll = max(0, len(v.mdCacheRows)-1)
+			} else {
+				v.mdScroll = 0
+			}
+		} else {
+			if e.Str() == "G" {
+				v.codeLine = max(0, len(snap.Lines)-1)
+			} else {
+				v.codeLine = 0
+			}
+			v.followCode = true
+		}
+	case "shift+g":
+		if inMDPreview {
+			v.mdScroll = max(0, len(v.mdCacheRows)-1)
+		} else {
+			v.codeLine = max(0, len(snap.Lines)-1)
+			v.followCode = true
+		}
 	case "n":
-		a.findNextInFile(snap, v, true)
+		if inMDPreview {
+			a.findNextInMarkdownPreview(snap, v)
+		} else {
+			a.findNextInFile(snap, v, true)
+		}
 	case "v":
+		if inMDPreview {
+			a.Toast("Press m to switch to Raw source for line selection")
+			return
+		}
 		if v.selAnchor >= 0 {
 			v.selAnchor = -1
 		} else {
@@ -570,15 +710,109 @@ func (a *App) handleFilesKey(e *tcell.EventKey, name string) {
 	case "enter", "@":
 		if snap.RelPath != "" {
 			ref := mentionPath(snap.RelPath)
-			if lo, hi, ok := v.selectedRange(); ok {
-				ref = fmt.Sprintf("%s:L%d-L%d", ref, lo+1, hi+1)
-				v.selAnchor = -1
-			} else if len(snap.Lines) > 0 && name == "@" {
-				ref = fmt.Sprintf("%s:L%d", ref, v.codeLine+1)
+			if !inMDPreview {
+				if lo, hi, ok := v.selectedRange(); ok {
+					ref = fmt.Sprintf("%s:L%d-L%d", ref, lo+1, hi+1)
+					v.selAnchor = -1
+				} else if len(snap.Lines) > 0 && name == "@" {
+					ref = fmt.Sprintf("%s:L%d", ref, v.codeLine+1)
+				}
 			}
 			a.sendRefToAgent(ws, ref)
 		}
 	}
+}
+
+func (a *App) ensureMarkdownPreviewCache(snap core.FilePreviewSnapshot, v *filesPaneView, w int) []renderedLine {
+	if w < 3 {
+		w = 3
+	}
+	if v.mdCachePath != snap.RelPath || !sameStringSliceHeader(v.mdCacheLines, snap.Lines) || v.mdCacheWidth != w || v.mdCachePal != a.palette || v.mdCacheASCII != a.ascii {
+		v.mdCachePath = snap.RelPath
+		v.mdCacheLines = snap.Lines
+		v.mdCacheWidth = w
+		v.mdCachePal = a.palette
+		v.mdCacheASCII = a.ascii
+		v.mdCacheRows = a.renderMarkdown(strings.Join(snap.Lines, "\n"), w, mdRenderOpts{
+			AllowFrontmatter: true,
+			ShowCodeLineNums: true,
+		})
+	}
+	return v.mdCacheRows
+}
+
+func (a *App) drawFilesMarkdownPreview(r core.Rect, snap core.FilePreviewSnapshot, v *filesPaneView, paneID int) {
+	if r.W < 4 || r.H <= 0 {
+		return
+	}
+	w := max(3, r.W-3)
+	rows := a.ensureMarkdownPreviewCache(snap, v, w)
+	total := len(rows)
+	maxScroll := max(0, total-r.H)
+	if v.mdScroll > maxScroll {
+		v.mdScroll = maxScroll
+	}
+	if v.mdScroll < 0 {
+		v.mdScroll = 0
+	}
+
+	for i := 0; i < min(r.H, total-v.mdScroll); i++ {
+		rowIdx := v.mdScroll + i
+		line := rows[rowIdx]
+		y := r.Y + i
+		isMatch := v.searchQuery != "" && rowIdx == v.mdMatchLine
+		if isMatch {
+			a.fill(core.Rect{X: r.X, Y: y, W: r.W - 1, H: 1}, a.styles.Selection)
+			a.put(r.X+1, y, w, line.text, a.styles.Selection.Bold(true))
+		} else {
+			bg := line.style.GetBackground()
+			if line.fill || bg == a.palette.Raised || bg == a.palette.Selection || bg == a.palette.Surface || bg == a.palette.CodeBG || bg == a.palette.DiffAddBG || bg == a.palette.DiffDelBG {
+				if bg != a.palette.BG {
+					a.fill(core.Rect{X: r.X, Y: y, W: r.W - 1, H: 1}, line.style)
+				}
+			}
+			a.drawRenderedLine(r.X+1, y, w, line)
+		}
+		a.registerClick(core.Rect{X: r.X, Y: y, W: max(0, r.W-1), H: 1}, func() {
+			a.mgr.FocusPane(paneID)
+			a.focus = FocusFiles
+			v.focusTree = false
+		})
+	}
+	a.drawScrollbar(r.X+r.W-1, r.Y, r.H, total, v.mdScroll, r.H)
+}
+
+func (a *App) findNextInMarkdownPreview(snap core.FilePreviewSnapshot, v *filesPaneView) {
+	q := strings.ToLower(strings.TrimSpace(v.searchQuery))
+	if q == "" {
+		return
+	}
+	w := v.mdCacheWidth
+	if v.codeRect.W >= 6 {
+		w = max(3, v.codeRect.W-3)
+	}
+	if w < 3 {
+		w = 80
+	}
+	rows := a.ensureMarkdownPreviewCache(snap, v, w)
+	if len(rows) == 0 {
+		return
+	}
+	n := len(rows)
+	start := v.mdMatchLine
+	if start < 0 || start >= n {
+		start = v.mdScroll - 1
+	}
+	for i := 1; i <= n; i++ {
+		idx := (start + i) % n
+		if strings.Contains(strings.ToLower(rows[idx].text), q) {
+			v.mdMatchLine = idx
+			v.mdScroll = max(0, idx-2)
+			return
+		}
+	}
+	v.mdMatchLine = -1
+	a.Toast("No match for " + v.searchQuery)
 }
 
 func (a *App) findNextInFile(snap core.FilePreviewSnapshot, v *filesPaneView, forward bool) {

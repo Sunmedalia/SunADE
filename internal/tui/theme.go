@@ -11,27 +11,32 @@ import (
 
 // Palette holds the semantic colors for the Warm Editorial Craft design system.
 type Palette struct {
-	BG          tcell.Color
-	Surface     tcell.Color
-	Raised      tcell.Color
-	ChromeBG    tcell.Color
-	FG          tcell.Color
-	Muted       tcell.Color
-	Disabled    tcell.Color
-	Accent      tcell.Color
-	OnAccent    tcell.Color
-	Border      tcell.Color
-	BorderFocus tcell.Color
-	Selection   tcell.Color
-	Success     tcell.Color
-	Warning     tcell.Color
-	Danger      tcell.Color
-	Info        tcell.Color
-	DiffAddBG   tcell.Color
-	DiffAddFG   tcell.Color
-	DiffDelBG   tcell.Color
-	DiffDelFG   tcell.Color
-	IsLight     bool
+	BG            tcell.Color
+	Surface       tcell.Color
+	Raised        tcell.Color
+	ChromeBG      tcell.Color
+	FG            tcell.Color
+	Muted         tcell.Color
+	Disabled      tcell.Color
+	Accent        tcell.Color
+	OnAccent      tcell.Color
+	Border        tcell.Color
+	BorderFocus   tcell.Color
+	Selection     tcell.Color
+	Success       tcell.Color
+	Warning       tcell.Color
+	Danger        tcell.Color
+	Info          tcell.Color
+	DiffAddBG     tcell.Color
+	DiffAddFG     tcell.Color
+	DiffDelBG     tcell.Color
+	DiffDelFG     tcell.Color
+	CodeBG        tcell.Color
+	InlineCodeBG  tcell.Color
+	InlineCodeFG  tcell.Color
+	TableHeaderBG tcell.Color
+	QuoteBar      tcell.Color
+	IsLight       bool
 }
 
 type Styles struct {
@@ -52,6 +57,13 @@ type Styles struct {
 	Info        tcell.Style
 	DiffAdd     tcell.Style
 	DiffDel     tcell.Style
+	CodeBlock   tcell.Style
+	CodeBorder  tcell.Style
+	InlineCode  tcell.Style
+	TableHeader tcell.Style
+	QuoteBar    tcell.Style
+	Link        tcell.Style
+	Strike      tcell.Style
 }
 
 func buildTheme(t config.Theme) (Palette, Styles) {
@@ -89,6 +101,11 @@ func buildTheme(t config.Theme) (Palette, Styles) {
 		p.DiffAddFG = tcell.ColorGreen
 		p.DiffDelBG = tcell.ColorDefault
 		p.DiffDelFG = tcell.ColorRed
+		p.CodeBG = tcell.ColorDefault
+		p.InlineCodeBG = tcell.ColorDefault
+		p.InlineCodeFG = tcell.ColorAqua
+		p.TableHeaderBG = tcell.ColorDefault
+		p.QuoteBar = tcell.ColorDarkGray
 	} else if isLight {
 		p.Surface = mixColor(bg, fg, 5)
 		p.Raised = mixColor(bg, fg, 10)
@@ -107,6 +124,11 @@ func buildTheme(t config.Theme) (Palette, Styles) {
 		p.DiffAddFG = tcell.NewRGBColor(0x18, 0x61, 0x35)
 		p.DiffDelBG = tcell.NewRGBColor(0xF8, 0xE2, 0xE2)
 		p.DiffDelFG = tcell.NewRGBColor(0xA8, 0x24, 0x24)
+		p.CodeBG = mixColor(bg, fg, 6)
+		p.InlineCodeBG = mixColor(bg, fg, 11)
+		p.InlineCodeFG = mixColor(accent, fg, 35)
+		p.TableHeaderBG = mixColor(bg, fg, 10)
+		p.QuoteBar = mixColor(p.Border, accent, 45)
 	} else {
 		p.Surface = mixColor(bg, fg, 4)
 		p.Raised = mixColor(bg, fg, 9)
@@ -125,6 +147,11 @@ func buildTheme(t config.Theme) (Palette, Styles) {
 		p.DiffAddFG = tcell.NewRGBColor(0x8E, 0xDB, 0x93)
 		p.DiffDelBG = tcell.NewRGBColor(0x33, 0x1D, 0x20)
 		p.DiffDelFG = tcell.NewRGBColor(0xF0, 0x88, 0x8F)
+		p.CodeBG = mixColor(bg, fg, 5)
+		p.InlineCodeBG = mixColor(bg, fg, 12)
+		p.InlineCodeFG = mixColor(accent, fg, 45)
+		p.TableHeaderBG = mixColor(bg, fg, 9)
+		p.QuoteBar = mixColor(p.Border, accent, 45)
 	}
 
 	base := tcell.StyleDefault.Background(p.BG).Foreground(p.FG)
@@ -146,6 +173,13 @@ func buildTheme(t config.Theme) (Palette, Styles) {
 		Info:        base.Foreground(p.Info),
 		DiffAdd:     tcell.StyleDefault.Background(p.DiffAddBG).Foreground(p.DiffAddFG),
 		DiffDel:     tcell.StyleDefault.Background(p.DiffDelBG).Foreground(p.DiffDelFG),
+		CodeBlock:   tcell.StyleDefault.Background(p.CodeBG).Foreground(p.FG),
+		CodeBorder:  tcell.StyleDefault.Background(p.CodeBG).Foreground(p.Border),
+		InlineCode:  tcell.StyleDefault.Background(p.InlineCodeBG).Foreground(p.InlineCodeFG),
+		TableHeader: tcell.StyleDefault.Background(p.TableHeaderBG).Foreground(p.FG).Bold(true),
+		QuoteBar:    base.Foreground(p.QuoteBar),
+		Link:        base.Foreground(p.Info).Underline(true),
+		Strike:      base.Foreground(p.Muted).StrikeThrough(true),
 	}
 	return p, st
 }

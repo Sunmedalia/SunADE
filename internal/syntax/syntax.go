@@ -58,6 +58,10 @@ var (
 
 	shKeywords  = wordSet("if then else elif fi case esac for select while until do done in function time coproc local export readonly declare unset return exit break continue shift trap set")
 	sqlKeywords = wordSet("SELECT FROM WHERE JOIN LEFT RIGHT INNER OUTER ON GROUP BY ORDER ASC DESC LIMIT OFFSET INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE ALTER DROP INDEX VIEW AS AND OR NOT IN IS NULL TRUE FALSE DISTINCT UNION ALL HAVING CASE WHEN THEN ELSE END")
+	rbKeywords  = wordSet("alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not or redo rescue retry return self super then true undef unless until when while yield require require_relative include extend attr_reader attr_writer attr_accessor")
+	hclKeywords = wordSet("resource data module variable output locals provider terraform backend for in if dynamic content true false null")
+	protoKeys   = wordSet("syntax edition package import public weak option message enum service rpc returns oneof repeated optional required map reserved extensions extend")
+	gqlKeywords = wordSet("query mutation subscription fragment on type interface union enum input scalar directive schema extend implements repeatable true false null")
 )
 
 func wordSet(s string) map[string]bool {
@@ -82,11 +86,19 @@ func profileForPath(path string) (langProfile, bool) {
 		return langProfile{lineComment: "//", blockStart: "/*", blockEnd: "*/", hashAt: true, keywords: rsKeywords, types: rsTypes}, true
 	case ext == ".c" || ext == ".h" || ext == ".cc" || ext == ".cpp" || ext == ".hpp" || ext == ".java" || ext == ".kt" || ext == ".cs" || ext == ".swift":
 		return langProfile{lineComment: "//", blockStart: "/*", blockEnd: "*/", singleStr: true, hashAt: true, keywords: cKeywords, types: cTypes}, true
-	case ext == ".sh" || ext == ".bash" || ext == ".zsh" || base == "makefile" || base == "dockerfile":
+	case ext == ".sh" || ext == ".bash" || ext == ".zsh" || ext == ".dockerfile" || base == "makefile" || base == "dockerfile":
 		return langProfile{lineComment: "#", backtickStr: true, singleStr: true, keywords: shKeywords}, true
+	case ext == ".rb":
+		return langProfile{lineComment: "#", singleStr: true, backtickStr: true, hashAt: true, keywords: rbKeywords}, true
+	case ext == ".tf" || ext == ".hcl":
+		return langProfile{lineComment: "#", blockStart: "/*", blockEnd: "*/", keywords: hclKeywords}, true
+	case ext == ".proto":
+		return langProfile{lineComment: "//", blockStart: "/*", blockEnd: "*/", singleStr: true, keywords: protoKeys, types: wordSet("double float int32 int64 uint32 uint64 sint32 sint64 fixed32 fixed64 sfixed32 sfixed64 bool string bytes")}, true
+	case ext == ".graphql" || ext == ".gql":
+		return langProfile{lineComment: "#", hashAt: true, keywords: gqlKeywords, types: wordSet("Int Float String Boolean ID")}, true
 	case ext == ".json" || ext == ".jsonc":
 		return langProfile{lineComment: "//", keywords: wordSet("true false null")}, true
-	case ext == ".yaml" || ext == ".yml" || ext == ".toml":
+	case ext == ".yaml" || ext == ".yml" || ext == ".toml" || ext == ".ini" || ext == ".conf":
 		return langProfile{lineComment: "#", singleStr: true, keywords: wordSet("true false null yes no")}, true
 	case ext == ".sql":
 		return langProfile{lineComment: "--", blockStart: "/*", blockEnd: "*/", singleStr: true, keywords: sqlKeywords}, true

@@ -556,6 +556,8 @@ func (a *App) handleMouseScroll(x, y, delta int) {
 			if scrollTree {
 				fv.followTree = false
 				fv.treeScroll = max(0, fv.treeScroll+delta)
+			} else if fc := paneFilesCtrl(ws, p); fc != nil && isMarkdownFile(fc.Snapshot().RelPath) && !fv.mdRawMode {
+				fv.mdScroll = max(0, fv.mdScroll+delta)
 			} else {
 				fv.followCode = false
 				fv.codeScroll = max(0, fv.codeScroll+delta)

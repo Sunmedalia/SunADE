@@ -1,19 +1,22 @@
 package tui
 
 import (
+	"encoding/json"
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
 	"dodo/internal/config"
 	"dodo/internal/core"
-	"dodo/internal/syntax"
 	"github.com/gdamore/tcell/v3"
 )
 
 type cachedBlock struct {
-	item core.TranscriptItem
-	rows []renderedLine
+	item      core.TranscriptItem
+	streaming bool
+	rows      []renderedLine
 }
 
 type transcriptBlock struct {
@@ -75,7 +78,12 @@ func (v *agentPaneView) selectBlock(key string) {
 	v.jump = true
 }
 
-const thinkingStreamPreviewLines = 6
+const (
+	thinkingStreamPreviewLines = 6
+	toolDetailMaxPreviewLines  = 24
+	toolDetailHeadLines        = 18
+	toolDetailTailLines        = 4
+)
 
 func exploration(it core.TranscriptItem) bool {
 	if it.Kind != core.ItemToolCall || it.ToolStatus != "done" {
@@ -86,6 +94,43 @@ func exploration(it core.TranscriptItem) bool {
 		return true
 	}
 	return false
+}
+
+// explorationGroupRange computes the contiguous exploration group starting at
+// items[start], bridging only over finished thinking blocks that are collapsed
+// or hidden under thinkMode. Shared by both transcript rendering and copy/yank.
+func explorationGroupRange(items []core.TranscriptItem, start int, thinkMode string) (end, explores, reads int, totalMs int64) {
+	if start < 0 || start >= len(items) || !exploration(items[start]) {
+		return start, 0, 0, 0
+	}
+	j := start
+	lastExplore := start
+	for j < len(items) {
+		cur := items[j]
+		if exploration(cur) {
+			explores++
+			if cur.ToolName == "Read" || cur.ToolName == "Outline" {
+				reads++
+			}
+			totalMs += cur.DurationMs
+			lastExplore = j
+			j++
+			continue
+		}
+		if cur.Kind == core.ItemThinking && cur.Finished && (cur.Collapsed || thinkMode == config.ThinkingDisplayHidden) {
+			j++
+			continue
+		}
+		break
+	}
+	return lastExplore + 1, explores, reads, totalMs
+}
+
+func (a *App) effectiveThinkingDisplay(snap core.AgentSnapshot) string {
+	if snap.ThinkingDisplay != "" {
+		return snap.ThinkingDisplay
+	}
+	return a.cfg.NativeAgent.UI.EffectiveThinkingDisplay()
 }
 
 func thinkingSummary(text string) string {
@@ -113,10 +158,7 @@ func (a *App) drawAgentTranscript(r core.Rect, snap core.AgentSnapshot, v *agent
 	}
 	w := max(3, r.W-3)
 	showTS := a.cfg.NativeAgent.UI.EffectiveShowTimestamps()
-	thinkMode := snap.ThinkingDisplay
-	if thinkMode == "" {
-		thinkMode = a.cfg.NativeAgent.UI.EffectiveThinkingDisplay()
-	}
+	thinkMode := a.effectiveThinkingDisplay(snap)
 	if v.cache == nil || v.cacheWidth != w || v.cachePalette != a.palette || v.cacheASCII != a.ascii || v.cacheTimestamps != showTS || v.cacheThinking != thinkMode {
 		v.cache = map[string]cachedBlock{}
 		v.cacheWidth = w
@@ -131,6 +173,17 @@ func (a *App) drawAgentTranscript(r core.Rect, snap core.AgentSnapshot, v *agent
 	v.blocks = v.blocks[:0]
 	blocks := make([]transcriptBlock, 0, len(snap.Items))
 	total := 0
+
+	lastAssistantID := ""
+	if snap.TurnActive {
+		for i := len(snap.Items) - 1; i >= 0; i-- {
+			if snap.Items[i].Kind == core.ItemAssistant {
+				lastAssistantID = snap.Items[i].ID
+				break
+			}
+		}
+	}
+
 	add := func(id string, rows []renderedLine) {
 		if len(rows) == 0 {
 			return
@@ -149,10 +202,15 @@ func (a *App) drawAgentTranscript(r core.Rect, snap core.AgentSnapshot, v *agent
 		if it.Kind == core.ItemToolCall || it.Kind == core.ItemThinking {
 			id = it.ID
 		}
+		streaming := it.Kind == core.ItemAssistant && lastAssistantID != "" && it.ID == lastAssistantID
 		live := it.ToolStatus == "running" || (it.Kind == core.ItemThinking && !it.Finished)
 		b, ok := v.cache[it.ID]
-		if !ok || b.item != it || live {
-			b = cachedBlock{it, a.transcriptRows(it, w, thinkMode)}
+		if !ok || b.item != it || b.streaming != streaming || live {
+			b = cachedBlock{
+				item:      it,
+				streaming: streaming,
+				rows:      a.transcriptRows(it, w, thinkMode, streaming),
+			}
 			v.cache[it.ID] = b
 		}
 		add(id, b.rows)
@@ -160,42 +218,32 @@ func (a *App) drawAgentTranscript(r core.Rect, snap core.AgentSnapshot, v *agent
 	for i := 0; i < len(snap.Items); {
 		it := snap.Items[i]
 		if exploration(it) {
-			// Group consecutive exploration tools, bridging over finished collapsed
-			// thinking blocks so multi-step codebase exploration stays compact.
-			j, reads, explores, ms := i, 0, 0, int64(0)
-			lastExplore := i
-			for j < len(snap.Items) {
-				cur := snap.Items[j]
-				if exploration(cur) {
-					explores++
-					if cur.ToolName == "Read" || cur.ToolName == "Outline" {
-						reads++
-					}
-					ms += cur.DurationMs
-					lastExplore = j
-					j++
-					continue
-				}
-				if cur.Kind == core.ItemThinking && cur.Finished && (cur.Collapsed || thinkMode == config.ThinkingDisplayHidden) {
-					j++
-					continue
-				}
-				break
-			}
-			j = lastExplore + 1
+			j, explores, reads, ms := explorationGroupRange(snap.Items, i, thinkMode)
 			if explores >= 2 {
 				id := "group:" + it.ID
-				label := a.arrow(!v.expanded[id]) + " Explored"
+				runs := []styledRun{
+					{text: a.arrow(!v.expanded[id]) + " ", style: a.styles.Success},
+					{text: "Explored", style: a.styles.Success.Bold(true)},
+				}
 				if reads > 0 {
-					label += fmt.Sprintf("  ·  Read × %d", reads)
+					runs = append(runs,
+						styledRun{text: "  ·  ", style: a.styles.Muted},
+						styledRun{text: fmt.Sprintf("Read × %d", reads), style: a.styles.Base},
+					)
 				}
 				if searches := explores - reads; searches > 0 {
-					label += fmt.Sprintf("  ·  Search × %d", searches)
+					runs = append(runs,
+						styledRun{text: "  ·  ", style: a.styles.Muted},
+						styledRun{text: fmt.Sprintf("Search × %d", searches), style: a.styles.Base},
+					)
 				}
 				if ms > 0 {
-					label += fmt.Sprintf("  ·  %dms total", ms)
+					runs = append(runs,
+						styledRun{text: "  ·  ", style: a.styles.Muted},
+						styledRun{text: fmt.Sprintf("%dms total", ms), style: a.styles.Muted},
+					)
 				}
-				add(id, []renderedLine{{text: label, style: a.styles.Success}})
+				add(id, []renderedLine{newRunsLine(a.styles.Success, false, runs...)})
 				if v.expanded[id] {
 					for _, child := range snap.Items[i:j] {
 						item(child)
@@ -233,9 +281,14 @@ func (a *App) drawAgentTranscript(r core.Rect, snap core.AgentSnapshot, v *agent
 		for i := max(0, start-b.start); i < len(b.rows) && b.start+i < start+r.H; i++ {
 			line := b.rows[i]
 			y := r.Y + b.start + i - start
+			selectedHeader := false
 			if i == 0 && b.id != "" {
 				if a.focus == FocusAgentLog && v.selected == b.id {
+					selectedHeader = true
 					line.style = a.styles.Selection
+					line.runs = nil
+					line.spans = nil
+					line.fill = true
 				}
 				blockID := b.id
 				a.registerClick(core.Rect{X: r.X + 1, Y: y, W: w, H: 1}, func() {
@@ -244,16 +297,39 @@ func (a *App) drawAgentTranscript(r core.Rect, snap core.AgentSnapshot, v *agent
 				})
 			}
 			bg := line.style.GetBackground()
-			if bg == a.palette.Raised || bg == a.palette.Selection || bg == a.palette.Surface {
-				a.fill(core.Rect{X: r.X, Y: y, W: r.W - 1, H: 1}, line.style)
+			if selectedHeader || line.fill || bg == a.palette.Raised || bg == a.palette.Selection || bg == a.palette.Surface || bg == a.palette.CodeBG || bg == a.palette.DiffAddBG || bg == a.palette.DiffDelBG {
+				if bg != a.palette.BG || selectedHeader {
+					a.fill(core.Rect{X: r.X, Y: y, W: r.W - 1, H: 1}, line.style)
+				}
 			}
-			if len(line.spans) > 0 {
-				a.drawStyledHighlightedLine(r.X+1, y, w, line.text, line.spans, line.style)
-			} else {
-				a.put(r.X+1, y, w, line.text, line.style)
-			}
+			a.drawRenderedLine(r.X+1, y, w, line)
 		}
 	}
+
+	// Floating jump-to-bottom indicator when user has scrolled up into history.
+	if v.scrollLines > 0 && r.H >= 4 && r.W >= 18 {
+		arrow := "↓"
+		if a.ascii {
+			arrow = "v"
+		}
+		pillLbl := fmt.Sprintf(" %s %d below · G ", arrow, v.scrollLines)
+		pillSt := a.styles.Raised.Foreground(a.palette.Accent).Bold(true)
+		if snap.TurnActive {
+			pillLbl = fmt.Sprintf(" %s Streaming · G ", arrow)
+			pillSt = a.styles.AccentPill
+		}
+		pw := displayWidth(pillLbl)
+		if pw < r.W-2 {
+			px := r.X + r.W - 2 - pw
+			py := r.Y + r.H - 1
+			a.drawPill(px, py, pillLbl, pillSt)
+			a.registerClick(core.Rect{X: px, Y: py, W: pw, H: 1}, func() {
+				v.scrollLines = 0
+				v.selected = ""
+			})
+		}
+	}
+
 	a.drawScrollbar(r.X+r.W-1, r.Y, r.H, total, start, r.H)
 }
 
@@ -270,11 +346,13 @@ func (a *App) arrow(collapsed bool) string {
 	return "▾"
 }
 
-func (a *App) transcriptRows(it core.TranscriptItem, w int, thinkMode string) []renderedLine {
+var toolDiffStatRe = regexp.MustCompile(`^(.*?)\s+(\+\d+)\s+([−-]\d+)\s*$`)
+
+func (a *App) transcriptRows(it core.TranscriptItem, w int, thinkMode string, streaming bool) []renderedLine {
 	var rows []renderedLine
 	add := func(text string, st tcell.Style) { rows = append(rows, renderedLine{text: text, style: st}) }
 	wrap := func(text, prefix string, st tcell.Style) {
-		for _, line := range wrapText(text, max(1, w-displayWidth(prefix))) {
+		for _, line := range wrapWordText(text, max(1, w-displayWidth(prefix))) {
 			add(prefix+line, st)
 		}
 	}
@@ -293,20 +371,42 @@ func (a *App) transcriptRows(it core.TranscriptItem, w int, thinkMode string) []
 	switch it.Kind {
 	case core.ItemUser:
 		add("", a.styles.Base)
-		prefix := "› "
+		rail := "▎ "
 		if a.ascii {
-			prefix = "> "
+			rail = "> "
 		}
-		if a.cfg.NativeAgent.UI.EffectiveShowTimestamps() && w >= 48 {
-			prefix += it.CreatedAt.Format("15:04") + "  "
+		tsStr := ""
+		if a.cfg.NativeAgent.UI.EffectiveShowTimestamps() && !it.CreatedAt.IsZero() && w >= 48 {
+			tsStr = it.CreatedAt.Format("15:04") + "  "
 		}
-		for _, line := range wrapText(it.Text, max(1, w-displayWidth(prefix))) {
-			add(prefix+line, a.styles.Raised.Bold(true))
-			prefix = strings.Repeat(" ", displayWidth(prefix))
+		firstPrefW := displayWidth(rail + tsStr)
+		contPad := strings.Repeat(" ", displayWidth(tsStr))
+		wrapped := wrapWordText(it.Text, max(1, w-firstPrefW))
+		railSt := a.styles.Raised.Foreground(a.palette.Accent).Bold(true)
+		tsSt := a.styles.Raised.Foreground(a.palette.Muted)
+		bodySt := a.styles.Raised.Bold(true)
+		for idx, line := range wrapped {
+			if idx == 0 {
+				var runs []styledRun
+				runs = append(runs, styledRun{text: rail, style: railSt})
+				if tsStr != "" {
+					runs = append(runs, styledRun{text: tsStr, style: tsSt})
+				}
+				runs = append(runs, styledRun{text: line, style: bodySt})
+				rows = append(rows, newRunsLine(a.styles.Raised, true, runs...))
+			} else {
+				rows = append(rows, newRunsLine(a.styles.Raised, true,
+					styledRun{text: rail, style: railSt},
+					styledRun{text: contPad + line, style: bodySt},
+				))
+			}
 		}
 	case core.ItemAssistant:
 		add("", a.styles.Base)
-		rows = append(rows, a.renderSimpleMarkdown(it.Text, w)...)
+		rows = append(rows, a.renderMarkdown(it.Text, w, mdRenderOpts{
+			Streaming:        streaming,
+			ShowCodeLineNums: true,
+		})...)
 	case core.ItemThinking:
 		bar := "│ "
 		if a.ascii {
@@ -332,7 +432,7 @@ func (a *App) transcriptRows(it core.TranscriptItem, w int, thinkMode string) []
 		}
 		add(fitLabel(header, w), headerSt)
 		if !it.Collapsed && strings.TrimSpace(it.Text) != "" {
-			bodyLines := wrapText(strings.TrimSpace(it.Text), max(1, w-displayWidth(bar)))
+			bodyLines := wrapWordText(strings.TrimSpace(it.Text), max(1, w-displayWidth(bar)))
 			// During live streaming in stream_collapse mode (unless manually expanded),
 			// keep a compact 6-line tail window so long chains don't flood the viewport.
 			if !it.Finished && !it.Manual && thinkMode == config.ThinkingDisplayStreamCollapse && len(bodyLines) > thinkingStreamPreviewLines {
@@ -341,12 +441,18 @@ func (a *App) transcriptRows(it core.TranscriptItem, w int, thinkMode string) []
 				if a.ascii {
 					ellipsis = "..."
 				}
-				add(fmt.Sprintf("%s%s +%d earlier lines", bar, ellipsis, hiddenCount), a.styles.Muted)
+				rows = append(rows, newRunsLine(a.styles.Muted, false,
+					styledRun{text: bar, style: a.styles.QuoteBar},
+					styledRun{text: fmt.Sprintf("%s +%d earlier lines", ellipsis, hiddenCount), style: a.styles.Muted},
+				))
 				bodyLines = bodyLines[hiddenCount:]
 			}
 			bodySt := a.styles.Muted.Italic(true)
 			for _, bl := range bodyLines {
-				add(bar+bl, bodySt)
+				rows = append(rows, newRunsLine(bodySt, false,
+					styledRun{text: bar, style: a.styles.QuoteBar},
+					styledRun{text: bl, style: bodySt},
+				))
 			}
 		}
 	case core.ItemToolCall:
@@ -370,14 +476,9 @@ func (a *App) transcriptRows(it core.TranscriptItem, w int, thinkMode string) []
 			dur = ""
 		}
 		prefix := a.arrow(it.Collapsed) + " " + icon + " "
-		add(prefix+fitLabel(title, w-displayWidth(prefix+dur))+dur, st)
+		rows = append(rows, a.renderToolHeaderLine(prefix, title, dur, w, st))
 		if !it.Collapsed {
-			if it.Args != "" && (it.ToolStatus != "running" || it.Manual) {
-				wrap(it.Args, "    ", a.styles.Muted)
-			}
-			if it.Detail != "" {
-				wrap(strings.TrimSpace(it.Detail), "    ", a.styles.Muted)
-			}
+			rows = append(rows, a.renderToolBodyRows(it, w)...)
 		}
 	case core.ItemSystem:
 		wrap(it.Text, "· ", a.styles.Info)
@@ -387,255 +488,216 @@ func (a *App) transcriptRows(it core.TranscriptItem, w int, thinkMode string) []
 	return rows
 }
 
-func markdownCodeLangExt(lang string) string {
-	l := strings.ToLower(strings.TrimSpace(lang))
-	if i := strings.IndexAny(l, " \t{"); i >= 0 {
-		l = l[:i]
+func (a *App) renderToolHeaderLine(prefix, title, dur string, w int, st tcell.Style) renderedLine {
+	baseTitle := title
+	addedStat, removedStat := "", ""
+	if m := toolDiffStatRe.FindStringSubmatch(title); len(m) == 4 {
+		baseTitle = m[1]
+		addedStat = m[2]
+		removedStat = m[3]
 	}
-	switch l {
-	case "golang", "go":
-		return "go"
-	case "python", "py":
-		return "py"
-	case "typescript", "ts", "tsx":
-		return "ts"
-	case "javascript", "js", "jsx", "mjs", "cjs":
-		return "js"
-	case "rust", "rs":
-		return "rs"
-	case "bash", "sh", "zsh", "shell":
-		return "sh"
-	case "yaml", "yml":
-		return "yaml"
-	case "markdown", "md":
-		return "md"
-	case "cpp", "c++", "cxx", "cc", "hpp":
-		return "cpp"
-	case "c", "h":
-		return "c"
-	case "json", "jsonc":
-		return "json"
-	case "sql":
-		return "sql"
-	case "toml":
-		return "toml"
-	case "html", "xml", "svg":
-		return "html"
-	case "css", "scss":
-		return "css"
-	default:
-		return l
+	statText := ""
+	if addedStat != "" {
+		statText = "  " + addedStat + " " + removedStat
 	}
+	avail := max(1, w-displayWidth(prefix)-displayWidth(statText)-displayWidth(dur))
+	fitted := fitLabel(baseTitle, avail)
+
+	runs := []styledRun{
+		{text: prefix, style: st},
+		{text: fitted, style: st},
+	}
+	if addedStat != "" {
+		runs = append(runs,
+			styledRun{text: "  " + addedStat, style: a.styles.Success.Bold(true)},
+			styledRun{text: " " + removedStat, style: a.styles.Danger.Bold(true)},
+		)
+	}
+	if dur != "" {
+		runs = append(runs, styledRun{text: dur, style: a.styles.Muted})
+	}
+	return newRunsLine(st, false, runs...)
 }
 
-func (a *App) renderCodeBlock(lang string, codeLines []string, w int) []renderedLine {
-	var rows []renderedLine
-	ext := markdownCodeLangExt(lang)
-	full := strings.Join(codeLines, "\n")
-	var allSpans []syntax.Span
-	if ext != "" && full != "" {
-		allSpans, _ = syntax.HighlightSource("source."+ext, []byte(full))
+type toolBodyEntry struct {
+	runs []styledRun
+	base tcell.Style
+	fill bool
+}
+
+func (a *App) renderToolBodyRows(it core.TranscriptItem, w int) []renderedLine {
+	railMid, railEnd := "  │ ", "  ╰ "
+	if a.ascii {
+		railMid, railEnd = "  | ", "  `-"
 	}
-	st := a.styles.Surface.Foreground(a.palette.Info)
-	offset := 0
-	spanIdx := 0
-	for _, raw := range codeLines {
-		lineStart := offset
-		lineEnd := offset + len(raw)
-		offset = lineEnd + 1 // +1 for '\n'
-		// Collect spans overlapping this source line, shifted by +2 for "  " prefix.
-		var lineSpans []syntax.Span
-		for spanIdx < len(allSpans) && allSpans[spanIdx].End <= lineStart {
-			spanIdx++
+	railW := displayWidth(railMid)
+	bodyW := max(4, w-railW)
+
+	var entries []toolBodyEntry
+
+	if it.Args != "" && (it.ToolStatus != "running" || it.Manual) {
+		for _, argLine := range a.formatToolArgs(it.Args, bodyW) {
+			entries = append(entries, argLine)
 		}
-		for k := spanIdx; k < len(allSpans) && allSpans[k].Start < lineEnd; k++ {
-			sp := allSpans[k]
-			s := max(sp.Start, lineStart) - lineStart + 2
-			e := min(sp.End, lineEnd) - lineStart + 2
-			if e > s {
-				lineSpans = append(lineSpans, syntax.Span{Start: s, End: e, Token: sp.Token})
+	}
+
+	if detail := strings.TrimSpace(it.Detail); detail != "" {
+		rawLines := strings.Split(strings.ReplaceAll(detail, "\r\n", "\n"), "\n")
+		omitted := 0
+		if len(rawLines) > toolDetailMaxPreviewLines {
+			omitted = len(rawLines) - toolDetailHeadLines - toolDetailTailLines
+			trimmed := make([]string, 0, toolDetailHeadLines+1+toolDetailTailLines)
+			trimmed = append(trimmed, rawLines[:toolDetailHeadLines]...)
+			ellipsis := "…"
+			if a.ascii {
+				ellipsis = "..."
 			}
+			trimmed = append(trimmed, fmt.Sprintf("%s +%d more lines (press y in Scroll mode to copy full output)", ellipsis, omitted))
+			trimmed = append(trimmed, rawLines[len(rawLines)-toolDetailTailLines:]...)
+			rawLines = trimmed
 		}
-		wrapped := wrapText(raw, max(1, w-2))
-		if len(wrapped) == 1 {
-			rows = append(rows, renderedLine{text: "  " + wrapped[0], style: st, spans: lineSpans})
-		} else {
+		isDiffBlock := looksLikeUnifiedDiff(rawLines)
+		for idx, raw := range rawLines {
+			if omitted > 0 && idx == toolDetailHeadLines {
+				entries = append(entries, toolBodyEntry{
+					runs: []styledRun{{text: fitLabel(raw, bodyW), style: a.styles.Accent.Italic(true)}},
+					base: a.styles.Muted,
+				})
+				continue
+			}
+			lineSt := a.styles.Muted
+			fill := false
+			if isDiffBlock {
+				switch {
+				case strings.HasPrefix(raw, "+++") || strings.HasPrefix(raw, "---"):
+					lineSt = a.styles.Muted.Bold(true)
+				case strings.HasPrefix(raw, "@@"):
+					lineSt = a.styles.Accent.Bold(true)
+				case strings.HasPrefix(raw, "+"):
+					lineSt = a.styles.DiffAdd
+					fill = true
+				case strings.HasPrefix(raw, "-"):
+					lineSt = a.styles.DiffDel
+					fill = true
+				}
+			}
+			var wrapped []string
+			if isDiffBlock {
+				wrapped = wrapText(expandTabs(raw, 2), bodyW)
+			} else {
+				wrapped = wrapWordText(raw, bodyW)
+			}
 			for _, wl := range wrapped {
-				rows = append(rows, renderedLine{text: "  " + wl, style: st})
+				entries = append(entries, toolBodyEntry{
+					runs: []styledRun{{text: wl, style: lineSt}},
+					base: lineSt,
+					fill: fill,
+				})
 			}
 		}
+	}
+
+	if len(entries) == 0 {
+		return nil
+	}
+	rows := make([]renderedLine, 0, len(entries))
+	for i, ent := range entries {
+		rail := railMid
+		if i == len(entries)-1 {
+			rail = railEnd
+		}
+		railSt := a.styles.Border
+		if ent.fill {
+			railSt = ent.base.Foreground(a.palette.Border)
+		}
+		full := make([]styledRun, 0, 1+len(ent.runs))
+		full = append(full, styledRun{text: rail, style: railSt})
+		full = append(full, ent.runs...)
+		rows = append(rows, newRunsLine(ent.base, ent.fill, full...))
 	}
 	return rows
 }
 
-func parseInlineMarkdown(line string) (string, []syntax.Span) {
-	if !strings.ContainsAny(line, "`*[") {
-		return line, nil
-	}
-	var sb strings.Builder
-	var spans []syntax.Span
-	for i := 0; i < len(line); {
-		switch {
-		case line[i] == '`':
-			if end := strings.IndexByte(line[i+1:], '`'); end >= 0 {
-				start := sb.Len()
-				sb.WriteString(line[i+1 : i+1+end])
-				if sb.Len() > start {
-					spans = append(spans, syntax.Span{Start: start, End: sb.Len(), Token: syntax.TokenString})
-				}
-				i += end + 2
-				continue
-			}
-		case i+1 < len(line) && line[i] == '*' && line[i+1] == '*':
-			if end := strings.Index(line[i+2:], "**"); end > 0 {
-				start := sb.Len()
-				sb.WriteString(line[i+2 : i+2+end])
-				spans = append(spans, syntax.Span{Start: start, End: sb.Len(), Token: syntax.TokenKeyword})
-				i += end + 4
-				continue
-			}
-		case line[i] == '[':
-			if mid := strings.Index(line[i+1:], "]("); mid > 0 {
-				urlStart := i + 1 + mid + 2
-				if closeParen := strings.IndexByte(line[urlStart:], ')'); closeParen > 0 {
-					start := sb.Len()
-					sb.WriteString(line[i+1 : i+1+mid])
-					spans = append(spans, syntax.Span{Start: start, End: sb.Len(), Token: syntax.TokenType})
-					i = urlStart + closeParen + 1
-					continue
-				}
-			}
+func looksLikeUnifiedDiff(lines []string) bool {
+	hasHunk, hasPlus, hasMinus := false, false, false
+	for _, l := range lines {
+		if strings.HasPrefix(l, "@@ ") {
+			hasHunk = true
+		} else if strings.HasPrefix(l, "+") && !strings.HasPrefix(l, "+++") {
+			hasPlus = true
+		} else if strings.HasPrefix(l, "-") && !strings.HasPrefix(l, "---") {
+			hasMinus = true
 		}
-		sb.WriteByte(line[i])
-		i++
 	}
-	return sb.String(), spans
+	return hasHunk || (hasPlus && hasMinus)
 }
 
-func (a *App) renderSimpleMarkdown(md string, w int) []renderedLine {
-	var rows []renderedLine
-	lines := strings.Split(strings.ReplaceAll(md, "\r\n", "\n"), "\n")
-	for n := 0; n < len(lines); n++ {
-		raw := lines[n]
-		t := strings.TrimSpace(raw)
-		if strings.HasPrefix(t, "```") {
-			lang := strings.TrimSpace(strings.TrimPrefix(t, "```"))
-			var block []string
-			n++
-			for n < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[n]), "```") {
-				block = append(block, lines[n])
-				n++
-			}
-			if lang != "" {
-				rows = append(rows, renderedLine{text: "  " + lang, style: a.styles.Muted})
-			}
-			rows = append(rows, a.renderCodeBlock(lang, block, w)...)
-			continue
-		}
-		if (t == "---" || t == "***" || t == "___") && w >= 4 {
-			hr := "─"
-			if a.ascii {
-				hr = "-"
-			}
-			rows = append(rows, renderedLine{text: strings.Repeat(hr, min(w, 40)), style: a.styles.Border})
-			continue
-		}
-		if strings.HasPrefix(t, "|") && strings.Count(t, "|") >= 2 && n+1 < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[n+1]), "|") && strings.Trim(lines[n+1], " |:-") == "" {
-			j := n + 2
-			for j < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[j]), "|") {
-				j++
-			}
-			cols := strings.Split(strings.Trim(t, "|"), "|")
-			cw := (w+3)/len(cols) - 3
-			if cw >= 3 {
-				sep := " │ "
-				hr := "─"
-				cross := "─┼─"
-				if a.ascii {
-					sep = " | "
-					hr = "-"
-					cross = "-+-"
-				}
-				for i := n; i < j; i++ {
-					if i == n+1 {
-						var div []string
-						for range cols {
-							div = append(div, strings.Repeat(hr, cw))
-						}
-						rows = append(rows, renderedLine{text: strings.Join(div, cross), style: a.styles.Border})
-						continue
-					}
-					var cells []string
-					for _, cell := range strings.Split(strings.Trim(strings.TrimSpace(lines[i]), "|"), "|") {
-						text := fitLabel(strings.TrimSpace(cell), cw)
-						cells = append(cells, text+strings.Repeat(" ", max(0, cw-displayWidth(text))))
-					}
-					rows = append(rows, renderedLine{text: strings.Join(cells, sep), style: a.styles.Base.Bold(i == n)})
-				}
-				n = j - 1
-				continue
-			}
-		}
-		st := a.styles.Base
-		firstPrefix := ""
-		contPrefix := ""
-		body := raw
-		switch {
-		case strings.HasPrefix(t, "# ") || strings.HasPrefix(t, "## ") || strings.HasPrefix(t, "### ") || strings.HasPrefix(t, "#### "):
-			body = strings.TrimLeft(t, "# ")
-			st = a.styles.Accent.Bold(true)
-		case strings.HasPrefix(t, "> "):
-			body = strings.TrimPrefix(t, "> ")
-			st = a.styles.Muted.Italic(true)
-			if a.ascii {
-				firstPrefix, contPrefix = "| ", "| "
-			} else {
-				firstPrefix, contPrefix = "│ ", "│ "
-			}
-		case strings.HasPrefix(t, "- [x] ") || strings.HasPrefix(t, "- [X] "):
-			indent := strings.TrimSuffix(raw, t)
-			body = t[6:]
-			if a.ascii {
-				firstPrefix = indent + "[x] "
-			} else {
-				firstPrefix = indent + "☑ "
-			}
-			contPrefix = strings.Repeat(" ", displayWidth(firstPrefix))
-		case strings.HasPrefix(t, "- [ ] "):
-			indent := strings.TrimSuffix(raw, t)
-			body = t[6:]
-			if a.ascii {
-				firstPrefix = indent + "[ ] "
-			} else {
-				firstPrefix = indent + "☐ "
-			}
-			contPrefix = strings.Repeat(" ", displayWidth(firstPrefix))
-		case strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* "):
-			indent := strings.TrimSuffix(raw, t)
-			body = t[2:]
-			if a.ascii {
-				firstPrefix = indent + "- "
-			} else {
-				firstPrefix = indent + "• "
-			}
-			contPrefix = strings.Repeat(" ", displayWidth(firstPrefix))
-		}
-		availW := max(1, w-displayWidth(firstPrefix))
-		for idx, line := range wrapText(body, availW) {
-			pref := contPrefix
-			if idx == 0 {
-				pref = firstPrefix
-			}
-			parsed, spans := parseInlineMarkdown(line)
-			if pref != "" && len(spans) > 0 {
-				shift := len(pref)
-				for k := range spans {
-					spans[k].Start += shift
-					spans[k].End += shift
-				}
-			}
-			rows = append(rows, renderedLine{text: pref + parsed, style: st, spans: spans})
-		}
+func (a *App) formatToolArgs(raw string, bodyW int) []toolBodyEntry {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" {
+		return nil
 	}
-	return rows
+	var obj map[string]any
+	if strings.HasPrefix(trimmed, "{") && json.Unmarshal([]byte(trimmed), &obj) == nil && len(obj) > 0 {
+		keys := make([]string, 0, len(obj))
+		for k := range obj {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		var out []toolBodyEntry
+		for _, k := range keys {
+			val := formatCompactJSONValue(obj[k], 160)
+			keyPart := k + ": "
+			keyW := displayWidth(keyPart)
+			valLines := wrapWordText(val, max(4, bodyW-keyW))
+			for idx, vl := range valLines {
+				if idx == 0 {
+					out = append(out, toolBodyEntry{
+						runs: []styledRun{
+							{text: keyPart, style: a.styles.Info},
+							{text: vl, style: a.styles.Muted},
+						},
+						base: a.styles.Muted,
+					})
+				} else {
+					out = append(out, toolBodyEntry{
+						runs: []styledRun{
+							{text: strings.Repeat(" ", keyW) + vl, style: a.styles.Muted},
+						},
+						base: a.styles.Muted,
+					})
+				}
+			}
+		}
+		return out
+	}
+	var out []toolBodyEntry
+	for _, wl := range wrapWordText(trimmed, bodyW) {
+		out = append(out, toolBodyEntry{
+			runs: []styledRun{{text: wl, style: a.styles.Muted}},
+			base: a.styles.Muted,
+		})
+	}
+	return out
+}
+
+func formatCompactJSONValue(v any, maxChars int) string {
+	switch tv := v.(type) {
+	case string:
+		s := strings.ReplaceAll(strings.ReplaceAll(tv, "\r\n", "\n"), "\n", "↵")
+		if len([]rune(s)) > maxChars {
+			return string([]rune(s)[:maxChars]) + "…"
+		}
+		return s
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return fmt.Sprint(v)
+		}
+		s := string(b)
+		if len([]rune(s)) > maxChars {
+			return string([]rune(s)[:maxChars]) + "…"
+		}
+		return s
+	}
 }
