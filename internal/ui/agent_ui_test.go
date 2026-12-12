@@ -119,13 +119,13 @@ func TestAgentUIToolCardArgsInspectorAndActivityBar(t *testing.T) {
 	st.turnActive = true
 	st.turnStartedAt = time.Now().Add(-2 * time.Second)
 
-	argsJSON := json.RawMessage(`{"path":"main.go","start_line":1,"end_line":40,"api_key":"secret-value"}`)
+	argsJSON := json.RawMessage(`{"file_path":"main.go","offset":1,"limit":40,"api_key":"secret-value"}`)
 	a.applyNativeAgentEvent(harness.Event{
 		Kind:       harness.EventToolStart,
 		ToolCallID: "t-1",
-		ToolName:   "read_file",
+		ToolName:   "Read",
 		ToolKind:   "read",
-		Title:      "read_file",
+		Title:      "Read",
 		Status:     "in_progress",
 		RawInput:   argsJSON,
 	})
@@ -137,9 +137,9 @@ func TestAgentUIToolCardArgsInspectorAndActivityBar(t *testing.T) {
 	a.applyNativeAgentEvent(harness.Event{
 		Kind:       harness.EventToolDone,
 		ToolCallID: "t-1",
-		ToolName:   "read_file",
+		ToolName:   "Read",
 		ToolKind:   "read",
-		Title:      "read_file main.go",
+		Title:      "Read main.go",
 		Status:     "completed",
 		RawInput:   argsJSON,
 		DurationMs: 145,
@@ -147,7 +147,7 @@ func TestAgentUIToolCardArgsInspectorAndActivityBar(t *testing.T) {
 	})
 	st.turnActive = false
 	blk := st.blocks[len(st.blocks)-1]
-	if blk.ArgSummary != "main.go:1-40" {
+	if blk.ArgSummary != "main.go:1" {
 		t.Fatalf("unexpected ArgSummary: %q", blk.ArgSummary)
 	}
 	// Secret-like key masked in formatted args lines.
@@ -240,7 +240,7 @@ func TestAgentHistoryModalPreviewReplayRenameForkDeleteAndTinyTerminal(t *testin
 			Role: llm.RoleAssistant,
 			Parts: []llm.ContentPart{
 				{Type: "thinking", Text: "Need to read foo.go first"},
-				{Type: "tool_use", ToolCallID: "call-1", ToolName: "read_file", Input: json.RawMessage(`{"path":"foo.go"}`)},
+				{Type: "tool_use", ToolCallID: "call-1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"foo.go"}`)},
 			},
 		},
 	})
@@ -248,7 +248,7 @@ func TestAgentHistoryModalPreviewReplayRenameForkDeleteAndTinyTerminal(t *testin
 		Kind: harness.NodeMessage, Mode: "code",
 		Message: &llm.Message{
 			Role:  llm.RoleTool,
-			Parts: []llm.ContentPart{{Type: "tool_result", ToolCallID: "call-1", ToolName: "read_file", Text: "1:abcd| package foo"}},
+			Parts: []llm.ContentPart{{Type: "tool_result", ToolCallID: "call-1", ToolName: "Read", Text: "1:abcd| package foo"}},
 		},
 	})
 	_, _ = store.Append(harness.SessionNode{
@@ -289,7 +289,7 @@ func TestAgentHistoryModalPreviewReplayRenameForkDeleteAndTinyTerminal(t *testin
 				sawThink = true
 			}
 		case acpBlockToolCall:
-			if b.ToolName == "read_file" && strings.Contains(b.Text.String(), "package foo") {
+			if b.ToolName == "Read" && strings.Contains(b.Text.String(), "package foo") {
 				sawToolWithOut = true
 			}
 		case acpBlockAssistant:

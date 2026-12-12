@@ -28,43 +28,31 @@ func ClassifyCommandRisk(command string) (CommandRisk, string) {
 	return acp.ClassifyCommandRisk(command)
 }
 
-// RunCommandTool executes workspace commands via HostEnv (works on local & Remote-SSH).
-type RunCommandTool struct{}
+// BashTool executes workspace shell commands via HostEnv (local & Remote-SSH).
+type BashTool struct{}
 
-func (RunCommandTool) Name() string   { return "run_command" }
-func (RunCommandTool) Kind() string   { return "execute" }
-func (RunCommandTool) ReadOnly() bool { return false }
-func (RunCommandTool) Description() string {
-	return "Run a shell command inside the workspace (e.g. go test, cargo check, pytest, npm test). Subject to user approval policy; long outputs are head/tail truncated with full output saved to a scratch file."
+func (BashTool) Name() string   { return "Bash" }
+func (BashTool) Kind() string   { return "execute" }
+func (BashTool) ReadOnly() bool { return false }
+func (BashTool) Description() string {
+	return "Run a shell command in the workspace root (use `cd dir && ...` for other directories). Long output is head/tail truncated with the full text saved to a file you can Read."
 }
-func (RunCommandTool) Schema() json.RawMessage {
-	return json.RawMessage(`{
-  "type": "object",
-  "properties": {
-    "command": {"type": "string", "description": "Shell command to execute"},
-    "cwd": {"type": "string", "description": "Optional working directory inside the workspace"},
-    "timeout_sec": {"type": "integer", "description": "Timeout in seconds (default 60, max 300)"}
-  },
-  "required": ["command"]
-}`)
+func (BashTool) Schema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"},"timeout":{"type":"integer","description":"Timeout in ms (default 120000, max 600000)"}},"required":["command"]}`)
 }
 
-func (RunCommandTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessage) ToolOutput {
+func (BashTool) Execute(ctx context.Context, ec *ExecContext, raw json.RawMessage) ToolOutput {
 	var in struct {
-		Command    string `json:"command"`
-		CWD        string `json:"cwd"`
-		TimeoutSec int    `json:"timeout_sec"`
+		Command   string `json:"command"`
+		TimeoutMs int    `json:"timeout"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil || strings.TrimSpace(in.Command) == "" {
-		return ToolOutput{IsError: true, Text: "run_command requires non-empty \"command\"."}
+		return ToolOutput{IsError: true, Text: "Bash requires non-empty \"command\"."}
 	}
 	if ec.Host.ReadOnly() {
-		return ToolOutput{IsError: true, Title: "Run: " + in.Command, Text: "run_command is unavailable: the workspace is read-only (untrusted). Ask the user to trust the folder first."}
+		return ToolOutput{IsError: true, Title: "Run: " + in.Command, Text: "Bash is unavailable: the workspace is read-only (untrusted). Ask the user to trust the folder first."}
 	}
-	cwd, err := ec.Host.PathGuard().ResolveDir(ctx, in.CWD)
-	if err != nil {
-		return ToolOutput{IsError: true, Text: fmt.Sprintf("run_command cwd denied: %v", err)}
-	}
+	cwd := ec.Host.WorkspaceRoot()
 	risk, reason := ClassifyCommandRisk(in.Command)
 	// Read-only modes (ask, plan, review) strictly forbid shell execution so PathGuard
 	// and SensitiveFilePolicy cannot be bypassed via shell arguments or side effects.
@@ -72,7 +60,7 @@ func (RunCommandTool) Execute(ctx context.Context, ec *ExecContext, raw json.Raw
 		return ToolOutput{
 			IsError: true,
 			Title:   "Blocked in " + m + " mode: " + in.Command,
-			Text:    fmt.Sprintf("run_command is disabled in %s mode (strictly read-only). Use path-guarded read-only tools (read_file, search_files, list_files, git_inspect, code_intel, spawn_subagent) or switch to Auto mode (/auto).", m),
+			Text:    fmt.Sprintf("Bash is disabled in %s mode (strictly read-only). Use Read, Glob, Grep or spawn_subagent, or switch to Auto mode (/auto).", m),
 		}
 	}
 	// Bypass mode skips interactive confirmation prompts (workspace read-only and
@@ -122,19 +110,17 @@ func (RunCommandTool) Execute(ctx context.Context, ec *ExecContext, raw json.Raw
 		}
 	}
 
-	timeoutSec := in.TimeoutSec
-	if timeoutSec <= 0 {
-		timeoutSec = 60
+	timeout := time.Duration(in.TimeoutMs) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 120 * time.Second
 	}
-	if timeoutSec > 300 {
-		timeoutSec = 300
-	}
+	timeout = min(timeout, 600*time.Second)
 
 	var tailBuf strings.Builder
 	res, err := ec.Host.RunHostCommand(ctx, agent.CommandRequest{
 		Command:   in.Command,
 		CWD:       cwd,
-		Timeout:   time.Duration(timeoutSec) * time.Second,
+		Timeout:   timeout,
 		Sandbox:   ec.SandboxCommands,
 		OutputCap: 512 * 1024,
 	}, func(chunk []byte) {

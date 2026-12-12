@@ -178,12 +178,8 @@ func (s *Session) runSubagentWithConfig(ctx context.Context, parentMode string, 
 			RequireCommandPermission: reqPerm,
 			BypassPermissions:        bypass,
 			SandboxCommands:          cfgSnap.SandboxCommands,
-			AutoLSPVerify:            false,
 			AllowSubagent:            false,
 			RecordBeforeWrite:        s.recordBeforeWrite,
-			BuildRepoMap: func(c context.Context, focus []string, maxTok int) (string, error) {
-				return BuildRepoMap(c, s.host, focus, maxTok)
-			},
 		}
 		outputs := make([]tools.ToolOutput, len(pendingCalls))
 		runParallelSafeBatches(ctx, len(pendingCalls), func(ci int) bool {
@@ -279,14 +275,14 @@ const subagentWrapUpPrompt = "Your step budget for this delegated task is exhaus
 
 // subagentDeniedTools are never exposed to subagents even if they report ReadOnly.
 var subagentDeniedTools = map[string]bool{
-	"edit_file":      true,
-	"write_file":     true,
+	"Edit":           true,
+	"Write":          true,
 	"spawn_subagent": true,
 	"update_plan":    true,
 }
 
 // buildSubagentRegistry builds a strict WHITELIST registry for a subagent role:
-// only built-in tools reporting ReadOnly()==true, plus run_command for the
+// only built-in tools reporting ReadOnly()==true, plus Bash for the
 // verify role (callers must have already authorized verify). MCP tools, edits,
 // plan updates, and nested subagents are never included.
 func buildSubagentRegistry(parent *tools.Registry, role string) *tools.Registry {
@@ -300,7 +296,7 @@ func buildSubagentRegistry(parent *tools.Registry, role string) *tools.Registry 
 		if strings.HasPrefix(name, "mcp__") || subagentDeniedTools[name] {
 			continue
 		}
-		if name == "run_command" {
+		if name == "Bash" {
 			if role == "verify" {
 				subReg.Register(t)
 			}

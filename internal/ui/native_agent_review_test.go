@@ -85,7 +85,7 @@ func TestUIAgentHostReadOnlyRefusesCommandsAndWrites(t *testing.T) {
 	if _, err := host.RunHostCommand(context.Background(), agent.CommandRequest{Command: "touch x"}, nil); err == nil || !strings.Contains(err.Error(), "read-only") {
 		t.Fatalf("RunHostCommand in read-only = %v", err)
 	}
-	if _, err := host.WriteWorkspaceText(context.Background(), filepath.Join(a.root, "x.txt"), "x", "n"); err == nil {
+	if _, err := host.WriteWorkspaceText(context.Background(), filepath.Join(a.root, "x.txt"), "x", "n", agent.WriteCondition{}); err == nil {
 		t.Fatal("WriteWorkspaceText must refuse in read-only")
 	}
 }
@@ -98,7 +98,7 @@ func TestUIAgentHostWritePreservesCRLFAndBOM(t *testing.T) {
 	if err := os.WriteFile(p, []byte("\ufeffone\r\ntwo\r\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := host.WriteWorkspaceText(context.Background(), p, "one\nTWO\nthree\n", "n")
+	out, err := host.WriteWorkspaceText(context.Background(), p, "one\nTWO\nthree\n", "n", agent.WriteCondition{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestUIAgentHostWritePreservesCRLFAndBOM(t *testing.T) {
 	// LF files stay LF.
 	lf := filepath.Join(a.root, "unix.txt")
 	_ = os.WriteFile(lf, []byte("a\n"), 0644)
-	if _, err := host.WriteWorkspaceText(context.Background(), lf, "a\r\nb\r\n", "n"); err != nil {
+	if _, err := host.WriteWorkspaceText(context.Background(), lf, "a\r\nb\r\n", "n", agent.WriteCondition{}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(lf); string(got) != "a\nb\n" {

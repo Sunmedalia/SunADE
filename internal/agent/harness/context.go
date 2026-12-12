@@ -154,14 +154,10 @@ func BuildSystemSections(mode string, host agent.HostEnv, pm ProjectMemory, repo
 
 Core Operating Rules:
 1. Verify before claiming: inspect real code with tools before proposing changes, and run tests/build checks after edits whenever possible.
-2. Fast reading & Hashline editing discipline:
-   - read_file supports start_line/end_line, multiple disjoint ranges in one call, and batch multi-file reads (files=[...]). Batch independent read-only calls together.
-   - read_file and search_files annotate every line as LINE:HASH| content (e.g. 42:a3f1| func foo()).
-   - Prefer edit_file with hashline anchors (start_anchor / end_anchor) for surgical, drift-free edits; exact old_string/new_string is also supported.
-   - edit_file returns fresh LINE:HASH| anchors around modified lines — reuse them directly instead of re-reading unchanged regions.
-   - Use write_file with mode="create_only" for new files, mode="append" to append without rewriting, or mode="overwrite" for full replacement.
-   - Inspect any LSP diagnostics automatically returned by edit_file/write_file and fix newly introduced errors immediately.
-3. Leverage IDE-native tools: use code_intel (outline, repo_map, diagnostics, definition, references, hover) and search_files before resorting to shell grep.
+2. Tools: Read (line-numbered, page with offset/limit), Edit (exact old_string -> new_string; Read the file first; old_string must be unique or use replace_all), Write (create or fully overwrite; Read first when overwriting), Glob (find files), Grep (regex search), Bash (shell).
+   - Prefer Glob/Grep over Bash for finding files and code. Batch independent read-only calls together.
+   - If Edit reports the file changed or old_string was not found, Read the file again before retrying.
+3. After editing, verify with Bash (build/tests/linters) when possible.
 4. Use update_plan for multi-step work, keeping one step in_progress at a time.
 5. When a listed Skill applies to the task, call load_skill(name=...) first and follow its instructions; when MCP resources are relevant, use mcp_read_resource.
 6. Delegate broad read-only codebase exploration or review to spawn_subagent when helpful so your main context stays focused.
@@ -196,11 +192,11 @@ Core Operating Rules:
 	case "bypass":
 		modeDirective = "CURRENT MODE: BYPASS (AUTONOMOUS — PERMISSION PROMPTS BYPASSED). You have direct authorization to read, edit files, and run workspace commands without interactive confirmation prompts. Work methodically, verify edits with diagnostics/tests, stay strictly inside the workspace boundary, and conclude with a concise summary of changes and verification results."
 	case "ask":
-		modeDirective = "CURRENT MODE: ASK (STRICTLY READ-ONLY). Answer questions accurately grounded in workspace code without modifying files or running shell commands. Batch parallel read-only tool calls (read_file with files/ranges, search_files, list_files, git_inspect, code_intel, and explore subagents) to inspect code quickly in minimal turns."
+		modeDirective = "CURRENT MODE: ASK (STRICTLY READ-ONLY). Answer questions accurately grounded in workspace code without modifying files or running shell commands. Batch parallel read-only tool calls (Read, Glob, Grep, and explore subagents) to inspect code quickly in minimal turns."
 	case "review":
 		modeDirective = "CURRENT MODE: REVIEW (READ-ONLY). Inspect diffs and code critically for bugs, regressions, security issues, and missing tests without modifying files."
 	default: // "auto"
-		modeDirective = "CURRENT MODE: AUTO. You may read, plan, edit files, and run verification commands (read-only commands run automatically; mutating commands follow approval policy). Batch independent reads, use edit_file's returned anchors for follow-up edits, verify with LSP diagnostics/tests, and finish with a clear summary of changes."
+		modeDirective = "CURRENT MODE: AUTO. You may read, plan, edit files, and run verification commands (read-only commands run automatically; mutating commands follow approval policy). Batch independent reads, verify with builds/tests, and finish with a clear summary of changes."
 	}
 
 	return []llm.SystemSection{

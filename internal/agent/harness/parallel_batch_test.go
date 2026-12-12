@@ -53,9 +53,9 @@ func TestHarnessParallelizesLowRiskRunCommandsAndSerializesMutating(t *testing.T
 		target:       3,
 	}
 	lowCalls := []llm.ContentPart{
-		{Type: "tool_use", ToolCallID: "c1", ToolName: "run_command", Input: json.RawMessage(`{"command":"git status"}`)},
-		{Type: "tool_use", ToolCallID: "c2", ToolName: "run_command", Input: json.RawMessage(`{"command":"go version"}`)},
-		{Type: "tool_use", ToolCallID: "c3", ToolName: "run_command", Input: json.RawMessage(`{"command":"dir"}`)},
+		{Type: "tool_use", ToolCallID: "c1", ToolName: "Bash", Input: json.RawMessage(`{"command":"git status"}`)},
+		{Type: "tool_use", ToolCallID: "c2", ToolName: "Bash", Input: json.RawMessage(`{"command":"go version"}`)},
+		{Type: "tool_use", ToolCallID: "c3", ToolName: "Bash", Input: json.RawMessage(`{"command":"dir"}`)},
 	}
 	prov := &scriptedProvider{
 		id: "anthropic",
@@ -88,13 +88,13 @@ func TestHarnessParallelizesLowRiskRunCommandsAndSerializesMutating(t *testing.T
 
 	// Medium/mutating commands must remain strictly serial.
 	reg := tools.DefaultRegistry()
-	if isParallelSafeToolCall(reg, llm.ContentPart{ToolName: "run_command", Input: json.RawMessage(`{"command":"go test ./..."}`)}, "") {
+	if isParallelSafeToolCall(reg, llm.ContentPart{ToolName: "Bash", Input: json.RawMessage(`{"command":"go test ./..."}`)}, "") {
 		t.Fatal("medium-risk command must not be marked parallel-safe")
 	}
-	if isParallelSafeToolCall(reg, llm.ContentPart{ToolName: "run_command", Input: json.RawMessage(`{"command":"rm -rf dist"}`)}, "") {
+	if isParallelSafeToolCall(reg, llm.ContentPart{ToolName: "Bash", Input: json.RawMessage(`{"command":"rm -rf dist"}`)}, "") {
 		t.Fatal("high-risk command must not be marked parallel-safe")
 	}
-	if !isParallelSafeToolCall(reg, llm.ContentPart{ToolName: "run_command", Input: json.RawMessage(`{"command":"git.exe log -n 5"}`)}, "") {
+	if !isParallelSafeToolCall(reg, llm.ContentPart{ToolName: "Bash", Input: json.RawMessage(`{"command":"git.exe log -n 5"}`)}, "") {
 		t.Fatal("low-risk git.exe log must be parallel-safe")
 	}
 }

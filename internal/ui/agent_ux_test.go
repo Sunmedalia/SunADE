@@ -361,7 +361,7 @@ func TestAgentUXThinkingVsIntermediateVsResultVisualHierarchy(t *testing.T) {
 	a.applyNativeAgentEvent(harness.Event{
 		Kind:       harness.EventToolStart,
 		ToolCallID: "tc-1",
-		ToolName:   "read_file",
+		ToolName:   "Read",
 		ToolKind:   "read",
 		Title:      "read_file main.go",
 		Status:     "in_progress",
@@ -369,7 +369,7 @@ func TestAgentUXThinkingVsIntermediateVsResultVisualHierarchy(t *testing.T) {
 	a.applyNativeAgentEvent(harness.Event{
 		Kind:       harness.EventToolDone,
 		ToolCallID: "tc-1",
-		ToolName:   "read_file",
+		ToolName:   "Read",
 		ToolKind:   "read",
 		Title:      "read_file main.go",
 		Status:     "completed",
@@ -420,39 +420,6 @@ func TestAgentUXThinkingVsIntermediateVsResultVisualHierarchy(t *testing.T) {
 	}
 	if strings.Count(finalTxt, "Result") != 1 {
 		t.Fatalf("expected Result label to appear exactly once (no duplicate Result), got:\n%s", finalTxt)
-	}
-}
-
-func TestAgentUXWaitDiagnosticsSkipsUnattachedFileImmediately(t *testing.T) {
-	a, _ := testApp(t)
-	fakeClient := attachFakeLSP(t, a, map[string]any{}, func(string, json.RawMessage) (any, error) {
-		return nil, nil
-	})
-	a.clients["go"] = fakeClient
-	host := newUIAgentHost(a, 1, "Dodo Native", nil)
-
-	// Drive a.updates in background while WaitDiagnosticsAfterEdit posts its probe.
-	stopCh := make(chan struct{})
-	go func() {
-		for {
-			select {
-			case fn := <-a.updates:
-				fn()
-			case <-stopCh:
-				return
-			}
-		}
-	}()
-	defer close(stopCh)
-
-	start := time.Now()
-	_, err := host.WaitDiagnosticsAfterEdit(context.Background(), filepath.Join(a.root, "README.md"), 450*time.Millisecond)
-	elapsed := time.Since(start)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if elapsed >= 150*time.Millisecond {
-		t.Fatalf("expected 0ms skip for markdown file with only Go LSP attached, took %v", elapsed)
 	}
 }
 

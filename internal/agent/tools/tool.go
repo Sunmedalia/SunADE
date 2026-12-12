@@ -57,17 +57,16 @@ type ExecContext struct {
 	Mode                     string // "auto" | "plan" | "bypass" | "ask" | "review" (legacy "code" -> "auto")
 	AgentName                string
 	ScratchDir               string
+	Reads                    *ReadTracker // nil disables read-before-write checks
 	SensitiveFilePolicy      string
 	RequireCommandPermission bool
 	BypassPermissions        bool
 	SandboxCommands          bool
-	AutoLSPVerify            bool
 	AllowSubagent            bool
 
 	OnStreamTail      func(tail string)
 	OnPlanUpdate      func(entries []acp.PlanEntry)
 	RecordBeforeWrite func(ctx context.Context, absPath string) error
-	BuildRepoMap      func(ctx context.Context, focusPaths []string, maxTokens int) (string, error)
 	SpawnSubagent     func(ctx context.Context, req SubagentRequest) (string, error)
 	LoadSkill         func(ctx context.Context, name string) (string, error)
 	ReadMCPResource   func(ctx context.Context, serverID, uri string) (string, string, error)
@@ -217,17 +216,15 @@ func AllowedInMode(t Tool, mode string, allowSubagent bool) bool {
 	}
 }
 
-// DefaultRegistry builds the standard Dodo IDE-native ACI toolset.
+// DefaultRegistry builds the standard minimal toolset.
 func DefaultRegistry() *Registry {
 	return NewRegistry(
-		ReadFileTool{},
-		EditFileTool{},
-		WriteFileTool{},
-		ListFilesTool{},
-		SearchFilesTool{},
-		CodeIntelTool{},
-		GitInspectTool{},
-		RunCommandTool{},
+		ReadTool{},
+		EditTool{},
+		WriteTool{},
+		GlobTool{},
+		GrepTool{},
+		BashTool{},
 		UpdatePlanTool{},
 		SpawnSubagentTool{},
 		LoadSkillTool{},
@@ -296,7 +293,7 @@ func ShapeOutput(text, scratchDir, tag string, maxBytes int) (shaped string, spi
 			full := filepath.Join(scratchDir, fname)
 			if err := os.WriteFile(full, []byte(text), 0600); err == nil {
 				spillPath = full
-				note += fmt.Sprintf("; full output saved to %s (page through it with read_file path=<that path> start_line=N)", full)
+				note += fmt.Sprintf("; full output saved to %s (page through it with Read file_path=<that path> offset=N)", full)
 			}
 		}
 	}

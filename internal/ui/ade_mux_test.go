@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"dodo/internal/acp"
+	"dodo/internal/agent"
 	"dodo/internal/agent/llm"
-	"dodo/internal/agent/tools"
 	"dodo/internal/config"
 	"dodo/internal/text"
 	"github.com/gdamore/tcell/v3"
@@ -221,7 +221,7 @@ func TestADEMultiLaneExecutionMultiplexingAndRaceSafety(t *testing.T) {
 	if err := os.WriteFile(sharedPath, []byte("package main\nvar x = 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lane1.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 2\n", "Dodo Native"); err != nil {
+	if _, err := lane1.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 2\n", "Dodo Native", agent.WriteCondition{}); err != nil {
 		t.Fatalf("lane1 write failed: %v", err)
 	}
 	drainUIUpdates(a)
@@ -229,7 +229,7 @@ func TestADEMultiLaneExecutionMultiplexingAndRaceSafety(t *testing.T) {
 	if rf == nil || rf.LaneID != lane1.ID {
 		t.Fatalf("expected review file stamped with lane1 ID=%d, got %+v", lane1.ID, rf)
 	}
-	if _, err := lane2.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 3\n", "Dodo Native"); err != nil {
+	if _, err := lane2.ACP.nativeHost.WriteWorkspaceText(context.Background(), sharedPath, "package main\nvar x = 3\n", "Dodo Native", agent.WriteCondition{}); err != nil {
 		t.Fatalf("lane2 write failed: %v", err)
 	}
 	drainUIUpdates(a)
@@ -852,7 +852,7 @@ func TestADESafetyGuardsReadOnlyWorkspaceSwitchAndTinyTerminal(t *testing.T) {
 	}
 }
 
-func TestADEMultiLaneNativeAgentEditWithHashlineAndReviewTagging(t *testing.T) {
+func TestADEMultiLaneNativeAgentEditAndReviewTagging(t *testing.T) {
 	a, mt := testApp(t)
 	mt.SetSize(vt.Coord{X: 130, Y: 36})
 	a.screen.Sync()
@@ -862,10 +862,9 @@ func TestADEMultiLaneNativeAgentEditWithHashlineAndReviewTagging(t *testing.T) {
 	if err := os.WriteFile(fpath, []byte(orig), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	anchor4 := "4:" + tools.LineHash("\treturn 1")
 	editArgs, _ := json.Marshal(map[string]any{
-		"path":  "calc.go",
-		"edits": []tools.HashlineOp{{Op: "replace", StartAnchor: anchor4, NewText: "\treturn 2"}},
+		"file_path":  "calc.go",
+		"old_string": "\treturn 1", "new_string": "\treturn 2",
 	})
 	mockProv := &uiMockProvider{
 		steps: []struct {
@@ -875,7 +874,7 @@ func TestADEMultiLaneNativeAgentEditWithHashlineAndReviewTagging(t *testing.T) {
 			usage llm.Usage
 		}{
 			{
-				calls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "ed1", ToolName: "edit_file", Input: editArgs}},
+				calls: []llm.ContentPart{{Type: "tool_use", ToolCallID: "r-ed1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"calc.go"}`)}, {Type: "tool_use", ToolCallID: "ed1", ToolName: "Edit", Input: editArgs}},
 			},
 			{
 				text: "Changed Add() to return 2.",

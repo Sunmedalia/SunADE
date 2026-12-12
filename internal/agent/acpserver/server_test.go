@@ -14,7 +14,6 @@ import (
 
 	"dodo/internal/acp"
 	"dodo/internal/agent/llm"
-	"dodo/internal/agent/tools"
 	"dodo/internal/config"
 	"github.com/sourcegraph/jsonrpc2"
 )
@@ -50,8 +49,8 @@ func (m *mockACPProvider) Stream(_ context.Context, _ llm.StreamRequest, onEvent
 	m.mu.Unlock()
 	if t == 0 {
 		onEvent(llm.StreamEvent{Kind: llm.EventThinkingDelta, Text: "inspecting"})
-		onEvent(llm.StreamEvent{Kind: llm.EventToolCallStart, ToolCallID: "t1", ToolName: "write_file"})
-		onEvent(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "t1", ToolName: "write_file", Args: json.RawMessage(`{"path":"hello.txt","content":"hello from acpserver\n"}`)})
+		onEvent(llm.StreamEvent{Kind: llm.EventToolCallStart, ToolCallID: "t1", ToolName: "Write"})
+		onEvent(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "t1", ToolName: "Write", Args: json.RawMessage(`{"file_path":"hello.txt","content":"hello from acpserver\n"}`)})
 		return llm.Usage{InputTokens: 50, OutputTokens: 20}, "tool_use", nil
 	}
 	onEvent(llm.StreamEvent{Kind: llm.EventTextDelta, Text: "Created hello.txt."})
@@ -166,7 +165,6 @@ func TestACPServerRoundTripWithDodoACPClient(t *testing.T) {
 	if !sawText || !sawDiff {
 		t.Fatalf("expected text and diff updates over ACP, got sawText=%v sawDiff=%v (n=%d)", sawText, sawDiff, len(updates))
 	}
-	_ = tools.LineHash("") // keep package linked cleanly
 }
 
 // ---- Review-fix regression tests ----
@@ -257,7 +255,7 @@ func TestRequiresHumanApprovalAndValidateCWD(t *testing.T) {
 	if !requiresHumanApproval(mk(`{"command":"rm -rf /","risk":"high"}`)) || !requiresHumanApproval(mk(`{"risk":"HIGH"}`)) {
 		t.Fatalf("high-risk request must require human approval")
 	}
-	if !requiresHumanApproval(mk(`{"hook":"PreToolUse","tool":"read_file"}`)) {
+	if !requiresHumanApproval(mk(`{"hook":"PreToolUse","tool":"Read"}`)) {
 		t.Fatalf("hook ask must require human approval")
 	}
 	if requiresHumanApproval(mk(`{"command":"go test ./...","risk":"medium"}`)) || requiresHumanApproval(mk(``)) {
@@ -285,8 +283,8 @@ func TestACPServerAutoApproveNeverCoversHighRiskCommands(t *testing.T) {
 	}
 	prov := &funcProvider{stream: func(_ context.Context, turn int, onEvent func(llm.StreamEvent)) (llm.Usage, string, error) {
 		if turn == 0 {
-			onEvent(llm.StreamEvent{Kind: llm.EventToolCallStart, ToolCallID: "c1", ToolName: "run_command"})
-			onEvent(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "c1", ToolName: "run_command", Args: json.RawMessage(`{"command":"rm -rf build"}`)})
+			onEvent(llm.StreamEvent{Kind: llm.EventToolCallStart, ToolCallID: "c1", ToolName: "Bash"})
+			onEvent(llm.StreamEvent{Kind: llm.EventToolCallDone, ToolCallID: "c1", ToolName: "Bash", Args: json.RawMessage(`{"command":"rm -rf build"}`)})
 			return llm.Usage{}, "tool_use", nil
 		}
 		onEvent(llm.StreamEvent{Kind: llm.EventTextDelta, Text: "done"})

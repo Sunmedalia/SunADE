@@ -48,7 +48,7 @@ func TestLocalHostWritePreservesCRLFAndBOM(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := NewLocalHostEnv(dir, false, false)
-	out, err := h.WriteWorkspaceText(context.Background(), p, "one\nTWO\n", "test")
+	out, err := h.WriteWorkspaceText(context.Background(), p, "one\nTWO\n", "test", WriteCondition{})
 	if err != nil {
 		t.Fatal(err)
 	}

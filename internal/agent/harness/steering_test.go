@@ -144,7 +144,7 @@ func TestHarnessRunsPastOldStepCeilingByDefault(t *testing.T) {
 	}
 	prov := &funcProvider{fn: func(i int, _ llm.StreamRequest) (string, []llm.ContentPart) {
 		if i < n {
-			return "", []llm.ContentPart{toolCall(fmt.Sprint("r", i), "read_file", fmt.Sprintf(`{"path":"f%d.txt"}`, i))}
+			return "", []llm.ContentPart{toolCall(fmt.Sprint("r", i), "Read", fmt.Sprintf(`{"file_path":"f%d.txt"}`, i))}
 		}
 		return "Read all files.", nil
 	}}
@@ -353,7 +353,7 @@ func TestSubagentSoftWrapUpWhenStepBudgetExhausted(t *testing.T) {
 		if len(req.Tools) == 0 {
 			return "Final report: s0.go and s1.go inspected; s2.go still unchecked.", nil
 		}
-		return "", []llm.ContentPart{toolCall(fmt.Sprint("s", i), "read_file", fmt.Sprintf(`{"path":"s%d.go"}`, i))}
+		return "", []llm.ContentPart{toolCall(fmt.Sprint("s", i), "Read", fmt.Sprintf(`{"file_path":"s%d.go"}`, i))}
 	}}
 	sess, err := NewSession(Options{
 		SessionDir:       filepath.Join(t.TempDir(), "s"),

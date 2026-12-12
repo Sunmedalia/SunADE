@@ -520,7 +520,7 @@ func (a *App) chooseACPAgent() {
 				if st.agentID == config.NativeAgentID {
 					nLabel += " (selected)"
 				}
-				nDetail := "Built-in Go Harness · LSP/AST/Hashline/Checkpoints"
+				nDetail := "Built-in Go Harness · Read/Edit/Bash · Checkpoints"
 				if pid != "" && mod != "" {
 					_, ksrc := config.ResolveProviderAPIKey(pid, pcfg, a.cfg.AgentSecrets)
 					kinfo := "configure API key"
