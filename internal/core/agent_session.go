@@ -155,6 +155,9 @@ type AgentController struct {
 	modeOverridden            bool
 	modelOverridden           bool
 	pendingProviderRebuild    bool
+	cfgVersion                uint64
+	appliedCfgVersion         uint64
+	rebuildMu                 sync.Mutex
 	cancel                    context.CancelFunc
 	runner                    agentRunner
 	providerFactory           func(id string, cfg config.LLMProviderConfig, apiKey, proxyURL string) (llm.Provider, error)
@@ -225,6 +228,7 @@ func (a *AgentController) emitNotify() {
 func (a *AgentController) UpdateConfig(cfg config.Config) {
 	a.mu.Lock()
 	a.cfg = cfg
+	a.cfgVersion++
 	na := cfg.NativeAgent
 	a.reasoningEffort = na.ReasoningEffort
 	thinkMode := na.UI.EffectiveThinkingDisplay()
@@ -255,63 +259,98 @@ func (a *AgentController) UpdateConfig(cfg config.Config) {
 			a.providerID = pid
 			a.model = mod
 		}
+		if a.turnActive {
+			a.pendingProviderRebuild = true
+		}
 		a.mu.Unlock()
 		a.emitNotify()
 		return
 	}
 	native, _ := a.runner.(*nativeRunner)
-	provID := a.providerID
-	model := a.model
-	providers := na.Providers
-	if len(providers) == 0 {
-		providers = config.DefaultNativeAgentProviders()
-	}
-	provCfg := providers[provID]
-	if !a.modelOverridden {
-		if newPID, newPCfg, newModel := config.ResolveActiveNativeProvider(na, cfg.AgentSecrets); newPID != "" && newModel != "" {
-			provID = newPID
-			provCfg = newPCfg
-			model = newModel
-		}
-	}
-	turnActive := a.turnActive
-	factory := a.providerFactory
-	if turnActive {
+	if a.turnActive {
 		a.pendingProviderRebuild = true
+		providers := na.Providers
+		if len(providers) == 0 {
+			providers = config.DefaultNativeAgentProviders()
+		}
+		provCfg := providers[a.providerID]
+		a.mu.Unlock()
+		if native != nil {
+			native.sess.UpdateRuntimeConfig(na, provCfg)
+		}
+		a.emitNotify()
+		return
 	}
 	a.mu.Unlock()
 
 	if native != nil {
-		native.sess.UpdateRuntimeConfig(na, provCfg)
-		if !turnActive {
-			a.rebuildNativeProvider(native, cfg, provID, provCfg, model, factory)
-		}
+		a.syncNativeRunnerConfig(native)
 	}
 	a.emitNotify()
 }
 
-func (a *AgentController) rebuildNativeProvider(native *nativeRunner, cfg config.Config, provID string, provCfg config.LLMProviderConfig, model string, factory func(id string, cfg config.LLMProviderConfig, apiKey, proxyURL string) (llm.Provider, error)) {
-	if native == nil || factory == nil || provID == "" || model == "" {
-		return
+type nativeConfigApplyResult struct {
+	providerID string
+	model      string
+	mode       string
+	effort     string
+}
+
+func (a *AgentController) applyNativeConfigToRunner(
+	nr *nativeRunner,
+	cfg config.Config,
+	curProvID, curModel, curMode string,
+	modelOverridden, modeOverridden bool,
+	overrideProvID, overrideModel string,
+	factory func(id string, cfg config.LLMProviderConfig, apiKey, proxyURL string) (llm.Provider, error),
+) nativeConfigApplyResult {
+	res := nativeConfigApplyResult{
+		providerID: curProvID,
+		model:      curModel,
+		mode:       curMode,
+		effort:     cfg.NativeAgent.ReasoningEffort,
 	}
-	apiKey, _ := config.ResolveProviderAPIKey(provID, provCfg, cfg.AgentSecrets)
-	if prov, err := factory(provID, provCfg, apiKey, ""); err == nil {
-		native.sess.SetProviderModel(provID, provCfg, prov, model)
-		a.mu.Lock()
-		if a.runner == native {
-			a.providerID = provID
-			a.model = model
-		}
-		a.mu.Unlock()
+	if nr == nil {
+		return res
 	}
 	na := cfg.NativeAgent
 	providers := na.Providers
 	if len(providers) == 0 {
 		providers = config.DefaultNativeAgentProviders()
 	}
+	targetProvID := curProvID
+	targetModel := curModel
+	if modelOverridden && overrideProvID != "" && overrideModel != "" {
+		targetProvID = overrideProvID
+		targetModel = overrideModel
+	}
+	targetPCfg := providers[targetProvID]
+	if !modelOverridden {
+		if newPID, newPCfg, newModel := config.ResolveActiveNativeProvider(na, cfg.AgentSecrets); newPID != "" && newModel != "" {
+			targetProvID = newPID
+			targetPCfg = newPCfg
+			targetModel = newModel
+		}
+	}
+	nr.sess.UpdateRuntimeConfig(na, targetPCfg)
+	if !modeOverridden {
+		if m := na.EffectiveMode(); m != "" && m != nr.sess.Mode() {
+			if err := nr.SetMode(m); err == nil {
+				res.mode = m
+			}
+		}
+	}
+	if factory != nil && targetProvID != "" && targetModel != "" {
+		apiKey, _ := config.ResolveProviderAPIKey(targetProvID, targetPCfg, cfg.AgentSecrets)
+		if prov, err := factory(targetProvID, targetPCfg, apiKey, ""); err == nil {
+			nr.sess.SetProviderModel(targetProvID, targetPCfg, prov, targetModel)
+			res.providerID = targetProvID
+			res.model = targetModel
+		}
+	}
 	var subProv llm.Provider
 	subModel := strings.TrimSpace(na.SubagentModel)
-	if spID := strings.TrimSpace(na.SubagentProvider); spID != "" {
+	if spID := strings.TrimSpace(na.SubagentProvider); spID != "" && factory != nil {
 		if spCfg, ok := providers[spID]; ok && !spCfg.Disabled {
 			spKey, _ := config.ResolveProviderAPIKey(spID, spCfg, cfg.AgentSecrets)
 			if sp, err := factory(spID, spCfg, spKey, ""); err == nil {
@@ -322,7 +361,110 @@ func (a *AgentController) rebuildNativeProvider(native *nativeRunner, cfg config
 			}
 		}
 	}
-	native.sess.SetSubagentProviderModel(subProv, subModel)
+	nr.sess.SetSubagentProviderModel(subProv, subModel)
+	return res
+}
+
+// installNativeRunner reconciles any config updates that arrived while initNativeRunner was running
+// before publishing nr as a.runner, preventing stale initialization snapshots from clobbering hot reloads.
+func (a *AgentController) installNativeRunner(ctx context.Context, init nativeRunnerInit, postInstallLocked func(nr *nativeRunner)) bool {
+	nr := init.runner
+	appliedVer := init.cfgVersion
+	curProvID := init.providerID
+	curModel := init.model
+	curMode := init.mode
+	curEffort := init.effort
+
+	a.rebuildMu.Lock()
+	defer a.rebuildMu.Unlock()
+
+	for {
+		a.mu.Lock()
+		if a.closed || (ctx != nil && ctx.Err() != nil) {
+			a.mu.Unlock()
+			nr.Close()
+			return false
+		}
+		targetVer := a.cfgVersion
+		if targetVer == appliedVer {
+			a.runner = nr
+			a.sessionSeq++
+			a.providerID = curProvID
+			a.model = curModel
+			a.mode = curMode
+			a.reasoningEffort = curEffort
+			a.appliedCfgVersion = appliedVer
+			a.pendingProviderRebuild = false
+			if postInstallLocked != nil {
+				postInstallLocked(nr)
+			}
+			a.mu.Unlock()
+			return true
+		}
+		cfg := a.cfg
+		overridden := a.modelOverridden
+		modeOverridden := a.modeOverridden
+		overrideProvID := a.providerID
+		overrideModel := a.model
+		factory := a.providerFactory
+		a.mu.Unlock()
+
+		res := a.applyNativeConfigToRunner(nr, cfg, curProvID, curModel, curMode, overridden, modeOverridden, overrideProvID, overrideModel, factory)
+		curProvID = res.providerID
+		curModel = res.model
+		curMode = res.mode
+		curEffort = res.effort
+		appliedVer = targetVer
+	}
+}
+
+func (a *AgentController) syncNativeRunnerConfig(nr *nativeRunner) {
+	if nr == nil {
+		return
+	}
+	a.rebuildMu.Lock()
+	defer a.rebuildMu.Unlock()
+
+	for {
+		a.mu.Lock()
+		if a.closed || a.runner != nr || a.turnActive {
+			a.mu.Unlock()
+			return
+		}
+		targetVer := a.cfgVersion
+		if a.appliedCfgVersion == targetVer && !a.pendingProviderRebuild {
+			a.mu.Unlock()
+			return
+		}
+		cfg := a.cfg
+		curProvID := a.providerID
+		curModel := a.model
+		curMode := a.mode
+		overridden := a.modelOverridden
+		modeOverridden := a.modeOverridden
+		factory := a.providerFactory
+		a.mu.Unlock()
+
+		res := a.applyNativeConfigToRunner(nr, cfg, curProvID, curModel, curMode, overridden, modeOverridden, curProvID, curModel, factory)
+
+		a.mu.Lock()
+		if a.closed || a.runner != nr {
+			a.mu.Unlock()
+			return
+		}
+		a.providerID = res.providerID
+		a.model = res.model
+		if !a.modeOverridden {
+			a.mode = res.mode
+		}
+		if a.cfgVersion == targetVer {
+			a.appliedCfgVersion = targetVer
+			a.pendingProviderRebuild = false
+			a.mu.Unlock()
+			return
+		}
+		a.mu.Unlock()
+	}
 }
 
 func (a *AgentController) RunningNative() bool {
@@ -401,6 +543,8 @@ func (a *AgentController) SwitchAgent(agentID string) error {
 	a.resetUsageLocked()
 	old := a.runner
 	a.runner = nil
+	a.pendingProviderRebuild = false
+	a.appliedCfgVersion = 0
 	a.turnActive = false
 	a.draft = ""
 	a.allowedRules = map[string]bool{}
@@ -560,6 +704,8 @@ func (a *AgentController) Clear() error {
 	a.resetUsageLocked()
 	old := a.runner
 	a.runner = nil
+	a.pendingProviderRebuild = false
+	a.appliedCfgVersion = 0
 	a.turnActive = false
 	a.draft = ""
 	a.allowedRules = map[string]bool{}
@@ -651,29 +797,47 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 		var err error
 		if runner == nil {
 			if isNative {
-				runner, err = a.initNativeRunner()
+				var init nativeRunnerInit
+				init, err = a.initNativeRunner()
+				if err != nil {
+					a.finishTurnError(err)
+					return
+				}
+				if !a.installNativeRunner(ctx, init, nil) {
+					a.mu.Lock()
+					a.turnActive = false
+					a.cancel = nil
+					if ctx.Err() != nil {
+						a.state = "cancelled"
+					}
+					a.mu.Unlock()
+					a.emitNotify()
+					return
+				}
+				runner = init.runner
+				a.emitNotify()
 			} else {
 				runner, err = a.initACPRunner()
-			}
-			if err != nil {
-				a.finishTurnError(err)
-				return
-			}
-			a.mu.Lock()
-			if a.closed || ctx.Err() != nil {
-				a.turnActive = false
-				a.cancel = nil
-				if ctx.Err() != nil {
-					a.state = "cancelled"
+				if err != nil {
+					a.finishTurnError(err)
+					return
 				}
+				a.mu.Lock()
+				if a.closed || ctx.Err() != nil {
+					a.turnActive = false
+					a.cancel = nil
+					if ctx.Err() != nil {
+						a.state = "cancelled"
+					}
+					a.mu.Unlock()
+					runner.Close()
+					a.emitNotify()
+					return
+				}
+				a.runner = runner
+				a.sessionSeq++
 				a.mu.Unlock()
-				runner.Close()
-				a.emitNotify()
-				return
 			}
-			a.runner = runner
-			a.sessionSeq++
-			a.mu.Unlock()
 		}
 		err = runner.Send(ctx, prompt, focusPaths)
 		a.mu.Lock()
@@ -690,14 +854,8 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 		a.finishOpenThinkingLocked(a.cfg.NativeAgent.UI)
 		a.turnActive = false
 		a.cancel = nil
-		needRebuild := a.pendingProviderRebuild
-		a.pendingProviderRebuild = false
-		rebuildCfg := a.cfg
-		rebuildProvID := a.providerID
-		rebuildModel := a.model
-		rebuildOverridden := a.modelOverridden
-		rebuildFactory := a.providerFactory
 		rebuildNative, _ := a.runner.(*nativeRunner)
+		needSync := rebuildNative != nil && (a.pendingProviderRebuild || a.appliedCfgVersion != a.cfgVersion)
 		if ctx.Err() != nil {
 			a.state = "cancelled"
 		} else if err != nil {
@@ -708,20 +866,8 @@ func (a *AgentController) Send(prompt string, focusPaths []string) error {
 			a.state = "ready"
 		}
 		a.mu.Unlock()
-		if needRebuild && rebuildNative != nil {
-			providers := rebuildCfg.NativeAgent.Providers
-			if len(providers) == 0 {
-				providers = config.DefaultNativeAgentProviders()
-			}
-			targetPCfg := providers[rebuildProvID]
-			if !rebuildOverridden {
-				if newPID, newPCfg, newModel := config.ResolveActiveNativeProvider(rebuildCfg.NativeAgent, rebuildCfg.AgentSecrets); newPID != "" && newModel != "" {
-					rebuildProvID = newPID
-					targetPCfg = newPCfg
-					rebuildModel = newModel
-				}
-			}
-			a.rebuildNativeProvider(rebuildNative, rebuildCfg, rebuildProvID, targetPCfg, rebuildModel, rebuildFactory)
+		if needSync {
+			a.syncNativeRunnerConfig(rebuildNative)
 		}
 		a.emitNotify()
 		if a.review != nil {
@@ -783,7 +929,12 @@ func (a *AgentController) RewindTo(ctx context.Context, checkpointID string) (st
 	defer func() {
 		a.mu.Lock()
 		a.turnActive = false
+		nr, _ := a.runner.(*nativeRunner)
+		needSync := nr != nil && (a.pendingProviderRebuild || a.appliedCfgVersion != a.cfgVersion)
 		a.mu.Unlock()
+		if needSync {
+			a.syncNativeRunnerConfig(nr)
+		}
 		a.emitNotify()
 	}()
 	msg, err := r.Rewind(ctx, checkpointID)
@@ -821,7 +972,12 @@ func (a *AgentController) CompactWithFocus(ctx context.Context, focus string) (s
 	defer func() {
 		a.mu.Lock()
 		a.turnActive = false
+		nr, _ := a.runner.(*nativeRunner)
+		needSync := nr != nil && (a.pendingProviderRebuild || a.appliedCfgVersion != a.cfgVersion)
 		a.mu.Unlock()
+		if needSync {
+			a.syncNativeRunnerConfig(nr)
+		}
 		a.emitNotify()
 	}()
 	msg, err := r.Compact(ctx, focus)
@@ -982,7 +1138,12 @@ func (a *AgentController) SetReasoningEffort(effort string) error {
 	a.mu.Lock()
 	a.reasoningEffort = norm
 	a.cfg.NativeAgent.ReasoningEffort = norm
+	prevVer := a.cfgVersion
+	a.cfgVersion++
 	native, _ := a.runner.(*nativeRunner)
+	if native != nil && a.appliedCfgVersion == prevVer {
+		a.appliedCfgVersion = a.cfgVersion
+	}
 	a.mu.Unlock()
 	if native != nil {
 		native.sess.SetReasoningEffort(norm)
@@ -1164,56 +1325,50 @@ func (a *AgentController) ResumeSession(sessionID string) error {
 		old.Close()
 	}
 
-	runner, err := a.initNativeRunnerWithSession(sessionID)
+	init, err := a.initNativeRunnerWithSession(sessionID)
 	if err != nil {
 		return err
 	}
 	_, preview, _ := harness.LoadSessionPreview("", root, sessionID, 40)
 
-	a.mu.Lock()
-	if a.closed {
-		a.mu.Unlock()
-		runner.Close()
-		return fmt.Errorf("agent controller is closed")
-	}
-	a.isNative = true
-	a.agentID, a.agentName = "dodo-native", "dodo-native"
-	a.runner = runner
-	a.sessionSeq++
-	a.resetUsageLocked()
-	a.items = nil
-	a.draft = ""
-	a.allowedRules = map[string]bool{}
-	a.state = "ready"
-	a.lastError = ""
-	for _, e := range preview {
-		switch e.Role {
-		case "user":
-			a.appendItemLocked(TranscriptItem{Kind: ItemUser, Text: e.Text, CreatedAt: e.Timestamp})
-		case "assistant":
-			a.appendItemLocked(TranscriptItem{Kind: ItemAssistant, Text: e.Text, Finished: true, CreatedAt: e.Timestamp})
-		case "thinking":
-			a.appendItemLocked(TranscriptItem{Kind: ItemThinking, Text: e.Text, Finished: true, Collapsed: true, CreatedAt: e.Timestamp})
-		case "tool":
-			st := "done"
-			if e.IsError {
-				st = "failed"
+	installed := a.installNativeRunner(context.Background(), init, func(nr *nativeRunner) {
+		a.isNative = true
+		a.agentID, a.agentName = "dodo-native", "dodo-native"
+		a.resetUsageLocked()
+		a.items = nil
+		a.draft = ""
+		a.allowedRules = map[string]bool{}
+		a.state = "ready"
+		a.lastError = ""
+		for _, e := range preview {
+			switch e.Role {
+			case "user":
+				a.appendItemLocked(TranscriptItem{Kind: ItemUser, Text: e.Text, CreatedAt: e.Timestamp})
+			case "assistant":
+				a.appendItemLocked(TranscriptItem{Kind: ItemAssistant, Text: e.Text, Finished: true, CreatedAt: e.Timestamp})
+			case "thinking":
+				a.appendItemLocked(TranscriptItem{Kind: ItemThinking, Text: e.Text, Finished: true, Collapsed: true, CreatedAt: e.Timestamp})
+			case "tool":
+				st := "done"
+				if e.IsError {
+					st = "failed"
+				}
+				a.appendItemLocked(TranscriptItem{Kind: ItemToolCall, Title: e.Title, Detail: e.Text, ToolStatus: st, Collapsed: true, CreatedAt: e.Timestamp})
+			default:
+				a.appendItemLocked(TranscriptItem{Kind: ItemSystem, Text: e.Text, CreatedAt: e.Timestamp})
 			}
-			a.appendItemLocked(TranscriptItem{Kind: ItemToolCall, Title: e.Title, Detail: e.Text, ToolStatus: st, Collapsed: true, CreatedAt: e.Timestamp})
-		default:
-			a.appendItemLocked(TranscriptItem{Kind: ItemSystem, Text: e.Text, CreatedAt: e.Timestamp})
 		}
-	}
-	a.appendSystemLocked("Resumed session " + sessionID)
-	if nr, ok := runner.(*nativeRunner); ok {
+		a.appendSystemLocked("Resumed session " + sessionID)
 		tot, lastP, win := nr.sess.Telemetry()
 		a.inputTokens = tot.TotalPromptTokens()
 		a.outputTokens = tot.OutputTokens
 		a.costUSD = tot.EstimatedCostUSD()
 		a.lastPrompt = lastP
 		a.contextWindow = win
+	})
+	if !installed {
+		return fmt.Errorf("agent controller is closed")
 	}
-	a.mu.Unlock()
 	a.emitNotify()
 	return nil
 }

@@ -172,13 +172,20 @@ func TestGeminiOffEffortSendsDisabledOrMinimalThinkingConfig(t *testing.T) {
 	}
 
 	cases := []struct {
-		model     string
-		wantKey   string
-		wantValue any
+		model               string
+		effort              string
+		wantIncludeThoughts bool
+		wantKey             string
+		wantValue           any
 	}{
-		{"gemini-2.5-flash", "thinkingBudget", float64(0)},
-		{"gemini-2.5-pro", "thinkingBudget", float64(128)},
-		{"gemini-3-pro", "thinkingLevel", "minimal"},
+		{"gemini-2.5-flash", norm, false, "thinkingBudget", float64(0)},
+		{"gemini-2.5-pro", norm, false, "thinkingBudget", float64(128)},
+		{"gemini-3-flash-preview", norm, false, "thinkingLevel", "minimal"},
+		{"gemini-3-pro-preview", norm, false, "thinkingLevel", "low"},
+		{"gemini-3.1-pro-preview", norm, false, "thinkingLevel", "low"},
+		{"gemini-3-pro-preview", "medium", true, "thinkingLevel", "high"},
+		{"gemini-3.1-pro-preview", "medium", true, "thinkingLevel", "medium"},
+		{"gemini-3-flash-preview", "medium", true, "thinkingLevel", "medium"},
 	}
 	for _, tc := range cases {
 		var seenBody map[string]any
@@ -200,22 +207,22 @@ func TestGeminiOffEffortSendsDisabledOrMinimalThinkingConfig(t *testing.T) {
 		})
 		_, _, err = prov.Stream(context.Background(), StreamRequest{
 			Model:           tc.model,
-			ReasoningEffort: norm,
+			ReasoningEffort: tc.effort,
 			Messages:        []Message{{Role: RoleUser, Parts: []ContentPart{{Type: "text", Text: "hi"}}}},
 		}, nil)
 		if err != nil {
-			t.Fatalf("%s Stream: %v", tc.model, err)
+			t.Fatalf("%s (%s) Stream: %v", tc.model, tc.effort, err)
 		}
 		genCfg, _ := seenBody["generationConfig"].(map[string]any)
 		thinkingCfg, _ := genCfg["thinkingConfig"].(map[string]any)
 		if thinkingCfg == nil {
-			t.Fatalf("%s: expected explicit thinkingConfig for effort=off, got %+v", tc.model, genCfg)
+			t.Fatalf("%s (%s): expected explicit thinkingConfig, got %+v", tc.model, tc.effort, genCfg)
 		}
-		if thinkingCfg["includeThoughts"] != false {
-			t.Fatalf("%s: expected includeThoughts=false for effort=off, got %+v", tc.model, thinkingCfg)
+		if thinkingCfg["includeThoughts"] != tc.wantIncludeThoughts {
+			t.Fatalf("%s (%s): expected includeThoughts=%v, got %+v", tc.model, tc.effort, tc.wantIncludeThoughts, thinkingCfg)
 		}
 		if thinkingCfg[tc.wantKey] != tc.wantValue {
-			t.Fatalf("%s: expected %s=%v, got %+v", tc.model, tc.wantKey, tc.wantValue, thinkingCfg)
+			t.Fatalf("%s (%s): expected %s=%v, got %+v", tc.model, tc.effort, tc.wantKey, tc.wantValue, thinkingCfg)
 		}
 	}
 }

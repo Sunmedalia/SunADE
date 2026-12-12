@@ -382,7 +382,7 @@ func geminiThinkingConfig(model, effort string, supported bool) map[string]any {
 		// Explicitly disable or minimize thinking and suppress thought summaries.
 		if strings.HasPrefix(lower, "gemini-3") {
 			return map[string]any{
-				"thinkingLevel":   "minimal",
+				"thinkingLevel":   gemini3ThinkingLevel(lower, eff),
 				"includeThoughts": false,
 			}
 		}
@@ -399,15 +399,11 @@ func geminiThinkingConfig(model, effort string, supported bool) map[string]any {
 		}
 	}
 	if strings.HasPrefix(lower, "gemini-3") {
-		level := eff
-		if level == "" {
+		if eff == "" {
 			return map[string]any{"includeThoughts": true}
 		}
-		if level == "max" {
-			level = "high"
-		}
 		return map[string]any{
-			"thinkingLevel":   level,
+			"thinkingLevel":   gemini3ThinkingLevel(lower, eff),
 			"includeThoughts": true,
 		}
 	}
@@ -425,6 +421,34 @@ func geminiThinkingConfig(model, effort string, supported bool) map[string]any {
 		}
 	}
 	return nil
+}
+
+// gemini3ThinkingLevel maps an effort level to the nearest valid thinkingLevel supported
+// by the given Gemini 3 model family:
+//   - gemini-3-pro* / gemini-3.0-pro*: low, high (minimum is "low"; no "minimal" or "medium")
+//   - gemini-3.1-pro* (and other gemini-3.*-pro*): low, medium, high (minimum is "low"; no "minimal")
+//   - gemini-3-flash* / other gemini-3*: minimal, low, medium, high (minimum is "minimal")
+func gemini3ThinkingLevel(lowerModel, effort string) string {
+	isPro := strings.Contains(lowerModel, "-pro")
+	is30Pro := strings.HasPrefix(lowerModel, "gemini-3-pro") || strings.HasPrefix(lowerModel, "gemini-3.0-pro")
+	switch effort {
+	case "off", "none":
+		if isPro {
+			return "low"
+		}
+		return "minimal"
+	case "low":
+		return "low"
+	case "medium":
+		if is30Pro {
+			return "high"
+		}
+		return "medium"
+	case "high", "max":
+		return "high"
+	default:
+		return effort
+	}
 }
 
 func geminiThinkingBudget(effort string, supported bool) int {

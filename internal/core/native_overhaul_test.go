@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -237,5 +238,101 @@ func TestHotReloadUpdatesInitializedSessionDefaultModelAndProvider(t *testing.T)
 	ac.UpdateConfig(cfg3)
 	if snap := ac.Snapshot(); snap.ProviderID != "openai" || snap.Model != "o4-mini" {
 		t.Fatalf("expected manual override openai/o4-mini preserved across UpdateConfig, got %s / %s", snap.ProviderID, snap.Model)
+	}
+}
+
+type modelCaptureProvider struct {
+	id        string
+	onStream  func(model string)
+	lastModel atomic.Value
+	reply     string
+}
+
+func (p *modelCaptureProvider) ID() string   { return p.id }
+func (p *modelCaptureProvider) Kind() string { return "openai-responses" }
+func (p *modelCaptureProvider) Capabilities() llm.ProviderCapabilities {
+	return llm.ProviderCapabilities{SupportsTools: true}
+}
+func (p *modelCaptureProvider) Stream(_ context.Context, req llm.StreamRequest, onEvent func(llm.StreamEvent)) (llm.Usage, string, error) {
+	p.lastModel.Store(req.Model)
+	if p.onStream != nil {
+		p.onStream(req.Model)
+	}
+	onEvent(llm.StreamEvent{Kind: llm.EventTextDelta, Text: p.reply})
+	return llm.Usage{InputTokens: 5, OutputTokens: 3}, "end_turn", nil
+}
+
+func TestHotReloadDuringInitialSessionInitNotLost(t *testing.T) {
+	cfg := config.Default()
+	cfg.NativeAgent.DefaultProvider = "openai"
+	cfg.NativeAgent.DefaultModel = "gpt-5"
+	cfg.AgentSecrets = map[string]string{"openai": "sk-openai", "anthropic": "sk-anthropic"}
+
+	ac := NewAgentController(t.TempDir(), cfg, nil, nil, nil)
+	defer ac.Close()
+
+	enteredInit := make(chan struct{})
+	releaseInit := make(chan struct{})
+	var calls atomic.Int32
+	var seenModels []string
+	var seenMu sync.Mutex
+
+	ac.SetProviderFactory(func(id string, _ config.LLMProviderConfig, _, _ string) (llm.Provider, error) {
+		n := calls.Add(1)
+		if n == 1 {
+			close(enteredInit)
+			<-releaseInit
+		}
+		return &modelCaptureProvider{
+			id:    id,
+			reply: "ok",
+			onStream: func(model string) {
+				seenMu.Lock()
+				seenModels = append(seenModels, id+"/"+model)
+				seenMu.Unlock()
+			},
+		}, nil
+	})
+
+	if err := ac.Send("first message", nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-enteredInit:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for initial provider factory call")
+	}
+
+	// Update defaultModel while initial session init is still blocked before runner installation.
+	cfg2 := cfg
+	cfg2.NativeAgent = config.CloneNativeAgentConfig(cfg.NativeAgent)
+	cfg2.NativeAgent.DefaultModel = "gpt-5-mini"
+	ac.UpdateConfig(cfg2)
+
+	// Unblock initial provider construction and wait for the first turn to complete.
+	close(releaseInit)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && ac.Snapshot().TurnActive {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ac.Snapshot().TurnActive {
+		t.Fatal("timed out waiting for first turn to finish")
+	}
+
+	if snap := ac.Snapshot(); snap.ProviderID != "openai" || snap.Model != "gpt-5-mini" {
+		t.Fatalf("expected controller model gpt-5-mini after init-time hot reload, got %s / %s", snap.ProviderID, snap.Model)
+	}
+	nr, ok := ac.runner.(*nativeRunner)
+	if !ok || nr == nil {
+		t.Fatalf("expected installed nativeRunner, got %T", ac.runner)
+	}
+	if nr.sess.Model() != "gpt-5-mini" {
+		t.Fatalf("expected live session model gpt-5-mini after init-time hot reload, got %q", nr.sess.Model())
+	}
+	seenMu.Lock()
+	gotSeen := append([]string(nil), seenModels...)
+	seenMu.Unlock()
+	if len(gotSeen) == 0 || gotSeen[0] != "openai/gpt-5-mini" {
+		t.Fatalf("expected first turn to use updated model openai/gpt-5-mini, got %v", gotSeen)
 	}
 }

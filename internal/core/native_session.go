@@ -38,15 +38,28 @@ type nativeRunner struct {
 	ctrl *AgentController
 }
 
-func (a *AgentController) initNativeRunner() (agentRunner, error) {
+type nativeRunnerInit struct {
+	runner     *nativeRunner
+	cfgVersion uint64
+	providerID string
+	model      string
+	mode       string
+	effort     string
+}
+
+func (a *AgentController) initNativeRunner() (nativeRunnerInit, error) {
 	return a.initNativeRunnerWithSession("")
 }
 
-func (a *AgentController) initNativeRunnerWithSession(sessionID string) (agentRunner, error) {
+func (a *AgentController) initNativeRunnerWithSession(sessionID string) (nativeRunnerInit, error) {
 	a.mu.RLock()
+	initVer := a.cfgVersion
 	cfg := a.cfg
 	root := a.root
 	mode := a.mode
+	modelOverridden := a.modelOverridden
+	overrideProvID := a.providerID
+	overrideModel := a.model
 	factory := a.providerFactory
 	a.mu.RUnlock()
 
@@ -58,16 +71,21 @@ func (a *AgentController) initNativeRunnerWithSession(sessionID string) (agentRu
 		na.DefaultMode = mode
 	}
 	provID, provCfg, model := config.ResolveActiveNativeProvider(na, cfg.AgentSecrets)
+	if modelOverridden && overrideProvID != "" && overrideModel != "" {
+		if pc, ok := na.Providers[overrideProvID]; ok && !pc.Disabled {
+			provID, provCfg, model = overrideProvID, pc, overrideModel
+		}
+	}
 	if provID == "" || model == "" {
-		return nil, errors.New("no LLM provider/model configured — open Command Palette (Ctrl+K) → Configure Model / API Key, or set ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY")
+		return nativeRunnerInit{}, errors.New("no LLM provider/model configured — open Command Palette (Ctrl+K) → Configure Model / API Key, or set ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY")
 	}
 	apiKey, _ := config.ResolveProviderAPIKey(provID, provCfg, cfg.AgentSecrets)
 	if factory == nil {
-		return nil, errors.New("LLM provider factory is not set")
+		return nativeRunnerInit{}, errors.New("LLM provider factory is not set")
 	}
 	prov, err := factory(provID, provCfg, apiKey, "")
 	if err != nil {
-		return nil, fmt.Errorf("init %s provider: %w", provID, err)
+		return nativeRunnerInit{}, fmt.Errorf("init %s provider: %w", provID, err)
 	}
 
 	var subProv llm.Provider
@@ -112,7 +130,7 @@ func (a *AgentController) initNativeRunnerWithSession(sessionID string) (agentRu
 		OnEvent:             a.handleHarnessEvent,
 	})
 	if err != nil {
-		return nil, err
+		return nativeRunnerInit{}, err
 	}
 
 	// Connect configured MCP servers asynchronously without blocking first prompt.
@@ -122,15 +140,14 @@ func (a *AgentController) initNativeRunnerWithSession(sessionID string) (agentRu
 		_ = sess.ConnectMCPServers(mcpCtx)
 	}()
 
-	a.mu.Lock()
-	a.providerID = provID
-	a.model = model
-	a.mode = sess.Mode()
-	a.reasoningEffort = na.ReasoningEffort
-	a.mu.Unlock()
-	a.emitNotify()
-
-	return &nativeRunner{sess: sess, ctrl: a}, nil
+	return nativeRunnerInit{
+		runner:     &nativeRunner{sess: sess, ctrl: a},
+		cfgVersion: initVer,
+		providerID: provID,
+		model:      model,
+		mode:       sess.Mode(),
+		effort:     na.ReasoningEffort,
+	}, nil
 }
 
 func boundedDetail(text string) string {
